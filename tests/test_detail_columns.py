@@ -320,3 +320,57 @@ def test_the_layout_is_shared_by_tabs_and_saved_with_the_last_view(
         assert store.saved[-1][1] == widths
     finally:
         window.destroy()
+
+
+def _has_cell(root: object, text: str) -> bool:
+    try:
+        _cell_bounds(root, text)
+    except AssertionError:
+        return False
+
+    return True
+
+
+def test_a_real_drag_in_the_window_updates_every_tab(
+    gtk_display, pointer, tmp_path
+) -> None:
+    """The composition root end to end: view → tab → window → every tab."""
+    from volna.window import MainWindow
+
+    (tmp_path / "file.txt").write_text("x", encoding="utf-8")
+    window = MainWindow(
+        start_path=tmp_path,
+        initial_settings=ViewSettings(),
+        settings_store=_RecordingStore(),
+    )
+    window.present()
+    try:
+        assert _pump_until(lambda: window.get_mapped())
+        window._open_tab(tmp_path)
+        assert len(window._tabs) == 2
+
+        # The active tab is the second one: its view is the one on screen.
+        view = window._active_tab._views[ViewMode.DETAILS]
+        widget = view.widget
+        assert _pump_until(lambda: _has_cell(widget, "1 Б"))
+        _pump(0.4)
+
+        size = view._width_columns["size"]
+        assert size.get_fixed_width() == 96
+
+        x, _y, width = _cell_bounds(widget, "1 Б")
+        origin_x, origin_y = pointer.origin(widget)
+        pointer.drag(
+            origin_x + int(x + width) - 2,
+            origin_y + int(_header_middle(widget, "Размер")),
+            40,
+        )
+        _pump(0.3)
+
+        assert window._column_widths == ColumnWidths(size=136, date=168)
+        for tab in window._tabs:
+            details = tab._views[ViewMode.DETAILS]
+            assert details._width_columns["size"].get_fixed_width() == 136
+            assert details._width_columns["date"].get_fixed_width() == 168
+    finally:
+        window.destroy()

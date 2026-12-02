@@ -11,6 +11,7 @@ Pure data, no GTK.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
@@ -71,6 +72,11 @@ def clamp_date(value: int) -> int:
 
 def _width(raw: object, default: int) -> int:
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return default
+
+    # JSON allows NaN and Infinity literals; rounding them raises, and a
+    # settings file must never crash the start-up.
+    if isinstance(raw, float) and not math.isfinite(raw):
         return default
 
     return round(raw)

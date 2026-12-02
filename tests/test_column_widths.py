@@ -40,7 +40,10 @@ def test_missing_or_unusable_section_falls_back_to_defaults(raw: object) -> None
     assert ColumnWidths.from_mapping(raw) == ColumnWidths()
 
 
-@pytest.mark.parametrize(("raw", "expected"), [("wide", 96), (True, 96), (None, 96)])
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("wide", 96), (True, 96), (None, 96), (float("nan"), 96), (float("inf"), 96)],
+)
 def test_unusable_value_keeps_its_default(raw: object, expected: int) -> None:
     widths = ColumnWidths.from_mapping({"size": raw, "date": 200})
 

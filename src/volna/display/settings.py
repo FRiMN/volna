@@ -6,6 +6,7 @@ panel edits it through ``DirectoryTab.update_view_settings``.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import Enum, StrEnum
@@ -181,6 +182,11 @@ def _bool(raw: object, default: bool) -> bool:
 
 def _zoom(raw: object, default: int) -> int:
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return default
+
+    # JSON allows NaN and Infinity literals; rounding them raises, and a
+    # settings file must never crash the start-up.
+    if isinstance(raw, float) and not math.isfinite(raw):
         return default
 
     return _clamp_zoom(round(raw))

@@ -149,6 +149,26 @@ def test_a_file_without_columns_reads_the_design_defaults(tmp_path: Path) -> Non
     assert (document.columns.size, document.columns.date) == (96, 168)
 
 
+def test_non_finite_numbers_never_crash_the_load(tmp_path: Path) -> None:
+    """JSON allows NaN and Infinity literals: rounding them would raise."""
+    paths = _paths(tmp_path)
+    _write_document(
+        paths,
+        {
+            "schema_version": SCHEMA_VERSION,
+            "view": {"zoom": float("nan"), "sort_key": "name"},
+            "columns": {"size": float("inf"), "date": float("-inf")},
+        },
+    )
+
+    document = JsonViewSettingsStore(paths).load()
+
+    assert document.view is not None
+    assert document.view.zoom == 50
+    assert document.view.sort_key is SortKey.NAME
+    assert document.columns == ColumnWidths()
+
+
 def test_unusable_columns_degrade_and_clamp(tmp_path: Path) -> None:
     paths = _paths(tmp_path)
     _write_document(

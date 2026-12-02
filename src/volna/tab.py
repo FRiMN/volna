@@ -21,6 +21,7 @@ from .core import DirModel, Entry, Event, ScanState, counters_of
 from .display import (
     COLLAPSE_MODES,
     DEFAULT_CAPABILITIES,
+    ColumnWidths,
     GroupAction,
     ViewCapabilities,
     ViewMode,
@@ -46,11 +47,17 @@ class DirectoryTab:
         on_navigate: Callable[[DirectoryTab], None],
         view_settings: ViewSettings | None = None,
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
+        column_widths: ColumnWidths | None = None,
+        on_column_widths: Callable[[ColumnWidths], None] | None = None,
     ) -> None:
         self.path = path
         self._history = NavigationHistory(path)
         self._capabilities = capabilities
         self._settings = (view_settings or ViewSettings()).normalized(capabilities)
+        # The table layout is global (D30): the window owns it and hands every
+        # tab the same snapshot; a drag is reported back through the callback.
+        self._column_widths = (column_widths or ColumnWidths()).normalized()
+        self._report_column_widths = on_column_widths
         self.model = DirModel(
             sort_key=self._settings.sort_key,
             reverse=self._settings.reverse,
@@ -66,6 +73,7 @@ class DirectoryTab:
             mode: factory(
                 on_activate=self._on_item_activated,
                 on_group_action=self._on_group_action,
+                on_column_widths=self._on_column_widths_changed,
             )
             for mode, factory in VIEWS_BY_MODE.items()
             if mode in capabilities.modes
@@ -78,6 +86,7 @@ class DirectoryTab:
         self._stack.set_visible_child_name(self._settings.view_mode.value)
         for view in self._views.values():
             view.apply(self._settings)
+            view.apply_column_widths(self._column_widths)
 
         self._loaded = False
         self._closed = False
@@ -121,6 +130,22 @@ class DirectoryTab:
     @property
     def view_mode(self) -> ViewMode:
         return self._settings.view_mode
+
+    @property
+    def column_widths(self) -> ColumnWidths:
+        return self._column_widths
+
+    def apply_column_widths(self, widths: ColumnWidths) -> None:
+        """Adopt the shared table layout; the window owns the stored value."""
+        self._column_widths = widths.normalized()
+        for view in self._views.values():
+            view.apply_column_widths(self._column_widths)
+
+    def _on_column_widths_changed(self, widths: ColumnWidths) -> None:
+        """A drag in this tab's table: publish it, the window fans it out."""
+        self._column_widths = widths.normalized()
+        if self._report_column_widths is not None:
+            self._report_column_widths(self._column_widths)
 
     def update_view_settings(self, **changes: object) -> bool:
         """Merge display changes into this tab and apply them in place.

@@ -18,7 +18,7 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk  # noqa: E402
 
-from ..display import GroupAction, ViewMode, ViewSettings  # noqa: E402
+from ..display import ColumnWidths, GroupAction, ViewMode, ViewSettings  # noqa: E402
 from .group_header import GroupHeader  # noqa: E402
 from .item import ListingItem  # noqa: E402
 
@@ -53,9 +53,12 @@ class ListingView(abc.ABC):
         *,
         on_activate: Callable[[ListingItem], None],
         on_group_action: Callable[[str, GroupAction], None] | None = None,
+        on_column_widths: Callable[[ColumnWidths], None] | None = None,
     ) -> None:
         self._on_activate = on_activate
         self._on_group_action = on_group_action or (lambda *_args: None)
+        # Widths are a global layout setting; only the table reports drags.
+        self._on_column_widths = on_column_widths or (lambda _widths: None)
         self._settings = ViewSettings()
         # Group-menu sensitivity, recomputed from the sections on every render
         # (design/grouping.md D14): a view cannot see the whole group set from a
@@ -179,6 +182,11 @@ class ListingView(abc.ABC):
     def apply(self, settings: ViewSettings) -> None:
         """React to display settings (density); the default re-render uses it."""
         self._settings = settings
+
+    # Modes without numeric columns have no widths; the table overrides this.
+    def apply_column_widths(self, widths: ColumnWidths) -> None:  # noqa: B027
+        """React to the shared «Подробности» column widths."""
+        del widths
 
     # Intentional no-op default: a mode without its own scroller needs no
     # override, so this is not an abstract method (ruff B027 suppressed).

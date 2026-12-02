@@ -10,9 +10,19 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gio, GObject, Gtk, Pango  # noqa: E402
 
-from ..display import GroupAction, ViewMode  # noqa: E402
+from ..display import (  # noqa: E402
+    DATE_MAX_WIDTH,
+    DATE_MIN_WIDTH,
+    DEFAULT_DATE_WIDTH,
+    DEFAULT_SIZE_WIDTH,
+    SIZE_MAX_WIDTH,
+    SIZE_MIN_WIDTH,
+    ColumnWidths,
+    GroupAction,
+    ViewMode,
+)
 from ..glyph import icon_path  # noqa: E402
-from ..size import px  # noqa: E402
+from ..size import px, to_base  # noqa: E402
 from .base import ListingView, Section  # noqa: E402
 from .group_header import GroupHeader  # noqa: E402
 from .item import ListingItem  # noqa: E402
@@ -21,6 +31,40 @@ from .name_label import NameLabel  # noqa: E402
 # One cell of a group strip; every column cell carries it so the 28 px row
 # reads as a single full-width band (theme.css, design/grouping.md D9).
 _GROUP_CELL = "volna-dt-group"
+
+# Half-width of the draggable edge around a column boundary, in device pixels.
+# GTK's own handle is 8 px wide (``DRAG_WIDTH`` in gtkcolumnview.c); this view
+# keeps the same order of magnitude but reimplements the target column too.
+_RESIZE_HANDLE = 5
+
+
+def _width_bounds(key: str) -> tuple[int, int]:
+    """Device-pixel bounds for a numeric column's dragged width."""
+    if key == "size":
+        return px(SIZE_MIN_WIDTH), px(SIZE_MAX_WIDTH)
+
+    return px(DATE_MIN_WIDTH), px(DATE_MAX_WIDTH)
+
+
+def _clamp_width(key: str, value: int) -> int:
+    minimum, maximum = _width_bounds(key)
+
+    return max(minimum, min(maximum, value))
+
+
+def _split_widths(size_start: int, date_start: int, offset: int) -> tuple[int, int]:
+    """Trade ``offset`` px between «Размер» and «Дата», staying inside bounds.
+
+    «Размер» grows by the offset and «Дата» shrinks by it; the offset is
+    clamped so both keep a readable width. The returned pair keeps their sum.
+    """
+    size_min, size_max = _width_bounds("size")
+    date_min, date_max = _width_bounds("date")
+    low = max(size_min - size_start, date_start - date_max)
+    high = min(size_max - size_start, date_start - date_min)
+    delta = max(low, min(high, offset))
+
+    return size_start + delta, date_start - delta
 
 
 class GroupRow(GObject.Object):
@@ -167,18 +211,49 @@ class DetailsView(ListingView):
         *,
         on_activate: Callable[[ListingItem], None],
         on_group_action: Callable[[str, GroupAction], None] | None = None,
+        on_column_widths: Callable[[ColumnWidths], None] | None = None,
     ) -> None:
-        super().__init__(on_activate=on_activate, on_group_action=on_group_action)
+        super().__init__(
+            on_activate=on_activate,
+            on_group_action=on_group_action,
+            on_column_widths=on_column_widths,
+        )
         self.store = Gio.ListStore.new(GObject.Object)
         selection = Gtk.NoSelection(model=self.store)
         self._column_view = Gtk.ColumnView(model=selection)
         self._column_view.set_show_column_separators(True)
         self._column_view.set_show_row_separators(False)
+        # GTK enables header reordering by default (GtkColumnView:reorderable
+        # defaults to TRUE since 4.0). The design keeps the column order fixed,
+        # and an active reorder gesture would claim drags aimed at the resize
+        # handles.
+        self._column_view.set_reorderable(False)
         self._column_view.connect("activate", self._activate_row)
 
+        self._width_columns: dict[str, Gtk.ColumnViewColumn] = {}
+        # One resize drag at a time: the boundary being dragged, the widths of
+        # the two numeric columns at the press, and the drag's first offset
+        # (the gesture starts only after a short movement that must not count).
+        self._resize_key = ""
+        self._resize_size_start = 0
+        self._resize_date_start = 0
+        self._resize_base: float | None = None
+        self._cursor_handle = False
+
         self._add_name_column("Имя")
-        self._add_numeric_column("Размер", lambda row: row.size_text, width=px(96))
-        self._add_numeric_column("Дата", lambda row: row.date_text, width=px(168))
+        self._add_numeric_column(
+            "Размер",
+            lambda row: row.size_text,
+            base_width=DEFAULT_SIZE_WIDTH,
+            key="size",
+        )
+        self._add_numeric_column(
+            "Дата",
+            lambda row: row.date_text,
+            base_width=DEFAULT_DATE_WIDTH,
+            key="date",
+        )
+        self._install_column_resize()
 
         self._scroller = Gtk.ScrolledWindow(vexpand=True)
         self._scroller.set_child(self._column_view)
@@ -234,7 +309,8 @@ class DetailsView(ListingView):
         title: str,
         getter: Callable[[ListingItem], str],
         *,
-        width: int,
+        base_width: int,
+        key: str,
     ) -> None:
         factory = Gtk.SignalListItemFactory()
         factory.connect("setup", _setup_numeric)
@@ -242,8 +318,159 @@ class DetailsView(ListingView):
         column = Gtk.ColumnViewColumn.new(title, factory)
         # Fixed widths from the design table: the automatic measure would clip
         # the date column as soon as the UI font grows.
-        column.set_fixed_width(width)
+        column.set_fixed_width(px(base_width))
+        self._width_columns[key] = column
         self._column_view.append_column(column)
+
+    def _install_column_resize(self) -> None:
+        """Resize by dragging an edge between two adjacent columns.
+
+        The dragged edge follows the pointer and the two columns adjacent to it
+        trade width: the left one grows by the offset, the right one shrinks by
+        the same amount, so the outer edges of the pair stay put (owner
+        decision on #27). «Имя» is the expanding column and has no stored
+        width, so «Имя»/«Размер» moves only «Размер»; «Размер»/«Дата» moves
+        both.
+        """
+        drag = Gtk.GestureDrag()
+        drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        drag.connect("drag-begin", self._on_resize_begin)
+        drag.connect("drag-update", self._on_resize_update)
+        drag.connect("drag-end", self._on_resize_end)
+        self._column_view.add_controller(drag)
+
+        motion = Gtk.EventControllerMotion()
+        motion.connect("motion", self._on_pointer_motion)
+        motion.connect("leave", self._on_pointer_left)
+        self._column_view.add_controller(motion)
+
+    def _resize_boundaries(self) -> list[tuple[float, str]]:
+        """Draggable edges in view coordinates, with the column on their right.
+
+        The column view's first child is the header band; its visible children
+        are one title per visible column. Their bounds give the edges without
+        depending on ``Gtk.ColumnViewColumn`` having a public allocation API.
+        """
+        header = self._column_view.get_first_child()
+        if header is None:
+            return []
+
+        model = self._column_view.get_columns()
+        visible = [
+            model.get_item(index)
+            for index in range(model.get_n_items())
+            if model.get_item(index).get_visible()
+        ]
+        titles = []
+        child = header.get_first_child()
+        while child is not None:
+            if child.get_visible() and child.get_width() > 0:
+                titles.append(child)
+            child = child.get_next_sibling()
+        if len(titles) != len(visible):
+            return []
+
+        keys = {column: key for key, column in self._width_columns.items()}
+        boundaries = []
+        for index, title in enumerate(titles[:-1]):
+            key = keys.get(visible[index + 1])
+            if key is None:
+                continue
+
+            found, rect = title.compute_bounds(self._column_view)
+            if found:
+                boundaries.append((rect.origin.x + rect.size.width, key))
+
+        return boundaries
+
+    def _resize_target(self, x: float, y: float) -> str | None:
+        """The edge under the pointer, in the header, as a column key."""
+        if y > self._header_height():
+            return None
+
+        for edge, key in self._resize_boundaries():
+            if abs(x - edge) <= _RESIZE_HANDLE:
+                return key
+
+        return None
+
+    def _header_height(self) -> int:
+        header = self._column_view.get_first_child()
+
+        return 0 if header is None else header.get_height()
+
+    def _on_resize_begin(self, gesture: Gtk.GestureDrag, x: float, y: float) -> None:
+        key = self._resize_target(x, y)
+        if key is None:
+            return
+
+        self._resize_key = key
+        self._resize_size_start = self._width_columns["size"].get_fixed_width()
+        self._resize_date_start = self._width_columns["date"].get_fixed_width()
+        self._resize_base = None
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+
+    def _on_resize_update(
+        self, _gesture: Gtk.GestureDrag, offset_x: float, _offset_y: float
+    ) -> None:
+        if not self._resize_key:
+            return
+
+        if self._resize_base is None:
+            self._resize_base = offset_x
+
+        offset = round(offset_x - self._resize_base)
+        size = self._width_columns["size"]
+        date = self._width_columns["date"]
+
+        if self._resize_key == "size":
+            # «Имя»/«Размер»: the expanding name grows, «Размер» shrinks.
+            size.set_fixed_width(_clamp_width("size", self._resize_size_start - offset))
+        else:
+            # «Размер»/«Дата»: «Размер» grows, «Дата» shrinks.
+            new_size, new_date = _split_widths(
+                self._resize_size_start, self._resize_date_start, offset
+            )
+            size.set_fixed_width(new_size)
+            date.set_fixed_width(new_date)
+
+        self._on_column_widths(self._column_widths())
+
+    def _on_resize_end(
+        self, _gesture: Gtk.GestureDrag, _offset_x: float, _offset_y: float
+    ) -> None:
+        self._resize_key = ""
+        self._resize_base = None
+
+    def _on_pointer_motion(
+        self, _controller: Gtk.EventControllerMotion, x: float, y: float
+    ) -> None:
+        self._show_resize_cursor(self._resize_target(x, y) is not None)
+
+    def _on_pointer_left(self, _controller: Gtk.EventControllerMotion) -> None:
+        self._show_resize_cursor(False)
+
+    def _show_resize_cursor(self, shown: bool) -> None:
+        if shown == self._cursor_handle:
+            return
+
+        self._cursor_handle = shown
+        if shown:
+            self._column_view.set_cursor_from_name("col-resize")
+        else:
+            self._column_view.set_cursor(None)
+
+    def apply_column_widths(self, widths: ColumnWidths) -> None:
+        """Set both numeric widths from the shared snapshot."""
+        self._width_columns["size"].set_fixed_width(px(widths.size))
+        self._width_columns["date"].set_fixed_width(px(widths.date))
+
+    def _column_widths(self) -> ColumnWidths:
+        """The current widths on the compact grid, as they will be stored."""
+        return ColumnWidths(
+            size=to_base(self._width_columns["size"].get_fixed_width()),
+            date=to_base(self._width_columns["date"].get_fixed_width()),
+        )
 
     def _activate_row(self, _view: Gtk.ColumnView, position: int) -> None:
         row = self.store.get_item(position)

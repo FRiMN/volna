@@ -16,7 +16,7 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
-from ..display import GroupAction, ViewMode  # noqa: E402
+from ..display import ColumnWidths, GroupAction, ViewMode  # noqa: E402
 from ..glyph import icon_path  # noqa: E402
 from ..size import px  # noqa: E402
 from .base import ListingView, Section  # noqa: E402
@@ -87,11 +87,16 @@ class ColumnsView(ListingView):
         *,
         on_activate: Callable[[ListingItem], None],
         on_group_action: Callable[[str, GroupAction], None] | None = None,
+        on_column_widths: Callable[[ColumnWidths], None] | None = None,
     ) -> None:
         # The callback is stored contract-wide but unused here: «Столбцы» keep
         # static captions — collapsing groups is a «Подробности»/«Значки»
         # feature (design/grouping.md §12, owner decision 2026-11-17).
-        super().__init__(on_activate=on_activate, on_group_action=on_group_action)
+        super().__init__(
+            on_activate=on_activate,
+            on_group_action=on_group_action,
+            on_column_widths=on_column_widths,
+        )
         self.store = Gio.ListStore.new(ColumnGroup)
         self._sections: tuple[Section, ...] = ()
         self._rows_per_column = ROWS_PER_COLUMN

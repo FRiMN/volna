@@ -360,7 +360,13 @@ def _drag_date_boundary(view: object, pointer: object, dx: int) -> None:
     _pump(0.3)
 
 
-def _show_window(tmp_path, store, columns: ColumnWidths | None = None):
+def _show_window(
+    tmp_path,
+    store,
+    columns: ColumnWidths | None = None,
+    *,
+    window_size: tuple[int, int] | None = None,
+):
     from volna.window import MainWindow
 
     window = MainWindow(
@@ -369,6 +375,12 @@ def _show_window(tmp_path, store, columns: ColumnWidths | None = None):
         settings_store=store,
         initial_columns=columns,
     )
+    if window_size is not None:
+        # The app's minimum window scales with the UI scale; a fractional-scale
+        # test needs a window that still fits the Xvfb screen, so the minimum
+        # is overridden here (the resize logic does not depend on it).
+        window.set_size_request(*window_size)
+        window.set_default_size(*window_size)
     window.present()
     return window
 
@@ -378,7 +390,7 @@ def test_a_real_drag_in_the_window_updates_every_tab(
 ) -> None:
     """The composition root end to end: view → tab → window → every tab."""
     (tmp_path / "file.txt").write_text("x", encoding="utf-8")
-    window = _show_window(tmp_path, _RecordingStore())
+    window = _show_window(tmp_path, _RecordingStore(), window_size=(1100, 600))
     try:
         assert _pump_until(lambda: window.get_mapped())
         window._open_tab(tmp_path)
@@ -461,7 +473,7 @@ def _fractional_window(
 
     monkeypatch.setattr(size_module, "_scale", scale)
     (tmp_path / "file.txt").write_text("x", encoding="utf-8")
-    window = _show_window(tmp_path, _RecordingStore())
+    window = _show_window(tmp_path, _RecordingStore(), window_size=(1100, 600))
     assert _pump_until(lambda: window.get_mapped())
     view = window._active_tab._views[ViewMode.DETAILS]
     assert _pump_until(lambda: _has_cell(view.widget, "1 Б"))
@@ -469,14 +481,17 @@ def _fractional_window(
     return window, view
 
 
+@pytest.mark.parametrize("scale", [1.25, 1.5, 1.75])
 def test_a_drag_at_a_fractional_scale_is_one_to_one(
-    gtk_display, pointer, monkeypatch, tmp_path
+    gtk_display, pointer, monkeypatch, tmp_path, scale: float
 ) -> None:
     """Every pointer step must move the edge by the same number of pixels (#30)."""
-    window, view = _fractional_window(tmp_path, monkeypatch)
+    window, view = _fractional_window(tmp_path, monkeypatch, scale)
     try:
+        from volna import size as size_module
+
         size = view._width_columns["size"]
-        assert size.get_fixed_width() == 144  # px(96) at 1.5
+        assert size.get_fixed_width() == size_module.px(96)
 
         edge_x, edge_y = _press_at_edge(pointer, view, "1 Б", right=False)
         # The first movement only starts the gesture: it becomes the baseline.
@@ -495,11 +510,12 @@ def test_a_drag_at_a_fractional_scale_is_one_to_one(
         window.destroy()
 
 
+@pytest.mark.parametrize("scale", [1.25, 1.5, 1.75])
 def test_a_right_drag_does_not_move_the_left_edge_at_a_fractional_scale(
-    gtk_display, pointer, monkeypatch, tmp_path
+    gtk_display, pointer, monkeypatch, tmp_path, scale: float
 ) -> None:
     """The pair trades width; the name (and so the left edge) must stand still."""
-    window, view = _fractional_window(tmp_path, monkeypatch)
+    window, view = _fractional_window(tmp_path, monkeypatch, scale)
     try:
         date = view._width_columns["date"]
         edge_x, edge_y = _press_at_edge(pointer, view, "1 Б", right=True)

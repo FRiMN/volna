@@ -331,19 +331,43 @@ def _has_cell(root: object, text: str) -> bool:
     return True
 
 
+def _drag_size_divider(window: object, view: object, pointer: object, dx: int) -> None:
+    """Grab the «Размер» divider in the header and drag it by ``dx``."""
+    widget = view.widget
+    assert _pump_until(lambda: _has_cell(widget, "1 Б"))
+    # Let the window finish its first allocation: bounds read before that are
+    # stale and the press would land away from the handle.
+    _pump(0.4)
+
+    x, _y, width = _cell_bounds(widget, "1 Б")
+    origin_x, origin_y = pointer.origin(widget)
+    pointer.drag(
+        origin_x + int(x + width) - 2,
+        origin_y + int(_header_middle(widget, "Размер")),
+        dx,
+    )
+    _pump(0.3)
+
+
+def _show_window(tmp_path, store, columns: ColumnWidths | None = None):
+    from volna.window import MainWindow
+
+    window = MainWindow(
+        start_path=tmp_path,
+        initial_settings=ViewSettings(),
+        settings_store=store,
+        initial_columns=columns,
+    )
+    window.present()
+    return window
+
+
 def test_a_real_drag_in_the_window_updates_every_tab(
     gtk_display, pointer, tmp_path
 ) -> None:
     """The composition root end to end: view → tab → window → every tab."""
-    from volna.window import MainWindow
-
     (tmp_path / "file.txt").write_text("x", encoding="utf-8")
-    window = MainWindow(
-        start_path=tmp_path,
-        initial_settings=ViewSettings(),
-        settings_store=_RecordingStore(),
-    )
-    window.present()
+    window = _show_window(tmp_path, _RecordingStore())
     try:
         assert _pump_until(lambda: window.get_mapped())
         window._open_tab(tmp_path)
@@ -351,21 +375,7 @@ def test_a_real_drag_in_the_window_updates_every_tab(
 
         # The active tab is the second one: its view is the one on screen.
         view = window._active_tab._views[ViewMode.DETAILS]
-        widget = view.widget
-        assert _pump_until(lambda: _has_cell(widget, "1 Б"))
-        _pump(0.4)
-
-        size = view._width_columns["size"]
-        assert size.get_fixed_width() == 96
-
-        x, _y, width = _cell_bounds(widget, "1 Б")
-        origin_x, origin_y = pointer.origin(widget)
-        pointer.drag(
-            origin_x + int(x + width) - 2,
-            origin_y + int(_header_middle(widget, "Размер")),
-            40,
-        )
-        _pump(0.3)
+        _drag_size_divider(window, view, pointer, 40)
 
         assert window._column_widths == ColumnWidths(size=136, date=168)
         for tab in window._tabs:
@@ -374,3 +384,36 @@ def test_a_real_drag_in_the_window_updates_every_tab(
             assert details._width_columns["date"].get_fixed_width() == 168
     finally:
         window.destroy()
+
+
+def test_the_layout_survives_a_restart(gtk_display, pointer, tmp_path) -> None:
+    from volna.display import JsonViewSettingsStore, SettingsPaths
+
+    (tmp_path / "file.txt").write_text("x", encoding="utf-8")
+    paths = SettingsPaths(
+        directory=tmp_path / "config", file=tmp_path / "config" / "settings.json"
+    )
+
+    first = _show_window(tmp_path, JsonViewSettingsStore(paths))
+    try:
+        assert _pump_until(lambda: first.get_mapped())
+        view = first._active_tab._views[ViewMode.DETAILS]
+        _drag_size_divider(first, view, pointer, 40)
+        assert first._column_widths == ColumnWidths(size=136, date=168)
+
+        first._on_close_request()
+        document = JsonViewSettingsStore(paths).load()
+        assert document.columns == ColumnWidths(size=136, date=168)
+    finally:
+        first.destroy()
+
+    # What ``main.py`` does on the next start: the stored document feeds the
+    # window, which hands the layout to every tab it opens.
+    second = _show_window(tmp_path, JsonViewSettingsStore(paths), document.columns)
+    try:
+        assert _pump_until(lambda: second.get_mapped())
+        details = second._active_tab._views[ViewMode.DETAILS]
+        assert details._width_columns["size"].get_fixed_width() == 136
+        assert details._width_columns["date"].get_fixed_width() == 168
+    finally:
+        second.destroy()

@@ -18,6 +18,7 @@ pytest.importorskip("gi")
 from volna.display import (  # noqa: E402
     DATE_MAX_WIDTH,
     DATE_MIN_WIDTH,
+    SIZE_MAX_WIDTH,
     SIZE_MIN_WIDTH,
     ColumnWidths,
     SettingsDocument,
@@ -155,49 +156,54 @@ def _header_middle(window: object, title: str) -> float:
     return rect.origin.y + rect.size.height / 2
 
 
-def test_numeric_columns_are_resizable_and_the_order_is_fixed(gtk_display) -> None:
+def _drag_edge(view: object, pointer: object, text: str, dx: int) -> None:
+    """Grab the left edge of the column that shows ``text`` and drag it."""
+    widget = view.widget
+    x, _y, _width = _cell_bounds(widget, text)
+    origin_x, origin_y = pointer.origin(widget)
+    pointer.drag(
+        origin_x + int(x) - 2,
+        origin_y + int(_header_middle(widget, "Размер")),
+        dx,
+    )
+    _pump(0.3)
+
+
+def test_columns_keep_their_order_and_have_no_native_handles(gtk_display) -> None:
     view = _details_view()
 
     with _presented(view) as window:
         columns = _columns(window)
 
-        assert [column.get_title() for column in columns] == [
-            "Имя",
-            "Размер",
-            "Дата",
-            "",
-        ]
+        assert [column.get_title() for column in columns] == ["Имя", "Размер", "Дата"]
         assert columns[0].get_expand()
-        assert not columns[0].get_resizable()
-        assert all(column.get_resizable() for column in columns[1:3])
+        # The view draws the resize affordance itself; GTK's own handle would
+        # belong to the column left of the edge.
+        assert not any(column.get_resizable() for column in columns)
         assert not _column_view(window).get_reorderable()
-        # The trailing column is the resize anchor: no width, no header.
-        assert not columns[3].get_visible()
 
 
-def test_dragging_the_size_divider_widens_the_column(gtk_display, pointer) -> None:
+def test_dragging_the_size_left_edge_widens_size(gtk_display, pointer) -> None:
     reported: list[ColumnWidths] = []
     view = _details_view(reported)
 
     with _presented(view) as window:
         size = _column(window, "Размер")
+        date = _column(window, "Дата")
         assert size.get_fixed_width() == 96
 
-        _name_x, _name_y, name_width = _cell_bounds(window, "file-0.txt")
-        x, _y, width = _cell_bounds(window, SIZE_TEXT)
-        origin_x, origin_y = pointer.origin(window)
-        pointer.drag(
-            origin_x + int(x + width) - 2,
-            origin_y + int(_header_middle(window, "Размер")),
-            40,
-        )
-        _pump(0.3)
+        _name_x, _name_y, name_width = _cell_bounds(view.widget, "file-0.txt")
+        _drag_edge(view, pointer, SIZE_TEXT, 40)
 
-        assert size.get_fixed_width() == 136
-        assert _column(window, "Дата").get_fixed_width() == 168
-        # «Имя» takes the remainder: the 40 px came out of it, and it still
+        # The gesture ignores the movement that started the drag, hence the
+        # few pixels of tolerance.
+        assert size.get_fixed_width() == pytest.approx(136, abs=3)
+        assert date.get_fixed_width() == 168
+        # «Имя» takes the remainder: the change came out of it, and it still
         # truncates in the middle.
-        assert _cell_bounds(window, "file-0.txt")[2] == name_width - 40
+        assert _cell_bounds(view.widget, "file-0.txt")[2] == pytest.approx(
+            name_width - 40, abs=3
+        )
         from gi.repository import Pango
 
         from volna.views.name_label import NameLabel
@@ -209,49 +215,51 @@ def test_dragging_the_size_divider_widens_the_column(gtk_display, pointer) -> No
         )
         assert name_label.get_ellipsize() is Pango.EllipsizeMode.MIDDLE
 
-    assert reported[-1] == ColumnWidths(size=136, date=168)
+    assert reported[-1].date == 168
+    assert reported[-1].size == _column(window, "Размер").get_fixed_width()
 
 
-def test_dragging_the_date_edge_shrinks_the_last_column(gtk_display, pointer) -> None:
+def test_dragging_the_date_left_edge_shrinks_date(gtk_display, pointer) -> None:
     reported: list[ColumnWidths] = []
     view = _details_view(reported)
 
     with _presented(view) as window:
+        size = _column(window, "Размер")
         date = _column(window, "Дата")
         assert date.get_fixed_width() == 168
 
-        x, _y, width = _cell_bounds(window, DATE_TEXT)
-        origin_x, origin_y = pointer.origin(window)
-        pointer.drag(
-            origin_x + int(x + width) - 2,
-            origin_y + int(_header_middle(window, "Дата")),
-            -40,
-        )
-        _pump(0.3)
+        _drag_edge(view, pointer, DATE_TEXT, -40)
 
-        assert date.get_fixed_width() == 128
-        assert _column(window, "Размер").get_fixed_width() == 96
+        assert date.get_fixed_width() == pytest.approx(130, abs=3)
+        assert size.get_fixed_width() == 96
 
-    assert reported[-1] == ColumnWidths(size=96, date=128)
+    assert reported[-1].size == 96
+    assert reported[-1].date == _column(window, "Дата").get_fixed_width()
 
 
-def test_a_dragged_column_stays_within_readable_bounds(gtk_display) -> None:
+def test_a_dragged_column_stays_within_readable_bounds(gtk_display, pointer) -> None:
     view = _details_view()
 
-    with _presented(view) as window:
-        date = _column(window, "Дата")
+    # Wide enough that a long drag stays inside the X screen: the pointer
+    # coordinates are clamped to it, and a clamped pointer cannot test a
+    # far-away edge.
+    with _presented(view, width=1200) as window:
         size = _column(window, "Размер")
+        date = _column(window, "Дата")
 
-        date.set_fixed_width(1)
-        _pump(0.1)
+        _drag_edge(view, pointer, DATE_TEXT, -200)
         assert date.get_fixed_width() == DATE_MIN_WIDTH
 
-        date.set_fixed_width(10_000)
-        _pump(0.1)
+        # Two drags: the pointer cannot leave the X screen, and the edge moves
+        # right as the column grows.
+        _drag_edge(view, pointer, DATE_TEXT, 200)
+        _drag_edge(view, pointer, DATE_TEXT, 200)
         assert date.get_fixed_width() == DATE_MAX_WIDTH
 
-        size.set_fixed_width(1)
-        _pump(0.1)
+        _drag_edge(view, pointer, SIZE_TEXT, 200)
+        assert size.get_fixed_width() == SIZE_MAX_WIDTH
+
+        _drag_edge(view, pointer, SIZE_TEXT, -200)
         assert size.get_fixed_width() == SIZE_MIN_WIDTH
 
 
@@ -331,12 +339,12 @@ def _has_cell(root: object, text: str) -> bool:
     return True
 
 
-def _drag_size_divider(window: object, view: object, pointer: object, dx: int) -> None:
-    """Grab the «Размер» divider in the header and drag it by ``dx``."""
+def _drag_date_boundary(view: object, pointer: object, dx: int) -> None:
+    """Grab the «Размер»/«Дата» edge and drag it by ``dx`` (moves «Дата»)."""
     widget = view.widget
     assert _pump_until(lambda: _has_cell(widget, "1 Б"))
     # Let the window finish its first allocation: bounds read before that are
-    # stale and the press would land away from the handle.
+    # stale and the press would land away from the edge.
     _pump(0.4)
 
     x, _y, width = _cell_bounds(widget, "1 Б")
@@ -375,13 +383,16 @@ def test_a_real_drag_in_the_window_updates_every_tab(
 
         # The active tab is the second one: its view is the one on screen.
         view = window._active_tab._views[ViewMode.DETAILS]
-        _drag_size_divider(window, view, pointer, 40)
+        _drag_date_boundary(view, pointer, 40)
 
-        assert window._column_widths == ColumnWidths(size=136, date=168)
+        assert window._column_widths.size == 96
+        assert window._column_widths.date == pytest.approx(206, abs=3)
         for tab in window._tabs:
             details = tab._views[ViewMode.DETAILS]
-            assert details._width_columns["size"].get_fixed_width() == 136
-            assert details._width_columns["date"].get_fixed_width() == 168
+            assert details._width_columns["size"].get_fixed_width() == 96
+            assert details._width_columns["date"].get_fixed_width() == (
+                window._column_widths.date
+            )
     finally:
         window.destroy()
 
@@ -398,12 +409,14 @@ def test_the_layout_survives_a_restart(gtk_display, pointer, tmp_path) -> None:
     try:
         assert _pump_until(lambda: first.get_mapped())
         view = first._active_tab._views[ViewMode.DETAILS]
-        _drag_size_divider(first, view, pointer, 40)
-        assert first._column_widths == ColumnWidths(size=136, date=168)
+        _drag_date_boundary(view, pointer, 40)
+        widths = first._column_widths
+        assert widths.size == 96
+        assert widths.date > 168
 
         first._on_close_request()
         document = JsonViewSettingsStore(paths).load()
-        assert document.columns == ColumnWidths(size=136, date=168)
+        assert document.columns == widths
     finally:
         first.destroy()
 
@@ -413,7 +426,7 @@ def test_the_layout_survives_a_restart(gtk_display, pointer, tmp_path) -> None:
     try:
         assert _pump_until(lambda: second.get_mapped())
         details = second._active_tab._views[ViewMode.DETAILS]
-        assert details._width_columns["size"].get_fixed_width() == 136
-        assert details._width_columns["date"].get_fixed_width() == 168
+        assert details._width_columns["size"].get_fixed_width() == 96
+        assert details._width_columns["date"].get_fixed_width() == document.columns.date
     finally:
         second.destroy()

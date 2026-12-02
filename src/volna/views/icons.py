@@ -20,7 +20,7 @@ gi.require_version("Graphene", "1.0")
 
 from gi.repository import Gio, GLib, GObject, Graphene, Gsk, Gtk, Pango  # noqa: E402
 
-from ..display import GroupAction, ViewMode  # noqa: E402
+from ..display import ColumnWidths, GroupAction, ViewMode  # noqa: E402
 from ..glyph import icon_path  # noqa: E402
 from ..size import px  # noqa: E402
 from .base import ListingView, Section  # noqa: E402
@@ -188,8 +188,13 @@ class IconsView(ListingView):
         *,
         on_activate: Callable[[ListingItem], None],
         on_group_action: Callable[[str, GroupAction], None] | None = None,
+        on_column_widths: Callable[[ColumnWidths], None] | None = None,
     ) -> None:
-        super().__init__(on_activate=on_activate, on_group_action=on_group_action)
+        super().__init__(
+            on_activate=on_activate,
+            on_group_action=on_group_action,
+            on_column_widths=on_column_widths,
+        )
 
         self._grid_store = Gio.ListStore.new(ListingItem)
         grid_factory = Gtk.SignalListItemFactory()

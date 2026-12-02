@@ -314,3 +314,133 @@ def project_theme(gtk_display) -> Iterator[Callable[[], None]]:
         yield
     finally:
         Gtk.StyleContext.remove_provider_for_display(display, provider)
+
+
+class _Pointer:
+    """Synthetic pointer events for real drag tests (XTest on Xvfb).
+
+    Widget tests can drive a ``Gtk.Gesture`` by hand, but the details table's
+    resize gesture lives inside ``Gtk.ColumnView``: the only way to prove that
+    a divider is draggable is to move a pointer over it. Under Xvfb the XTest
+    extension is available, and every surface is a real X11 window, so events
+    reach the same code path as a user's drag.
+    """
+
+    def __init__(self, x11: ctypes.CDLL, xtst: ctypes.CDLL, display: int) -> None:
+        self._x11 = x11
+        self._xtst = xtst
+        self._display = display
+
+    def origin(self, widget: object) -> tuple[int, int]:
+        """The widget's top-left corner in root (screen) coordinates."""
+        import gi
+
+        gi.require_version("GdkX11", "4.0")
+        from gi.repository import GdkX11
+
+        root = widget.get_root()
+        surface = root.get_surface()
+        xid = GdkX11.X11Surface.get_xid(surface)
+        root_window = self._x11.XDefaultRootWindow(self._display)
+        x, y, child = ctypes.c_int(), ctypes.c_int(), ctypes.c_ulong()
+        self._x11.XTranslateCoordinates(
+            self._display,
+            xid,
+            root_window,
+            0,
+            0,
+            ctypes.byref(x),
+            ctypes.byref(y),
+            ctypes.byref(child),
+        )
+        found, rect = widget.compute_bounds(root)
+        if not found:
+            _unavailable("widget is not allocated")
+
+        return x.value + int(rect.origin.x), y.value + int(rect.origin.y)
+
+    def move(self, x: int, y: int) -> None:
+        self._xtst.XTestFakeMotionEvent(self._display, -1, x, y, 0)
+        self._x11.XFlush(self._display)
+        _pump_for(0.05)
+
+    def press(self, button: int = 1) -> None:
+        self._xtst.XTestFakeButtonEvent(self._display, button, 1, 0)
+        self._x11.XFlush(self._display)
+        _pump_for(0.1)
+
+    def release(self, button: int = 1) -> None:
+        self._xtst.XTestFakeButtonEvent(self._display, button, 0, 0)
+        self._x11.XFlush(self._display)
+        _pump_for(0.3)
+
+    def drag(self, x: int, y: int, dx: int, dy: int = 0, *, steps: int = 20) -> None:
+        """Press at ``(x, y)`` and drag the pointer by ``(dx, dy)``."""
+        self.move(x, y)
+        self.press()
+        for step in range(1, steps + 1):
+            self.move(x + dx * step // steps, y + dy * step // steps)
+        self.release()
+
+
+def _pump_for(seconds: float) -> None:
+    import gi
+
+    gi.require_version("GLib", "2.0")
+    from gi.repository import GLib
+
+    context = GLib.MainContext.default()
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        while context.pending():
+            context.iteration(False)
+        time.sleep(0.005)
+
+
+def _xtst_library() -> ctypes.CDLL:
+    path = ctypes.util.find_library("Xtst")
+    if path is None:
+        _unavailable("libXtst is not installed")
+
+    xtst = ctypes.CDLL(path)
+    xtst.XTestFakeMotionEvent.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_ulong,
+    ]
+    xtst.XTestFakeButtonEvent.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint,
+        ctypes.c_int,
+        ctypes.c_ulong,
+    ]
+    return xtst
+
+
+@pytest.fixture(scope="session")
+def pointer(gtk_display) -> Iterator[_Pointer]:
+    """A synthetic X11 pointer on the private display (see :class:`_Pointer`)."""
+    x11 = _x11_library()
+    x11.XTranslateCoordinates.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_ulong,
+        ctypes.c_ulong,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.POINTER(ctypes.c_int),
+        ctypes.POINTER(ctypes.c_int),
+        ctypes.POINTER(ctypes.c_ulong),
+    ]
+    x11.XDefaultRootWindow.restype = ctypes.c_ulong
+    x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+    x11.XFlush.argtypes = [ctypes.c_void_p]
+    display = x11.XOpenDisplay(None)
+    if not display:
+        _unavailable("cannot open the X display")
+
+    try:
+        yield _Pointer(x11, _xtst_library(), display)
+    finally:
+        x11.XCloseDisplay(display)

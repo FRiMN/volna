@@ -68,6 +68,11 @@ def px(base: int) -> int:
     return max(1, int(base * ui_scale() + 0.5))
 
 
+def to_base(device: int) -> int:
+    """Invert :func:`px`: a scaled metric, back on the compact grid."""
+    return max(1, int(device / ui_scale() + 0.5))
+
+
 def scale_for_font(font_px: float | None) -> float:
     """Scale from the effective UI font size; 1.0 when it cannot be read."""
     if font_px is None or font_px <= 0:

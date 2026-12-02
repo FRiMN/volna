@@ -10,9 +10,19 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gio, GObject, Gtk, Pango  # noqa: E402
 
-from ..display import GroupAction, ViewMode  # noqa: E402
+from ..display import (  # noqa: E402
+    DATE_MAX_WIDTH,
+    DATE_MIN_WIDTH,
+    DEFAULT_DATE_WIDTH,
+    DEFAULT_SIZE_WIDTH,
+    SIZE_MAX_WIDTH,
+    SIZE_MIN_WIDTH,
+    ColumnWidths,
+    GroupAction,
+    ViewMode,
+)
 from ..glyph import icon_path  # noqa: E402
-from ..size import px  # noqa: E402
+from ..size import px, to_base  # noqa: E402
 from .base import ListingView, Section  # noqa: E402
 from .group_header import GroupHeader  # noqa: E402
 from .item import ListingItem  # noqa: E402
@@ -21,6 +31,14 @@ from .name_label import NameLabel  # noqa: E402
 # One cell of a group strip; every column cell carries it so the 28 px row
 # reads as a single full-width band (theme.css, design/grouping.md D9).
 _GROUP_CELL = "volna-dt-group"
+
+
+def _width_bounds(key: str) -> tuple[int, int]:
+    """Device-pixel bounds for a numeric column's dragged width."""
+    if key == "size":
+        return px(SIZE_MIN_WIDTH), px(SIZE_MAX_WIDTH)
+
+    return px(DATE_MIN_WIDTH), px(DATE_MAX_WIDTH)
 
 
 class GroupRow(GObject.Object):
@@ -167,18 +185,44 @@ class DetailsView(ListingView):
         *,
         on_activate: Callable[[ListingItem], None],
         on_group_action: Callable[[str, GroupAction], None] | None = None,
+        on_column_widths: Callable[[ColumnWidths], None] | None = None,
     ) -> None:
-        super().__init__(on_activate=on_activate, on_group_action=on_group_action)
+        super().__init__(
+            on_activate=on_activate,
+            on_group_action=on_group_action,
+            on_column_widths=on_column_widths,
+        )
         self.store = Gio.ListStore.new(GObject.Object)
         selection = Gtk.NoSelection(model=self.store)
         self._column_view = Gtk.ColumnView(model=selection)
         self._column_view.set_show_column_separators(True)
         self._column_view.set_show_row_separators(False)
+        # GTK enables header reordering by default (GtkColumnView:reorderable
+        # defaults to TRUE since 4.0). The design keeps the column order fixed,
+        # and an active reorder gesture would claim drags aimed at the resize
+        # handles.
+        self._column_view.set_reorderable(False)
         self._column_view.connect("activate", self._activate_row)
 
+        # The column being set from a drag or from settings; the notify
+        # handlers stay quiet while this is true.
+        self._setting_widths = False
+        self._width_columns: dict[str, Gtk.ColumnViewColumn] = {}
+
         self._add_name_column("Имя")
-        self._add_numeric_column("Размер", lambda row: row.size_text, width=px(96))
-        self._add_numeric_column("Дата", lambda row: row.date_text, width=px(168))
+        self._add_numeric_column(
+            "Размер",
+            lambda row: row.size_text,
+            base_width=DEFAULT_SIZE_WIDTH,
+            key="size",
+        )
+        self._add_numeric_column(
+            "Дата",
+            lambda row: row.date_text,
+            base_width=DEFAULT_DATE_WIDTH,
+            key="date",
+        )
+        self._add_resize_anchor()
 
         self._scroller = Gtk.ScrolledWindow(vexpand=True)
         self._scroller.set_child(self._column_view)
@@ -234,16 +278,72 @@ class DetailsView(ListingView):
         title: str,
         getter: Callable[[ListingItem], str],
         *,
-        width: int,
+        base_width: int,
+        key: str,
     ) -> None:
         factory = Gtk.SignalListItemFactory()
         factory.connect("setup", _setup_numeric)
         factory.connect("bind", _bind_text, getter)
         column = Gtk.ColumnViewColumn.new(title, factory)
         # Fixed widths from the design table: the automatic measure would clip
-        # the date column as soon as the UI font grows.
-        column.set_fixed_width(width)
+        # the date column as soon as the UI font grows. The drag gesture writes
+        # the same property (gtkcolumnview.c, update_column_resize).
+        column.set_fixed_width(px(base_width))
+        column.set_resizable(True)
+        column.connect("notify::fixed-width", self._on_width_changed, key)
+        self._width_columns[key] = column
         self._column_view.append_column(column)
+
+    def _add_resize_anchor(self) -> None:
+        """Give the last column a resize handle without using layout space.
+
+        GTK puts a column's handle at its right edge and only while another
+        column follows (``i + 1 < n``, gtkcolumnview.c — unchanged through
+        4.24). «Дата» is last, so this invisible column is what makes it
+        draggable; it is not the «Тип» column from the design (a separate
+        feature).
+        """
+        anchor = Gtk.ColumnViewColumn.new("", Gtk.SignalListItemFactory())
+        anchor.set_visible(False)
+        self._column_view.append_column(anchor)
+
+    def apply_column_widths(self, widths: ColumnWidths) -> None:
+        """Set both numeric widths from the shared snapshot, without echoing it."""
+        self._setting_widths = True
+        try:
+            self._width_columns["size"].set_fixed_width(px(widths.size))
+            self._width_columns["date"].set_fixed_width(px(widths.date))
+        finally:
+            self._setting_widths = False
+
+    def _on_width_changed(
+        self,
+        column: Gtk.ColumnViewColumn,
+        _pspec: GObject.ParamSpec,
+        key: str,
+    ) -> None:
+        """Clamp a dragged column and report both widths back to the window."""
+        if self._setting_widths:
+            return
+
+        value = column.get_fixed_width()
+        minimum, maximum = _width_bounds(key)
+        clamped = max(minimum, min(maximum, value))
+        if clamped != value:
+            self._setting_widths = True
+            try:
+                column.set_fixed_width(clamped)
+            finally:
+                self._setting_widths = False
+
+        self._on_column_widths(self._column_widths())
+
+    def _column_widths(self) -> ColumnWidths:
+        """The current widths on the compact grid, as they will be stored."""
+        return ColumnWidths(
+            size=to_base(self._width_columns["size"].get_fixed_width()),
+            date=to_base(self._width_columns["date"].get_fixed_width()),
+        )
 
     def _activate_row(self, _view: Gtk.ColumnView, position: int) -> None:
         row = self.store.get_item(position)

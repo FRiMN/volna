@@ -41,6 +41,7 @@ class VolnaApplication(Gtk.Application):
         self._initial_settings = (document.view or ViewSettings()).normalized(
             DEFAULT_CAPABILITIES
         )
+        self._initial_columns = document.columns
         self._startup_issues = document.issues
         self._preset_store = create_preset_store(SettingsPaths.default())
         self.set_accels_for_action("win.new-tab", ["<Control>t"])
@@ -86,6 +87,7 @@ class VolnaApplication(Gtk.Application):
         self.window = MainWindow(
             application=self,
             initial_settings=self._initial_settings,
+            initial_columns=self._initial_columns,
             settings_store=self._settings_store,
             startup_issues=self._startup_issues,
             preset_store=self._preset_store,

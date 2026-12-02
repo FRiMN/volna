@@ -36,6 +36,7 @@ from .display import (  # noqa: E402
     BUILTIN_PRESETS,
     DEFAULT_CAPABILITIES,
     DEFAULT_PRESET_ID,
+    ColumnWidths,
     MemoryPresetStore,
     Preset,
     PresetBook,
@@ -357,6 +358,7 @@ class MainWindow(Gtk.ApplicationWindow):
         start_path: Path | None = None,
         initial_settings: ViewSettings,
         settings_store: ViewSettingsStore,
+        initial_columns: ColumnWidths | None = None,
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
         startup_issues: tuple[str, ...] = (),
         preset_store: PresetStore | None = None,
@@ -379,6 +381,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._note_timeout: int | None = None
         self._capabilities = capabilities
         self._initial_settings = initial_settings.normalized(capabilities)
+        self._column_widths = (initial_columns or ColumnWidths()).normalized()
         self._settings_store = settings_store
         self._startup_issues = startup_issues
         self._preset_store = preset_store or MemoryPresetStore()
@@ -651,6 +654,16 @@ class MainWindow(Gtk.ApplicationWindow):
             self._apply_density(tab.view_settings.compact)
             self._forget_selection_if_manual()
         return applied
+
+    def _on_column_widths(self, widths: ColumnWidths) -> None:
+        """A tab dragged a table divider: every tab shares the new layout (D30)."""
+        widths = widths.normalized()
+        if widths == self._column_widths:
+            return
+
+        self._column_widths = widths
+        for tab in self._tabs:
+            tab.apply_column_widths(widths)
 
     def _forget_selection_if_manual(self) -> None:
         """A manual change to the snapshot ends the selection (design §18.3)."""
@@ -1432,6 +1445,8 @@ class MainWindow(Gtk.ApplicationWindow):
             on_navigate=self._on_tab_navigated,
             view_settings=view_settings,
             capabilities=self._capabilities,
+            column_widths=self._column_widths,
+            on_column_widths=self._on_column_widths,
         )
         self._tabs.append(tab)
         self._stack.add_child(tab.widget)
@@ -1562,7 +1577,7 @@ class MainWindow(Gtk.ApplicationWindow):
         if tab is None:
             return
 
-        if not self._settings_store.save(tab.view_settings):
+        if not self._settings_store.save(tab.view_settings, self._column_widths):
             _LOG.warning("cannot save the last view; the session keeps it")
 
     def _hairline(self, *, strong: bool = False) -> Gtk.Box:

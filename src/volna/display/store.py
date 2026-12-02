@@ -11,10 +11,11 @@ import json
 import logging
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from .column_widths import ColumnWidths
 from .files import preserve_invalid, write_atomically
 from .settings import ViewSettings
 
@@ -51,14 +52,18 @@ class SettingsPaths:
 @dataclass(frozen=True, slots=True)
 class SettingsDocument:
     view: ViewSettings | None = None
+    # Global table layout, outside the per-tab view snapshot (D30). A file
+    # without the key reads as the design defaults.
+    columns: ColumnWidths = field(default_factory=ColumnWidths)
     issues: tuple[str, ...] = ()
 
 
 class ViewSettingsStore(Protocol):
     def load(self) -> SettingsDocument: ...
 
-    def save(self, view: ViewSettings) -> bool:
-        """Persist ``view``; ``False`` means the caller stays in memory."""
+    def save(self, view: ViewSettings, columns: ColumnWidths) -> bool:
+        """Persist the last view and the shared column widths; ``False`` means
+        the caller stays in memory."""
         ...
 
 
@@ -66,16 +71,24 @@ class MemoryViewSettingsStore:
     """Fallback store for tests and environments without a config directory."""
 
     def __init__(
-        self, view: ViewSettings | None = None, *, issues: tuple[str, ...] = ()
+        self,
+        view: ViewSettings | None = None,
+        columns: ColumnWidths | None = None,
+        *,
+        issues: tuple[str, ...] = (),
     ) -> None:
         self._view = view
+        self._columns = columns or ColumnWidths()
         self._issues = issues
 
     def load(self) -> SettingsDocument:
-        return SettingsDocument(self._view, self._issues)
+        return SettingsDocument(
+            view=self._view, columns=self._columns, issues=self._issues
+        )
 
-    def save(self, view: ViewSettings) -> bool:
+    def save(self, view: ViewSettings, columns: ColumnWidths) -> bool:
         self._view = view
+        self._columns = columns
         return True
 
 
@@ -110,12 +123,12 @@ class JsonViewSettingsStore:
 
         return self._decode(raw)
 
-    def save(self, view: ViewSettings) -> bool:
+    def save(self, view: ViewSettings, columns: ColumnWidths) -> bool:
         if self._read_only:
             _LOG.warning("settings are read-only: %s", self._paths.file)
             return False
 
-        payload = _encode(view)
+        payload = _encode(view, columns)
         if payload == self._last_payload:
             return True
 
@@ -156,9 +169,14 @@ class JsonViewSettingsStore:
 
         view_raw = raw.get("view")
         if not isinstance(view_raw, Mapping):
-            return SettingsDocument()
+            return SettingsDocument(
+                columns=ColumnWidths.from_mapping(raw.get("columns"))
+            )
 
-        return SettingsDocument(view=ViewSettings.from_mapping(view_raw))
+        return SettingsDocument(
+            view=ViewSettings.from_mapping(view_raw),
+            columns=ColumnWidths.from_mapping(raw.get("columns")),
+        )
 
     def _write_atomically(self, payload: str) -> None:
         write_atomically(self._paths.directory, self._paths.file, payload)
@@ -182,7 +200,11 @@ def create_store(paths: SettingsPaths | None) -> ViewSettingsStore:
     return JsonViewSettingsStore(paths)
 
 
-def _encode(view: ViewSettings) -> str:
-    document = {"schema_version": SCHEMA_VERSION, "view": view.to_mapping()}
+def _encode(view: ViewSettings, columns: ColumnWidths) -> str:
+    document = {
+        "schema_version": SCHEMA_VERSION,
+        "view": view.to_mapping(),
+        "columns": columns.to_mapping(),
+    }
 
     return json.dumps(document, ensure_ascii=False, indent=2) + "\n"

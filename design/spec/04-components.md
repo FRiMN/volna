@@ -182,6 +182,7 @@
 #### «Подробности» (grouped)
 
 - Sticky header 28px: grid `minmax(0,1fr) 96px 168px 76px`, gap 12, padding 0 14; заголовки «Имя / Размер / Изменён / Тип» 12/600 secondary, размер/дата right-aligned; border-bottom.
+- Ширины «Размер» и «Дата» тянутся мышью по границам (default 96/168, кламп 80..240 и 128..400 базовой сетки); «Имя» забирает остаток. Значения общие для всех вкладок и хранятся в `settings.json` (`columns`), пресеты их не меняют — [07-decisions D30](07-decisions.md).
 - Групповая строка 28px: label 13/600 secondary + count 12 mono muted; фон `#26282d`, линии сверху/снизу.
 - Строка 24px: иконка 16 + name 13.5 primary; size/date 13 mono secondary (right); type 13 secondary; hover `#393b40`; selected `#1d2432`; hidden — приглушение; focus — accent ring.
 - Вертикальный скролл.

@@ -68,6 +68,20 @@ def test_px_rounds_half_up_and_never_returns_zero(use_scale) -> None:
     assert size_module.px(1) == 1
 
 
+def test_to_base_inverts_px(use_scale) -> None:
+    use_scale(1.25)
+
+    for base in (1, 72, 80, 96, 128, 168, 240, 400):
+        assert size_module.to_base(size_module.px(base)) == base
+
+
+def test_to_base_on_the_compact_grid_is_the_identity(use_scale) -> None:
+    use_scale(1.0)
+
+    assert size_module.to_base(96) == 96
+    assert size_module.to_base(0) == 1
+
+
 def test_root_font_keeps_the_design_convention(use_scale) -> None:
     """14 px at 100 %, 17.5 px at 125 %: the app is 5 % larger than toolkit text."""
     use_scale(1.0)

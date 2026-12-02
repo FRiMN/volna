@@ -1,6 +1,17 @@
 """Display settings, grouping policy and their last-view storage (pure, no GTK)."""
 
 from ..core import SortKey
+from .column_widths import (
+    DATE_MAX_WIDTH,
+    DATE_MIN_WIDTH,
+    DEFAULT_DATE_WIDTH,
+    DEFAULT_SIZE_WIDTH,
+    SIZE_MAX_WIDTH,
+    SIZE_MIN_WIDTH,
+    ColumnWidths,
+    clamp_date,
+    clamp_size,
+)
 from .grouping import (
     GROUPING_STRATEGIES,
     DateGrouping,
@@ -49,10 +60,17 @@ from .store import (
 __all__ = [
     "BUILTIN_PRESETS",
     "COLLAPSE_MODES",
+    "ColumnWidths",
+    "DATE_MAX_WIDTH",
+    "DATE_MIN_WIDTH",
     "DEFAULT_CAPABILITIES",
+    "DEFAULT_DATE_WIDTH",
     "DEFAULT_PRESET_ID",
+    "DEFAULT_SIZE_WIDTH",
     "DEFAULT_VIEW_SETTINGS",
     "GROUPING_STRATEGIES",
+    "SIZE_MAX_WIDTH",
+    "SIZE_MIN_WIDTH",
     "DateGrouping",
     "FlatGrouping",
     "Group",
@@ -77,6 +95,8 @@ __all__ = [
     "ViewMode",
     "ViewSettings",
     "ViewSettingsStore",
+    "clamp_date",
+    "clamp_size",
     "clean_name",
     "create_preset_store",
     "create_store",

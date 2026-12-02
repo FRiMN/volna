@@ -1,0 +1,322 @@
+"""Resizable «Подробности» columns and the global table layout (issue #27, D30).
+
+The column view's resize gesture lives inside ``Gtk.ColumnView``: the widget
+tests below drag a real pointer over the header with XTest, so the check covers
+the path a user actually takes, not only ``set_fixed_width``.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+import pytest
+
+pytest.importorskip("gi")
+
+from volna.display import (  # noqa: E402
+    DATE_MAX_WIDTH,
+    DATE_MIN_WIDTH,
+    SIZE_MIN_WIDTH,
+    ColumnWidths,
+    SettingsDocument,
+    ViewMode,
+    ViewSettings,
+)
+from volna.views.item import ListingItem  # noqa: E402
+
+SIZE_TEXT = "1,2 МиБ"
+DATE_TEXT = "23.11.2026 10:12"
+
+
+def _walk(widget: object) -> Iterator[object]:
+    child = widget.get_first_child()
+    while child is not None:
+        yield child
+        yield from _walk(child)
+        child = child.get_next_sibling()
+
+
+def _pump(seconds: float = 0.2) -> None:
+    from gi.repository import GLib
+
+    context = GLib.MainContext.default()
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        while context.pending():
+            context.iteration(False)
+        time.sleep(0.005)
+
+
+def _pump_until(condition: Callable[[], bool], timeout: float = 5.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        _pump(0.02)
+
+    return False
+
+
+def _items() -> tuple[ListingItem, ...]:
+    return tuple(
+        ListingItem(
+            f"file-{index}.txt",
+            f"/tmp/listing/file-{index}.txt",
+            SIZE_TEXT,
+            DATE_TEXT,
+            False,
+        )
+        for index in range(3)
+    )
+
+
+def _details_view(reported: list[ColumnWidths] | None = None):
+    from volna.views.details import DetailsView
+
+    return DetailsView(
+        on_activate=lambda _item: None,
+        on_column_widths=(reported.append if reported is not None else None),
+    )
+
+
+@contextmanager
+def _presented(
+    view: object, *, width: int = 800, height: int = 400
+) -> Iterator[object]:
+    from gi.repository import Gtk
+
+    from volna.views.base import Section
+
+    view.render((Section(items=_items()),))
+    window = Gtk.Window()
+    window.set_default_size(width, height)
+    window.set_child(view.widget)
+    window.present()
+    try:
+        assert _pump_until(lambda: window.get_mapped() and view.widget.get_width() > 0)
+        _pump(0.3)
+        yield window
+    finally:
+        window.destroy()
+
+
+def _column_view(window: object) -> object:
+    from gi.repository import Gtk
+
+    return next(
+        widget for widget in _walk(window) if isinstance(widget, Gtk.ColumnView)
+    )
+
+
+def _columns(window: object) -> list[object]:
+    model = _column_view(window).get_columns()
+    return [model.get_item(index) for index in range(model.get_n_items())]
+
+
+def _column(window: object, title: str) -> object:
+    return next(column for column in _columns(window) if column.get_title() == title)
+
+
+def _cell_bounds(window: object, text: str) -> tuple[float, float, float]:
+    """The allocated rectangle of the row cell that shows ``text``."""
+    from gi.repository import Gtk
+
+    for widget in _walk(window):
+        if type(widget).__name__ != "GtkColumnViewCellWidget":
+            continue
+
+        labels = [
+            child
+            for child in _walk(widget)
+            if isinstance(child, Gtk.Label) and child.get_text() == text
+        ]
+        if not labels:
+            continue
+
+        found, rect = widget.compute_bounds(window)
+        assert found
+        return rect.origin.x, rect.origin.y, rect.size.width
+
+    raise AssertionError(f"no cell with {text!r}")
+
+
+def _header_middle(window: object, title: str) -> float:
+    from gi.repository import Gtk
+
+    label = next(
+        widget
+        for widget in _walk(window)
+        if isinstance(widget, Gtk.Label) and widget.get_text() == title
+    )
+    found, rect = label.compute_bounds(window)
+    assert found
+    return rect.origin.y + rect.size.height / 2
+
+
+def test_numeric_columns_are_resizable_and_the_order_is_fixed(gtk_display) -> None:
+    view = _details_view()
+
+    with _presented(view) as window:
+        columns = _columns(window)
+
+        assert [column.get_title() for column in columns] == [
+            "Имя",
+            "Размер",
+            "Дата",
+            "",
+        ]
+        assert columns[0].get_expand()
+        assert not columns[0].get_resizable()
+        assert all(column.get_resizable() for column in columns[1:3])
+        assert not _column_view(window).get_reorderable()
+        # The trailing column is the resize anchor: no width, no header.
+        assert not columns[3].get_visible()
+
+
+def test_dragging_the_size_divider_widens_the_column(gtk_display, pointer) -> None:
+    reported: list[ColumnWidths] = []
+    view = _details_view(reported)
+
+    with _presented(view) as window:
+        size = _column(window, "Размер")
+        assert size.get_fixed_width() == 96
+
+        _name_x, _name_y, name_width = _cell_bounds(window, "file-0.txt")
+        x, _y, width = _cell_bounds(window, SIZE_TEXT)
+        origin_x, origin_y = pointer.origin(window)
+        pointer.drag(
+            origin_x + int(x + width) - 2,
+            origin_y + int(_header_middle(window, "Размер")),
+            40,
+        )
+        _pump(0.3)
+
+        assert size.get_fixed_width() == 136
+        assert _column(window, "Дата").get_fixed_width() == 168
+        # «Имя» takes the remainder: the 40 px came out of it, and it still
+        # truncates in the middle.
+        assert _cell_bounds(window, "file-0.txt")[2] == name_width - 40
+        from gi.repository import Pango
+
+        from volna.views.name_label import NameLabel
+
+        name_label = next(
+            widget
+            for widget in _walk(window)
+            if isinstance(widget, NameLabel) and widget.get_text() == "file-0.txt"
+        )
+        assert name_label.get_ellipsize() is Pango.EllipsizeMode.MIDDLE
+
+    assert reported[-1] == ColumnWidths(size=136, date=168)
+
+
+def test_dragging_the_date_edge_shrinks_the_last_column(gtk_display, pointer) -> None:
+    reported: list[ColumnWidths] = []
+    view = _details_view(reported)
+
+    with _presented(view) as window:
+        date = _column(window, "Дата")
+        assert date.get_fixed_width() == 168
+
+        x, _y, width = _cell_bounds(window, DATE_TEXT)
+        origin_x, origin_y = pointer.origin(window)
+        pointer.drag(
+            origin_x + int(x + width) - 2,
+            origin_y + int(_header_middle(window, "Дата")),
+            -40,
+        )
+        _pump(0.3)
+
+        assert date.get_fixed_width() == 128
+        assert _column(window, "Размер").get_fixed_width() == 96
+
+    assert reported[-1] == ColumnWidths(size=96, date=128)
+
+
+def test_a_dragged_column_stays_within_readable_bounds(gtk_display) -> None:
+    view = _details_view()
+
+    with _presented(view) as window:
+        date = _column(window, "Дата")
+        size = _column(window, "Размер")
+
+        date.set_fixed_width(1)
+        _pump(0.1)
+        assert date.get_fixed_width() == DATE_MIN_WIDTH
+
+        date.set_fixed_width(10_000)
+        _pump(0.1)
+        assert date.get_fixed_width() == DATE_MAX_WIDTH
+
+        size.set_fixed_width(1)
+        _pump(0.1)
+        assert size.get_fixed_width() == SIZE_MIN_WIDTH
+
+
+def test_applying_widths_sets_both_columns_without_reporting_them_back(
+    gtk_display,
+) -> None:
+    reported: list[ColumnWidths] = []
+    view = _details_view(reported)
+
+    with _presented(view) as window:
+        view.apply_column_widths(ColumnWidths(size=120, date=200))
+        _pump(0.1)
+
+        assert _column(window, "Размер").get_fixed_width() == 120
+        assert _column(window, "Дата").get_fixed_width() == 200
+
+    assert reported == []
+
+
+class _RecordingStore:
+    """A settings store that keeps every save in memory."""
+
+    def __init__(self) -> None:
+        self.document = SettingsDocument()
+        self.saved: list[tuple[ViewSettings, ColumnWidths]] = []
+
+    def load(self) -> SettingsDocument:
+        return self.document
+
+    def save(self, view: ViewSettings, columns: ColumnWidths) -> bool:
+        self.saved.append((view, columns))
+        return True
+
+
+def test_the_layout_is_shared_by_tabs_and_saved_with_the_last_view(
+    gtk_display, tmp_path
+) -> None:
+    from volna.window import MainWindow
+
+    store = _RecordingStore()
+    window = MainWindow(
+        start_path=tmp_path,
+        initial_settings=ViewSettings(),
+        settings_store=store,
+        initial_columns=ColumnWidths(size=120, date=200),
+    )
+    try:
+        window._open_tab(tmp_path)
+        assert len(window._tabs) == 2
+
+        widths = ColumnWidths(size=150, date=190)
+        window._on_column_widths(widths)
+
+        assert window._column_widths == widths
+        for tab in window._tabs:
+            assert tab.column_widths == widths
+            details = tab._views[ViewMode.DETAILS]
+            assert details._width_columns["size"].get_fixed_width() == 150
+            assert details._width_columns["date"].get_fixed_width() == 190
+
+        # A tab opened later inherits the same shared layout.
+        late = window._open_tab(tmp_path)
+        assert late.column_widths == widths
+
+        window._on_close_request()
+        assert store.saved[-1][1] == widths
+    finally:
+        window.destroy()

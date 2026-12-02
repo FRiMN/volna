@@ -10,6 +10,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
 import pytest
 
@@ -436,3 +437,86 @@ def test_the_layout_survives_a_restart(gtk_display, pointer, tmp_path) -> None:
         assert details._width_columns["date"].get_fixed_width() == document.columns.date
     finally:
         second.destroy()
+
+
+def _press_at_edge(
+    pointer: object, view: object, text: str, *, right: bool
+) -> tuple[int, int]:
+    """Press on the left or right edge of the column that shows ``text``."""
+    widget = view.widget
+    x, _y, width = _cell_bounds(widget, text)
+    origin_x, origin_y = pointer.origin(widget)
+    edge_x = origin_x + int(x + width if right else x) - 2
+    edge_y = origin_y + int(_header_middle(widget, "Размер"))
+    pointer.move(edge_x, edge_y)
+    pointer.press()
+    return edge_x, edge_y
+
+
+def _fractional_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scale: float = 1.5
+) -> tuple[object, object]:
+    """A real window whose views were built at a fractional UI scale."""
+    from volna import size as size_module
+
+    monkeypatch.setattr(size_module, "_scale", scale)
+    (tmp_path / "file.txt").write_text("x", encoding="utf-8")
+    window = _show_window(tmp_path, _RecordingStore())
+    assert _pump_until(lambda: window.get_mapped())
+    view = window._active_tab._views[ViewMode.DETAILS]
+    assert _pump_until(lambda: _has_cell(view.widget, "1 Б"))
+    _pump(0.4)
+    return window, view
+
+
+def test_a_drag_at_a_fractional_scale_is_one_to_one(
+    gtk_display, pointer, monkeypatch, tmp_path
+) -> None:
+    """Every pointer step must move the edge by the same number of pixels (#30)."""
+    window, view = _fractional_window(tmp_path, monkeypatch)
+    try:
+        size = view._width_columns["size"]
+        assert size.get_fixed_width() == 144  # px(96) at 1.5
+
+        edge_x, edge_y = _press_at_edge(pointer, view, "1 Б", right=False)
+        # The first movement only starts the gesture: it becomes the baseline.
+        pointer.move(edge_x - 20, edge_y)
+        start = size.get_fixed_width()
+        samples = []
+        for step in range(1, 6):
+            pointer.move(edge_x - 20 - 4 * step, edge_y)
+            samples.append(size.get_fixed_width())
+        pointer.release()
+
+        assert [b - a for a, b in zip([start, *samples], samples, strict=False)] == [
+            4
+        ] * 5
+    finally:
+        window.destroy()
+
+
+def test_a_right_drag_does_not_move_the_left_edge_at_a_fractional_scale(
+    gtk_display, pointer, monkeypatch, tmp_path
+) -> None:
+    """The pair trades width; the name (and so the left edge) must stand still."""
+    window, view = _fractional_window(tmp_path, monkeypatch)
+    try:
+        date = view._width_columns["date"]
+        edge_x, edge_y = _press_at_edge(pointer, view, "1 Б", right=True)
+        pointer.move(edge_x + 20, edge_y)
+        start_x = _cell_bounds(view.widget, "1 Б")[0]
+        start_date = date.get_fixed_width()
+        positions = []
+        dates = []
+        for step in range(1, 6):
+            pointer.move(edge_x + 20 + 4 * step, edge_y)
+            positions.append(_cell_bounds(view.widget, "1 Б")[0])
+            dates.append(date.get_fixed_width())
+        pointer.release()
+
+        assert positions == [start_x] * 5
+        assert [a - b for a, b in zip([start_date, *dates], dates, strict=False)] == [
+            4
+        ] * 5
+    finally:
+        window.destroy()

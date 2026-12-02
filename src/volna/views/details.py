@@ -461,7 +461,16 @@ class DetailsView(ListingView):
             self._column_view.set_cursor(None)
 
     def apply_column_widths(self, widths: ColumnWidths) -> None:
-        """Set both numeric widths from the shared snapshot."""
+        """Set both numeric widths from the shared snapshot.
+
+        While a drag is in progress this view owns the exact device pixels: the
+        snapshot is rounded to the base grid, and applying it back mid-drag
+        would move the edge under the pointer at fractional scales (issue #30).
+        The window still stores the snapshot for the other tabs and for saving.
+        """
+        if self._resize_key:
+            return
+
         self._width_columns["size"].set_fixed_width(px(widths.size))
         self._width_columns["date"].set_fixed_width(px(widths.date))
 

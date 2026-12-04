@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from volna.history import NavigationHistory
+from volna.history import NavigationHistory, RecentVisit, recent_visits
 
 
 def test_initial_state_is_the_start_directory_only() -> None:
@@ -101,3 +101,75 @@ def test_up_from_one_level_below_root_reaches_root() -> None:
     assert history.can_up
     assert history.up() == Path("/")
     assert not history.can_up
+
+
+def test_entries_and_index_track_visits_and_back() -> None:
+    history = NavigationHistory(Path("/a"))
+    history.visit(Path("/b"))
+    history.visit(Path("/c"))
+
+    assert history.entries == (Path("/a"), Path("/b"), Path("/c"))
+    assert history.index == 2
+
+    history.back()
+    assert history.index == 1
+    assert history.entries == (Path("/a"), Path("/b"), Path("/c"))
+
+
+def test_jump_moves_the_cursor_and_keeps_the_forward_branch() -> None:
+    history = NavigationHistory(Path("/a"))
+    history.visit(Path("/b"))
+    history.visit(Path("/c"))
+
+    assert history.jump(0) == Path("/a")
+    assert history.current == Path("/a")
+    assert history.can_forward
+    assert history.jump(2) == Path("/c")
+    assert not history.can_forward
+
+
+def test_jump_to_the_current_directory_changes_nothing() -> None:
+    history = NavigationHistory(Path("/a"))
+    history.visit(Path("/b"))
+
+    assert history.jump(1) is None
+    assert history.current == Path("/b")
+    assert history.index == 1
+
+
+def test_jump_out_of_range_returns_none() -> None:
+    history = NavigationHistory(Path("/a"))
+
+    assert history.jump(-1) is None
+    assert history.jump(1) is None
+    assert history.current == Path("/a")
+
+
+def test_recent_visits_are_newest_first() -> None:
+    entries = (Path("/a"), Path("/b"), Path("/c"))
+
+    assert recent_visits(entries) == (
+        RecentVisit(Path("/c"), 2),
+        RecentVisit(Path("/b"), 1),
+        RecentVisit(Path("/a"), 0),
+    )
+
+
+def test_revisit_raises_the_directory_instead_of_duplicating_it() -> None:
+    entries = (Path("/a"), Path("/b"), Path("/c"), Path("/a"))
+
+    assert recent_visits(entries) == (
+        RecentVisit(Path("/a"), 3),
+        RecentVisit(Path("/c"), 2),
+        RecentVisit(Path("/b"), 1),
+    )
+
+
+def test_recent_visits_keep_the_latest_index_of_a_revisited_directory() -> None:
+    entries = (Path("/a"), Path("/b"), Path("/a"), Path("/b"), Path("/a"))
+
+    assert recent_visits(entries)[0] == RecentVisit(Path("/a"), 4)
+
+
+def test_recent_visits_of_an_empty_history() -> None:
+    assert recent_visits(()) == ()

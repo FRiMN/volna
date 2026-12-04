@@ -7,7 +7,9 @@ one instance and only mirrors ``current`` into its path widget and listing.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
+from typing import NamedTuple
 
 
 class NavigationHistory:
@@ -26,6 +28,16 @@ class NavigationHistory:
     def current(self) -> Path:
         """Directory the tab shows now."""
         return self._entries[self._index]
+
+    @property
+    def entries(self) -> tuple[Path, ...]:
+        """Visited directories in visit order: back branch, current, forward."""
+        return tuple(self._entries)
+
+    @property
+    def index(self) -> int:
+        """Position of :attr:`current` in :attr:`entries`."""
+        return self._index
 
     @property
     def can_back(self) -> bool:
@@ -75,6 +87,19 @@ class NavigationHistory:
 
         return self.current
 
+    def jump(self, index: int) -> Path | None:
+        """Move the cursor to ``index``; ``None`` if unknown or already there.
+
+        A jump keeps both branches, unlike :meth:`visit`: it is how the history
+        panel opens an entry without forgetting the directories ahead of it.
+        """
+        if not 0 <= index < len(self._entries) or index == self._index:
+            return None
+
+        self._index = index
+
+        return self.current
+
     def up(self) -> Path | None:
         """Visit the parent directory; ``None`` at a filesystem root.
 
@@ -85,3 +110,30 @@ class NavigationHistory:
             return None
 
         return self.visit(self.current.parent)
+
+
+class RecentVisit(NamedTuple):
+    """A directory with the position of its latest visit in the history."""
+
+    path: Path
+    position: int
+
+
+def recent_visits(entries: Sequence[Path]) -> tuple[RecentVisit, ...]:
+    """Unique directories, the most recent visit first.
+
+    A revisit raises the directory instead of adding a row: the panel answers
+    "where have I been", not "which back/forward steps did I take". The index
+    position points at the latest visit, so opening a row can jump there
+    without the forward branch being truncated.
+    """
+    latest: dict[Path, int] = {}
+    for index, path in enumerate(entries):
+        latest[path] = index
+
+    return tuple(
+        RecentVisit(path, index)
+        for path, index in sorted(
+            latest.items(), key=lambda item: item[1], reverse=True
+        )
+    )

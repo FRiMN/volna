@@ -124,6 +124,16 @@ class DirectoryTab:
         return self._history.can_up
 
     @property
+    def history_entries(self) -> tuple[Path, ...]:
+        """Visited directories of this tab, in visit order."""
+        return self._history.entries
+
+    @property
+    def history_index(self) -> int:
+        """Position of the current directory in :attr:`history_entries`."""
+        return self._history.index
+
+    @property
     def view_settings(self) -> ViewSettings:
         return self._settings
 
@@ -198,6 +208,16 @@ class DirectoryTab:
 
     def go_up(self) -> bool:
         return self._go(self._history.up())
+
+    def go_to_history(self, index: int) -> bool:
+        """Jump to a visited directory, keeping the forward branch."""
+        if self._closed:
+            return False
+        target = self._history.jump(index)
+        if target is None:
+            return False
+        self._load(target)
+        return True
 
     def close(self) -> None:
         self._closed = True

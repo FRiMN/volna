@@ -54,6 +54,14 @@ def _close_buttons(window: object) -> list[object]:
     return _by_class(window, "volna-tab-close")
 
 
+def _history_rows(window: object) -> list[object]:
+    return _by_class(window, "volna-history-row")
+
+
+def _history_names(window: object) -> list[str]:
+    return [label.get_text() for label in _by_class(window, "volna-history-name")]
+
+
 def _menu_item(window: object, action: str):
     for item in _by_class(window, "volna-menu-item"):
         if item.get_action_name() == action:
@@ -529,6 +537,160 @@ def test_left_panel_title_button_toggles_the_panel(gtk_display, tmp_path: Path) 
         window._left_title_button.emit("clicked")
         _pump_seconds(0.3)
         assert panel.get_mapped()
+    finally:
+        _close(window)
+
+
+def test_history_rail_switches_the_left_panel_section(
+    gtk_display, tmp_path: Path
+) -> None:
+    window = _main_window(tmp_path)
+    try:
+        assert _by_class(window, "volna-panel-title-label")[0].get_text() == "Места"
+        assert window._places_rail_button.has_css_class("is-active")
+        assert not window._history_rail_button.has_css_class("is-active")
+        assert (
+            window._history_rail_button.get_tooltip_text() == "Открыть панель «История»"
+        )
+
+        window._history_rail_button.emit("clicked")
+
+        assert _by_class(window, "volna-panel-title-label")[0].get_text() == "История"
+        assert window._left_stack.get_visible_child_name() == "history"
+        assert window._history_rail_button.has_css_class("is-active")
+        assert not window._places_rail_button.has_css_class("is-active")
+        assert (
+            window._history_rail_button.get_tooltip_text() == "Скрыть панель «История»"
+        )
+        assert window._places_rail_button.get_tooltip_text() == "Открыть панель «Места»"
+
+        window._places_rail_button.emit("clicked")
+
+        assert _by_class(window, "volna-panel-title-label")[0].get_text() == "Места"
+        assert window._left_stack.get_visible_child_name() == "places"
+        assert window._places_rail_button.has_css_class("is-active")
+    finally:
+        _close(window)
+
+
+def test_history_rail_button_hides_the_panel_showing_history(
+    gtk_display, tmp_path: Path
+) -> None:
+    window = _main_window(tmp_path)
+    try:
+        window._history_rail_button.emit("clicked")
+        assert window._left_open
+
+        window._history_rail_button.emit("clicked")
+
+        assert not window._left_open
+        assert (
+            window._history_rail_button.get_tooltip_text()
+            == "Показать панель «История»"
+        )
+
+        window._history_rail_button.emit("clicked")
+
+        assert window._left_open
+        assert (
+            window._history_rail_button.get_tooltip_text() == "Скрыть панель «История»"
+        )
+    finally:
+        _close(window)
+
+
+def test_history_lists_the_active_tab_visits(gtk_display, tmp_path: Path) -> None:
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    third = tmp_path / "third"
+    for path in (first, second, third):
+        path.mkdir()
+
+    window = _main_window(first)
+    try:
+        window._navigate_active_tab(second)
+        window._navigate_active_tab(third)
+        window._history_rail_button.emit("clicked")
+
+        assert _history_names(window) == ["third", "second", "first"]
+        rows = _history_rows(window)
+        assert [row.has_css_class("is-current") for row in rows] == [
+            True,
+            False,
+            False,
+        ]
+    finally:
+        _close(window)
+
+
+def test_history_click_jumps_without_dropping_the_forward_branch(
+    gtk_display, tmp_path: Path
+) -> None:
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    third = tmp_path / "third"
+    for path in (first, second, third):
+        path.mkdir()
+
+    window = _main_window(first)
+    try:
+        window._navigate_active_tab(second)
+        window._navigate_active_tab(third)
+        window._history_rail_button.emit("clicked")
+
+        _history_rows(window)[2].emit("clicked")
+
+        assert window._active_tab.path == first
+        assert _path_label(window) == str(first)
+        assert window._active_tab.can_go_forward
+        assert _history_names(window) == ["third", "second", "first"]
+        assert [row.has_css_class("is-current") for row in _history_rows(window)] == [
+            False,
+            False,
+            True,
+        ]
+    finally:
+        _close(window)
+
+
+def test_history_revisit_raises_the_row_without_duplicating_it(
+    gtk_display, tmp_path: Path
+) -> None:
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+
+    window = _main_window(first)
+    try:
+        window._navigate_active_tab(second)
+        window._navigate_active_tab(first)
+        window._history_rail_button.emit("clicked")
+
+        assert _history_names(window) == ["first", "second"]
+        assert len(_history_rows(window)) == 2
+        assert _history_rows(window)[0].has_css_class("is-current")
+    finally:
+        _close(window)
+
+
+def test_history_follows_the_active_tab(gtk_display, tmp_path: Path) -> None:
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+
+    window = _main_window(first)
+    try:
+        window._open_tab(second)
+        window._navigate_active_tab(first)
+        window._history_rail_button.emit("clicked")
+        assert _history_names(window) == ["first", "second"]
+
+        window._activate(window._tabs[0])
+
+        assert _history_names(window) == ["first"]
+        assert _history_rows(window)[0].has_css_class("is-current")
     finally:
         _close(window)
 

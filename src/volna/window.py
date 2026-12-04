@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import gi
@@ -53,6 +54,8 @@ from .display import (  # noqa: E402
 )
 from .geometry import edge_at as geometry_edge_at  # noqa: E402
 from .glyph import icon, icon_path  # noqa: E402
+from .history import recent_visits  # noqa: E402
+from .history_panel import HistoryPanel  # noqa: E402
 from .size import px  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
 from .view_panel import ViewPanel  # noqa: E402
@@ -69,6 +72,10 @@ _POINTER_CURSOR = Gdk.Cursor.new_from_name("pointer", None)
 # Header areas without a control: Gtk.WindowHandle may open the window menu
 # there (issue #20). Every other header widget is a control and must not.
 _TITLEBAR_FREE = "volna-titlebar-free"
+
+# Left panel sections: the rail switches between them and the panel header
+# names the visible one (design/spec 05 §1, §14).
+_LEFT_SECTIONS = {"places": "Места", "history": "История"}
 
 _LOG = logging.getLogger("volna.window")
 
@@ -405,8 +412,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self._capabilities = capabilities
         # Panel visibility is session state, not a view setting: a new window
         # starts with both side panels and the bottom panel open (design/spec
-        # 05 §1). Hiding them changes the window layout only.
+        # 05 §1). Hiding them changes the window layout only. The left panel
+        # shows «Места» until a rail button picks another section.
+        self._left_section = "places"
         self._left_open = True
+        self._rail_buttons: dict[str, Gtk.Button] = {}
         self._bottom_open = True
         self._initial_settings = initial_settings.normalized(capabilities)
         self._column_widths = (initial_columns or ColumnWidths()).normalized()
@@ -926,6 +936,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._refresh_tab_widget(tab)
         self._update_nav_buttons()
         self._update_active_status()
+        self._refresh_history()
 
     def _update_nav_buttons(self) -> None:
         tab = self._active_tab
@@ -1246,7 +1257,8 @@ class MainWindow(Gtk.ApplicationWindow):
 
         title = hbox(px(6))
         title.append(icon("down", px(16), dim=True))
-        title.append(label("Места", "volna-panel-title-label"))
+        self._left_title_label = label("Места", "volna-panel-title-label")
+        title.append(self._left_title_label)
 
         self._left_title_button = Gtk.Button()
         self._left_title_button.add_css_class("volna-panel-title")
@@ -1345,6 +1357,19 @@ class MainWindow(Gtk.ApplicationWindow):
         left_panel.add_css_class("volna-panel-left")
         left_panel.set_size_request(px(280), -1)
         left_panel.set_vexpand(True)
+        # The history rows expand inside the panel; without this explicit
+        # hexpand=False (hexpand-set) that expand would propagate up to the
+        # workspace, and the panel would take width from the editor.
+        left_panel.set_hexpand(False)
+
+        # The body is a stack of sections: «Места» is still the design's empty
+        # placeholder (§6), «История» lists the active tab's visits.
+        self._history_panel = HistoryPanel(self._on_history_select)
+        self._left_stack = Gtk.Stack()
+        self._left_stack.set_vexpand(True)
+        self._left_stack.add_named(Gtk.Box(), "places")
+        self._left_stack.add_named(self._history_panel.widget, "history")
+        left_panel.append(self._left_stack)
 
         self._left_panel = left_panel
         self._left_revealer = Gtk.Revealer()
@@ -1392,17 +1417,76 @@ class MainWindow(Gtk.ApplicationWindow):
         self._left_open = open_
         self._left_revealer.set_reveal_child(open_)
         self._left_header_revealer.set_reveal_child(open_)
+        self._sync_rail()
 
-        # The rail button toggles the panel, and a hidden panel loses its
-        # header: name the action instead of repeating the panel name.
-        rail_label = "Скрыть панель «Места»" if open_ else "Показать панель «Места»"
-        self._places_rail_button.set_tooltip_text(rail_label)
-        self._places_rail_button.update_property(
-            [Gtk.AccessibleProperty.LABEL], [rail_label]
-        )
         if not open_:
             # Focus was on a control in the header that is going away.
-            self._places_rail_button.grab_focus()
+            self._rail_buttons[self._left_section].grab_focus()
+
+    def _on_rail_clicked(self, section: str) -> None:
+        """A rail button: show its section, or hide the panel already showing it."""
+        if section == self._left_section and self._left_open:
+            self._set_left_open(False)
+            return
+
+        self._set_left_section(section)
+        self._set_left_open(True)
+
+    def _set_left_section(self, section: str) -> None:
+        if section == self._left_section:
+            return
+
+        self._left_section = section
+        self._left_stack.set_visible_child_name(section)
+        title = _LEFT_SECTIONS[section]
+        self._left_title_label.set_text(title)
+        self._left_title_button.update_property(
+            [Gtk.AccessibleProperty.LABEL], [f"Свернуть панель «{title}»"]
+        )
+        self._sync_rail()
+
+        if section == "history":
+            self._refresh_history()
+
+    def _sync_rail(self) -> None:
+        """Name every section in the rail after the panel's section and state."""
+        for section, button in self._rail_buttons.items():
+            label = self._rail_tooltip(section)
+            button.set_tooltip_text(label)
+            button.update_property([Gtk.AccessibleProperty.LABEL], [label])
+            if section == self._left_section:
+                button.add_css_class("is-active")
+            else:
+                button.remove_css_class("is-active")
+
+    def _rail_tooltip(self, section: str) -> str:
+        title = _LEFT_SECTIONS[section]
+        if section != self._left_section:
+            return f"Открыть панель «{title}»"
+
+        action = "Скрыть" if self._left_open else "Показать"
+
+        return f"{action} панель «{title}»"
+
+    def _refresh_history(self) -> None:
+        """Mirror the active tab's visits into the history section."""
+        tab = self._active_tab
+        if tab is None:
+            self._history_panel.show((), None)
+            return
+
+        self._history_panel.show(recent_visits(tab.history_entries), tab.path)
+
+    def _on_history_select(self, index: int) -> None:
+        tab = self._active_tab
+        if tab is None:
+            return
+
+        entries = tab.history_entries
+        if not 0 <= index < len(entries) or entries[index] == tab.path:
+            return
+
+        tab.go_to_history(index)
 
     def _toggle_bottom_panel(self) -> None:
         self._set_bottom_open(not self._bottom_open)
@@ -1425,18 +1509,21 @@ class MainWindow(Gtk.ApplicationWindow):
         rail.set_size_request(px(40), -1)
         rail.set_vexpand(True)
 
+        # («glyph», left panel section or None, tooltip). «Места» and «История»
+        # own sections today; the other rail items stay placeholders until
+        # their panels exist.
         items = [
-            ("home", "Места", True),
-            ("folder", "Файлы", False),
-            ("star", "Закладки", False),
-            ("clock", "Недавние", False),
-            ("drive", "Устройства", False),
-            ("network", "Сеть", False),
-            ("separator", "", False),
-            ("trash", "Корзина", False),
+            ("home", "places", "Места"),
+            ("folder", None, "Файлы"),
+            ("star", None, "Закладки"),
+            ("clock", "history", "История"),
+            ("drive", None, "Устройства"),
+            ("network", None, "Сеть"),
+            ("separator", None, ""),
+            ("trash", None, "Корзина"),
         ]
 
-        for name, tooltip, active in items:
+        for name, section, tooltip in items:
             if name == "separator":
                 separator = Gtk.Box()
                 separator.add_css_class("volna-rail-sep")
@@ -1445,29 +1532,33 @@ class MainWindow(Gtk.ApplicationWindow):
                 rail.append(separator)
                 continue
 
-            # Only «Места» has content today; the other rail items stay
-            # placeholders until their panels exist.
-            if name == "home":
-                self._places_rail_button = icon_button(
+            if section is not None:
+                button = icon_button(
                     name,
-                    "Скрыть панель «Места»",
-                    self._toggle_left_panel,
+                    tooltip,
+                    partial(self._on_rail_clicked, section),
                     size=px(32),
                     icon_size=px(20),
                     extra_class="volna-rail-btn",
-                    active=active,
+                    active=section == self._left_section,
                 )
-                rail.append(self._places_rail_button)
+                self._rail_buttons[section] = button
+                rail.append(button)
                 continue
 
-            button = icon_stub(
+            stub = icon_stub(
                 name,
                 size=px(32),
                 icon_size=px(20),
                 tooltip=tooltip,
                 extra_class="volna-rail-btn",
             )
-            rail.append(button)
+            rail.append(stub)
+
+        # Keep the named buttons the tests and the panel header reach for.
+        self._places_rail_button = self._rail_buttons["places"]
+        self._history_rail_button = self._rail_buttons["history"]
+        self._sync_rail()
 
         return rail
 
@@ -1600,6 +1691,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._update_active_status()
         self._update_nav_buttons()
         self._view_panel.sync()
+        self._refresh_history()
         self._reveal_tab(tab)
 
     def _reveal_tab(self, tab: DirectoryTab) -> None:

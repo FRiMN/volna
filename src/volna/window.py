@@ -9,8 +9,12 @@ the compact grid (100 %) is the base and size.px() scales it to the desktop's
 UI scale, so the numbers below are the compact ones:
 
     40 toolbar + 1 hairline + app body + 1 hairline + 28 status = 900
-    app body = 40 header band + 1 strong line + workspace + 1 line + 180 bottom
-    workspace = 280 left panel + flex editor (the design's 300 right panel is hidden)
+    app body = 40 header band + 1 strong line + workspace + 1 line + bottom
+    bottom = 180 open, 40 collapsed
+    workspace = left panel + flex editor (the design's 300 right panel is hidden)
+    left panel = 280 open, 0 hidden
+
+Both panels start open; their visibility is session state (design/spec 05 §1).
 
 On a 125 % desktop the same numbers render as the design's «wide» preset
 (50 / 350 / 225 / 1125) without a second stylesheet.
@@ -178,22 +182,41 @@ def icon_stub(
     return box
 
 
+def icon_button(
+    name: str,
+    tooltip: str,
+    callback: Callable[[], None],
+    *,
+    size: int | None = None,
+    icon_size: int | None = None,
+    extra_class: str | None = None,
+    active: bool = False,
+) -> Gtk.Button:
+    """An icon-only button with a hit area and an accessible name."""
+    button = Gtk.Button()
+    button.add_css_class("volna-icon")
+    if extra_class:
+        button.add_css_class(extra_class)
+    hit = px(24) if size is None else size
+    button.set_size_request(hit, hit)
+    button.set_valign(Gtk.Align.CENTER)
+    button.set_tooltip_text(tooltip)
+    # Icon-only buttons need an accessible name: tooltips are not exposed as one.
+    button.update_property([Gtk.AccessibleProperty.LABEL], [tooltip])
+    button.set_child(icon(name, px(16) if icon_size is None else icon_size))
+    if active:
+        button.add_css_class("is-active")
+    button.connect("clicked", lambda _button: callback())
+    return button
+
+
 def nav_button(
     name: str,
     tooltip: str,
     callback: Callable[[], None],
 ) -> Gtk.Button:
     """Toolbar navigation button: a hit area around one glyph."""
-    button = Gtk.Button()
-    button.add_css_class("volna-icon")
-    button.set_size_request(px(24), px(24))
-    button.set_valign(Gtk.Align.CENTER)
-    button.set_tooltip_text(tooltip)
-    # Icon-only buttons need an accessible name: tooltips are not exposed as one.
-    button.update_property([Gtk.AccessibleProperty.LABEL], [tooltip])
-    button.set_child(icon(name, px(16)))
-    button.connect("clicked", lambda _button: callback())
-    return button
+    return icon_button(name, tooltip, callback)
 
 
 class _PathMenu(Gtk.Popover):
@@ -380,6 +403,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self._active_tab: DirectoryTab | None = None
         self._note_timeout: int | None = None
         self._capabilities = capabilities
+        # Panel visibility is session state, not a view setting: a new window
+        # starts with both side panels and the bottom panel open (design/spec
+        # 05 §1). Hiding them changes the window layout only.
+        self._left_open = True
+        self._bottom_open = True
         self._initial_settings = initial_settings.normalized(capabilities)
         self._column_widths = (initial_columns or ColumnWidths()).normalized()
         self._settings_store = settings_store
@@ -1217,17 +1245,39 @@ class MainWindow(Gtk.ApplicationWindow):
         left.set_size_request(px(280), -1)
 
         title = hbox(px(6))
-        title.add_css_class("volna-panel-title")
-        title.set_tooltip_text("Свернуть панель")
         title.append(icon("down", px(16), dim=True))
         title.append(label("Места", "volna-panel-title-label"))
-        left.set_start_widget(title)
+
+        self._left_title_button = Gtk.Button()
+        self._left_title_button.add_css_class("volna-panel-title")
+        self._left_title_button.set_halign(Gtk.Align.START)
+        self._left_title_button.set_tooltip_text("Свернуть панель")
+        self._left_title_button.update_property(
+            [Gtk.AccessibleProperty.LABEL], ["Свернуть панель «Места»"]
+        )
+        self._left_title_button.set_child(title)
+        self._left_title_button.connect(
+            "clicked", lambda _button: self._toggle_left_panel()
+        )
+        left.set_start_widget(self._left_title_button)
 
         left_actions = hbox(px(8))
         left_actions.append(icon_stub("refresh", tooltip="Обновить"))
         left_actions.append(icon_stub("more", tooltip="Действия"))
-        left_actions.append(icon_stub("min", tooltip="Скрыть панель"))
+        self._left_hide_button = icon_button(
+            "min", "Скрыть панель", self._hide_left_panel
+        )
+        left_actions.append(self._left_hide_button)
         left.set_end_widget(left_actions)
+
+        self._left_header = left
+        self._left_header_revealer = Gtk.Revealer()
+        self._left_header_revealer.set_transition_type(
+            Gtk.RevealerTransitionType.SLIDE_LEFT
+        )
+        self._left_header_revealer.set_transition_duration(120)
+        self._left_header_revealer.set_child(left)
+        self._left_header_revealer.set_reveal_child(True)
 
         tabs = hbox(0)
         tabs.add_css_class("volna-tab-strip")
@@ -1244,7 +1294,7 @@ class MainWindow(Gtk.ApplicationWindow):
         tab_scroll.set_child(tabs)
         self._tab_scroll = tab_scroll
 
-        band.append(left)
+        band.append(self._left_header_revealer)
         band.append(tab_scroll)
         return band
 
@@ -1296,6 +1346,13 @@ class MainWindow(Gtk.ApplicationWindow):
         left_panel.set_size_request(px(280), -1)
         left_panel.set_vexpand(True)
 
+        self._left_panel = left_panel
+        self._left_revealer = Gtk.Revealer()
+        self._left_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_LEFT)
+        self._left_revealer.set_transition_duration(120)
+        self._left_revealer.set_child(left_panel)
+        self._left_revealer.set_reveal_child(True)
+
         editor = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         editor.add_css_class("volna-editor")
         editor.set_hexpand(True)
@@ -1316,9 +1373,51 @@ class MainWindow(Gtk.ApplicationWindow):
         editor.append(editor_header)
         editor.append(self._stack)
 
-        workspace.append(left_panel)
+        workspace.append(self._left_revealer)
         workspace.append(editor)
         return workspace
+
+    # -- panels ---------------------------------------------------------
+
+    def _toggle_left_panel(self) -> None:
+        self._set_left_open(not self._left_open)
+
+    def _hide_left_panel(self) -> None:
+        self._set_left_open(False)
+
+    def _set_left_open(self, open_: bool) -> None:
+        if open_ == self._left_open:
+            return
+
+        self._left_open = open_
+        self._left_revealer.set_reveal_child(open_)
+        self._left_header_revealer.set_reveal_child(open_)
+
+        # The rail button toggles the panel, and a hidden panel loses its
+        # header: name the action instead of repeating the panel name.
+        rail_label = "Скрыть панель «Места»" if open_ else "Показать панель «Места»"
+        self._places_rail_button.set_tooltip_text(rail_label)
+        self._places_rail_button.update_property(
+            [Gtk.AccessibleProperty.LABEL], [rail_label]
+        )
+        if not open_:
+            # Focus was on a control in the header that is going away.
+            self._places_rail_button.grab_focus()
+
+    def _toggle_bottom_panel(self) -> None:
+        self._set_bottom_open(not self._bottom_open)
+
+    def _set_bottom_open(self, open_: bool) -> None:
+        if open_ == self._bottom_open:
+            return
+
+        self._bottom_open = open_
+        self._bottom_revealer.set_reveal_child(open_)
+        self._bottom_toggle.set_child(icon("min" if open_ else "max", px(16)))
+
+        text = "Свернуть панель" if open_ else "Развернуть панель"
+        self._bottom_toggle.set_tooltip_text(text)
+        self._bottom_toggle.update_property([Gtk.AccessibleProperty.LABEL], [text])
 
     def _rail(self) -> Gtk.Box:
         rail = vbox(0)
@@ -1345,6 +1444,22 @@ class MainWindow(Gtk.ApplicationWindow):
                 separator.set_halign(Gtk.Align.CENTER)
                 rail.append(separator)
                 continue
+
+            # Only «Места» has content today; the other rail items stay
+            # placeholders until their panels exist.
+            if name == "home":
+                self._places_rail_button = icon_button(
+                    name,
+                    "Скрыть панель «Места»",
+                    self._toggle_left_panel,
+                    size=px(32),
+                    icon_size=px(20),
+                    extra_class="volna-rail-btn",
+                    active=active,
+                )
+                rail.append(self._places_rail_button)
+                continue
+
             button = icon_stub(
                 name,
                 size=px(32),
@@ -1352,8 +1467,6 @@ class MainWindow(Gtk.ApplicationWindow):
                 tooltip=tooltip,
                 extra_class="volna-rail-btn",
             )
-            if active:
-                button.add_css_class("is-active")
             rail.append(button)
 
         return rail
@@ -1361,7 +1474,6 @@ class MainWindow(Gtk.ApplicationWindow):
     def _bottom_window(self) -> Gtk.Box:
         bottom = vbox(0)
         bottom.add_css_class("volna-bottom")
-        bottom.set_size_request(-1, px(180))
 
         header = Gtk.CenterBox()
         header.add_css_class("volna-bottom-header")
@@ -1374,7 +1486,10 @@ class MainWindow(Gtk.ApplicationWindow):
 
         actions = hbox(px(8))
         actions.set_margin_end(px(6))
-        actions.append(icon_stub("min", tooltip="Свернуть панель"))
+        self._bottom_toggle = icon_button(
+            "min", "Свернуть панель", self._toggle_bottom_panel
+        )
+        actions.append(self._bottom_toggle)
         actions.append(icon_stub("more", tooltip="Действия"))
         header.set_end_widget(actions)
 
@@ -1382,8 +1497,15 @@ class MainWindow(Gtk.ApplicationWindow):
         content.add_css_class("volna-bottom-content")
         content.set_size_request(-1, px(140))
 
+        self._bottom_content = content
+        self._bottom_revealer = Gtk.Revealer()
+        self._bottom_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self._bottom_revealer.set_transition_duration(120)
+        self._bottom_revealer.set_child(content)
+        self._bottom_revealer.set_reveal_child(True)
+
         bottom.append(header)
-        bottom.append(content)
+        bottom.append(self._bottom_revealer)
         return bottom
 
     def _bottom_tab(self, text: str, *, active: bool = False) -> Gtk.Box:

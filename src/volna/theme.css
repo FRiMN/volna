@@ -456,7 +456,8 @@ popover.volna-menu > contents {
 /* ---- bottom window (band 7) ----------------------------------------- */
 .volna-bottom {
   background-color: #1e1f22;
-  min-height: 12.8571em;
+  /* Collapsed, only the 40 px header remains (design/spec 05 §14). */
+  min-height: 2.8571em;
 }
 
 .volna-bottom-header {

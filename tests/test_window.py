@@ -457,6 +457,112 @@ def test_right_panel_is_hidden(gtk_display, tmp_path: Path) -> None:
         _close(window)
 
 
+def test_left_panel_hides_and_returns_with_its_rail_button(
+    gtk_display, tmp_path: Path
+) -> None:
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        _pump_seconds(0.3)
+
+        panel = _by_class(window, "volna-panel-left")[0]
+        editor = _by_class(window, "volna-editor")[0]
+        assert panel.get_mapped()
+        editor_width = editor.get_width()
+
+        window._left_hide_button.emit("clicked")
+        _pump_seconds(0.3)
+
+        assert not panel.get_mapped()
+        assert not window._left_header.get_mapped()
+        assert editor.get_width() > editor_width
+        assert (
+            window._places_rail_button.get_tooltip_text() == "Показать панель «Места»"
+        )
+
+        window._places_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+
+        assert panel.get_mapped()
+        assert window._left_header.get_mapped()
+        assert editor.get_width() == editor_width
+        assert window._places_rail_button.get_tooltip_text() == "Скрыть панель «Места»"
+    finally:
+        _close(window)
+
+
+def test_places_rail_button_toggles_the_left_panel(gtk_display, tmp_path: Path) -> None:
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        _pump_seconds(0.3)
+
+        panel = _by_class(window, "volna-panel-left")[0]
+        assert panel.get_mapped()
+        assert window._places_rail_button.get_tooltip_text() == "Скрыть панель «Места»"
+
+        window._places_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+        assert not panel.get_mapped()
+        assert (
+            window._places_rail_button.get_tooltip_text() == "Показать панель «Места»"
+        )
+
+        window._places_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+        assert panel.get_mapped()
+    finally:
+        _close(window)
+
+
+def test_left_panel_title_button_toggles_the_panel(gtk_display, tmp_path: Path) -> None:
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        _pump_seconds(0.3)
+
+        panel = _by_class(window, "volna-panel-left")[0]
+        window._left_title_button.emit("clicked")
+        _pump_seconds(0.3)
+        assert not panel.get_mapped()
+
+        window._left_title_button.emit("clicked")
+        _pump_seconds(0.3)
+        assert panel.get_mapped()
+    finally:
+        _close(window)
+
+
+def test_bottom_panel_collapses_to_its_header(gtk_display, tmp_path: Path) -> None:
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        _pump_seconds(0.3)
+
+        bottom = _by_class(window, "volna-bottom")[0]
+        header = _by_class(window, "volna-bottom-header")[0]
+        content = _by_class(window, "volna-bottom-content")[0]
+        assert content.get_mapped()
+        expanded = bottom.get_height()
+        assert expanded > header.get_height()
+
+        window._bottom_toggle.emit("clicked")
+        _pump_seconds(0.3)
+
+        assert not content.get_mapped()
+        assert bottom.get_height() == header.get_height()
+        assert window._bottom_toggle.get_tooltip_text() == "Развернуть панель"
+
+        window._bottom_toggle.emit("clicked")
+        _pump_seconds(0.3)
+
+        assert content.get_mapped()
+        assert bottom.get_height() == expanded
+        assert window._bottom_toggle.get_tooltip_text() == "Свернуть панель"
+    finally:
+        _close(window)
+
+
 def test_path_edit_navigates_active_tab(gtk_display, tmp_path: Path) -> None:
     first = tmp_path / "first"
     second = tmp_path / "second"

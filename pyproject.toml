@@ -92,6 +92,7 @@ module = [
     "volna.tab",
     "volna.glyph",
     "volna.history_panel",
+    "volna.settings_window",
     "volna.views.*",
     "volna.view_panel.*",
 ]

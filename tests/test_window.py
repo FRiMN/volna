@@ -1675,3 +1675,67 @@ def test_opening_settings_shows_an_empty_window(gtk_display, tmp_path: Path) -> 
         assert settings.get_child().get_first_child() is None
     finally:
         _close(window)
+
+
+def _hex(colour: tuple[int, int, int]) -> str:
+    return f"#{colour[0]:02x}{colour[1]:02x}{colour[2]:02x}"
+
+
+def test_reopening_settings_after_the_close_button_renders_again(
+    gtk_display, x11_pixels, tmp_path: Path
+) -> None:
+    """The gear must show a working settings window again after the user closes it.
+
+    The window is modeless, so the user closes it with the title-bar button and
+    later reopens it with the gear. A plain ``Gtk.Window`` is destroyed by that
+    button (``hide-on-close`` defaults to false); presenting the destroyed object
+    afterwards leaves it in an inconsistent state: it reports itself visible and
+    has a surface, but every pixel stays black. No widget property shows that,
+    so the check reads what the window actually paints.
+    """
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        _pump_seconds(0.1)
+
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.3)
+        first = window._settings_window
+        assert first is not None
+        assert first.get_visible()
+        first_surface = first.get_surface()
+        assert first_surface is not None, "the settings window has no surface"
+        first_colours = x11_pixels(first_surface)
+        background = first_colours.most_common(1)[0][0]
+        assert background != (0, 0, 0), (
+            "the first settings window is painted black: "
+            f"{[_hex(colour) for colour, _ in first_colours.most_common(3)]}"
+        )
+
+        # Gtk.Window.close() is the request the title-bar close button makes.
+        Gtk.Window.close(first)
+        _pump_seconds(0.3)
+        assert not first.get_visible(), "the close button did not close the window"
+
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.3)
+        reopened = window._settings_window
+        assert reopened is not None
+        assert reopened.get_visible()
+        surface = reopened.get_surface()
+        assert surface is not None, "the reopened settings window has no surface"
+
+        colours = x11_pixels(surface)
+        dominant = colours.most_common(1)[0][0]
+        assert dominant == background, (
+            f"the reopened settings window is painted {_hex(dominant)}, "
+            f"not {_hex(background)}; its colours are "
+            f"{[_hex(colour) for colour, _ in colours.most_common(3)]}"
+        )
+    finally:
+        _close(window)

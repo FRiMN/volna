@@ -34,6 +34,11 @@ class SettingsWindow(Gtk.Window):
         self.set_title("Настройки")
         self.add_css_class("volna-settings-window")
         self.set_visible(False)
+        # A title-bar close button destroys a plain Gtk.Window (hide-on-close
+        # defaults to false); presenting the destroyed object afterwards paints
+        # it black. Hide instead, so the modeless window survives a close and
+        # opens again on the next click of the gear.
+        self.set_hide_on_close(True)
 
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(16))
         content.add_css_class("volna-settings")

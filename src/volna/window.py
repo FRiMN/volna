@@ -56,6 +56,7 @@ from .geometry import edge_at as geometry_edge_at  # noqa: E402
 from .glyph import icon, icon_path  # noqa: E402
 from .history import recent_visits  # noqa: E402
 from .history_panel import HistoryPanel  # noqa: E402
+from .settings_window import SettingsWindow  # noqa: E402
 from .size import px  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
 from .view_panel import ViewPanel  # noqa: E402
@@ -432,6 +433,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._save_dialog = SaveDialog(self)
         self._rename_dialog = RenameDialog(self)
         self._delete_dialog = DeleteDialog(self)
+        self._settings_window: SettingsWindow | None = None
         self._view_panel = self._create_view_panel()
 
         self._install_actions()
@@ -468,7 +470,7 @@ class MainWindow(Gtk.ApplicationWindow):
         spacer.set_size_request(px(8), -1)
         bar.append(spacer)
 
-        bar.append(icon_stub("gear", tooltip="Настройки"))
+        bar.append(icon_button("gear", "Настройки", self._open_settings))
         bar.append(titlebar_free_space(vertical_separator()))
         bar.append(self._window_controls())
 
@@ -617,6 +619,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self._view_panel.sync()
         self._report_preset_saved(f"Пресет сохранён: {saved.name}")
         return None
+
+    def _open_settings(self) -> None:
+        if self._settings_window is None:
+            self._settings_window = SettingsWindow(self)
+        self._settings_window.open()
 
     def open_delete_dialog(self, preset_id: str) -> None:
         preset = self._presets.find(preset_id)

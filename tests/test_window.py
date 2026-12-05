@@ -81,6 +81,8 @@ def _main_window(path: Path):
 
 
 def _close(window: object) -> None:
+    if getattr(window, "_settings_window", None) is not None:
+        window._settings_window.close()
     window._on_close_request()
     window.destroy()
 
@@ -1648,3 +1650,28 @@ def test_interface_scale_comes_from_the_root_font(gtk_display, tmp_path: Path) -
     """
     assert _toolbar_height(tmp_path, _THEME_PX) == px(40)
     assert _toolbar_height(tmp_path, 17.5) == round(px(40) * 1.25)
+
+
+def _gear_button(window: object) -> object:
+    for widget in _walk(window):
+        if widget.get_has_tooltip() and widget.get_tooltip_text() == "Настройки":
+            return widget
+    raise AssertionError("the settings gear button is missing")
+
+
+def test_opening_settings_shows_an_empty_window(gtk_display, tmp_path: Path) -> None:
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        _pump_seconds(0.1)
+
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+
+        settings = window._settings_window
+        assert settings is not None
+        assert settings.get_visible()
+        # Empty for now: the shell has a box but no controls yet.
+        assert settings.get_child().get_first_child() is None
+    finally:
+        _close(window)

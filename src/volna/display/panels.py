@@ -22,6 +22,7 @@ LEFT_SECTIONS: dict[str, str] = {
     "files": "Файлы",
     "history": "История",
     "devices": "Устройства",
+    "network": "Сеть",
 }
 
 DEFAULT_LEFT_SECTION = "places"

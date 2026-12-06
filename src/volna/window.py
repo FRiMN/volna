@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -64,6 +65,14 @@ from .history import recent_visits  # noqa: E402
 from .history_panel import HistoryPanel  # noqa: E402
 from .launch import Launcher, LaunchKind  # noqa: E402
 from .launch import activate as launch_entry  # noqa: E402
+from .network import (  # noqa: E402
+    NetworkPlace,
+    NetworkView,
+    mount_place,
+    read_network,
+    volume_places,
+)
+from .network_panel import NetworkPanel  # noqa: E402
 from .settings_window import SettingsWindow  # noqa: E402
 from .size import px  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
@@ -416,6 +425,16 @@ class MainWindow(Gtk.ApplicationWindow):
         self._tab_icons: dict[DirectoryTab, Gtk.Image] = {}
         self._active_tab: DirectoryTab | None = None
         self._note_timeout: int | None = None
+        # «Сеть» reads GVfs on a worker thread: the counter keeps a late
+        # answer from an older request out of the panel, and _closing stops
+        # both the idle delivery and the mount callback after destroy.
+        self._network_request = 0
+        self._network_loading = False
+        self._network_timeout: int | None = None
+        # The operation owns the credential dialog; keep the Python wrapper
+        # alive until the mount callback has run.
+        self._network_operation: Gtk.MountOperation | None = None
+        self._closing = False
         self._capabilities = capabilities
         # Panel layout is window state, not a view setting: it comes from the
         # last run with the last view (D36, D36b). A file without the key opens
@@ -456,6 +475,10 @@ class MainWindow(Gtk.ApplicationWindow):
             # A restored layout on «Файлы» opens the section, and opening it
             # reveals the active directory (D34).
             self._focus_active_directory(focus=False)
+        elif self._left_section == "network":
+            # A restored «Сеть» reads GVfs once at startup; tab switches do
+            # not change the list, so _activate does not read it again.
+            self._refresh_network()
 
     # -- chrome -------------------------------------------------------
 
@@ -1409,16 +1432,19 @@ class MainWindow(Gtk.ApplicationWindow):
         # The body is a stack of sections: «Места» is still the design's empty
         # placeholder (§6), «Файлы» is the directory tree,
         # «История» lists the active tab's visits, «Устройства» lists the
-        # mounted volumes.
+        # mounted volumes, «Сеть» lists network mounts and GVfs-discovered
+        # servers (design/decisions/panels/network.md).
         self._files_panel = FilesPanel(self._on_file_select)
         self._history_panel = HistoryPanel(self._on_history_select)
         self._devices_panel = DevicesPanel(self._on_device_select)
+        self._network_panel = NetworkPanel(self._on_network_select)
         self._left_stack = Gtk.Stack()
         self._left_stack.set_vexpand(True)
         self._left_stack.add_named(Gtk.Box(), "places")
         self._left_stack.add_named(self._files_panel.widget, "files")
         self._left_stack.add_named(self._history_panel.widget, "history")
         self._left_stack.add_named(self._devices_panel.widget, "devices")
+        self._left_stack.add_named(self._network_panel.widget, "network")
         self._left_stack.set_visible_child_name(self._left_section)
         left_panel.append(self._left_stack)
 
@@ -1486,6 +1512,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._set_left_section(section)
         self._set_left_open(True)
+        self._refresh_section(section)
 
     def _set_left_section(self, section: str) -> None:
         if section == self._left_section:
@@ -1501,11 +1528,18 @@ class MainWindow(Gtk.ApplicationWindow):
         self._files_focus_button.set_visible(section == "files")
         self._sync_rail()
 
+    def _refresh_section(self, section: str) -> None:
+        """Fill the section that just became visible, including a re-open."""
         if section == "history":
             self._refresh_history()
         elif section == "devices":
             self._refresh_devices()
+        elif section == "network":
+            self._refresh_network()
         elif section == "files" and self._left_open:
+            # Switching to «Файлы» with the panel already open does not go
+            # through _set_left_open, which is where opening it reveals the
+            # active directory.
             self._focus_active_directory(focus=False)
 
     def _sync_rail(self) -> None:
@@ -1541,6 +1575,71 @@ class MainWindow(Gtk.ApplicationWindow):
         """Show the mounted volumes in the devices section."""
         self._devices_panel.show(read_devices())
 
+    def _refresh_network(self) -> None:
+        """Ask GVfs for network locations without blocking the UI."""
+        if self._network_loading:
+            return
+
+        self._network_loading = True
+        self._network_request += 1
+        request = self._network_request
+        self._network_panel.show_loading()
+        self._network_timeout = GLib.timeout_add_seconds(
+            20, self._network_slow, request
+        )
+        # GVolumeMonitor belongs to the main context: read it here, not in the
+        # worker. The blocking part is the GVfs ``network:///`` enumeration.
+        try:
+            volume = volume_places()
+        except Exception:  # a broken volume monitor must not break the section
+            _LOG.exception("reading GVfs mounts failed")
+            volume = []
+
+        worker = threading.Thread(
+            target=self._network_worker,
+            args=(request, volume),
+            name="volna-network",
+            daemon=True,
+        )
+        worker.start()
+
+    def _network_worker(self, request: int, volume: list[NetworkPlace]) -> None:
+        """Read GVfs off the UI thread and deliver the answer to the main loop."""
+        try:
+            view = read_network(volume)
+        except Exception:  # the worker must not die with the exception unseen
+            _LOG.exception("network discovery failed")
+            view = NetworkView(error="Не удалось прочитать список сети")
+
+        GLib.idle_add(self._network_ready, request, view)
+
+    def _network_ready(self, request: int, view: NetworkView) -> bool:
+        if self._closing or request != self._network_request:
+            return False
+
+        self._network_loading = False
+        self._clear_network_timeout()
+        self._network_panel.show(view)
+        return False
+
+    def _network_slow(self, request: int) -> bool:
+        """Stop the loading state after 20 s; a late answer still replaces it."""
+        self._network_timeout = None
+        if request != self._network_request or not self._network_loading:
+            return False
+
+        self._network_loading = False
+        self._network_panel.show_message(
+            "Сеть не отвечает",
+            "GVfs не ответил за 20 секунд. Откройте раздел ещё раз, чтобы повторить.",
+        )
+        return False
+
+    def _clear_network_timeout(self) -> None:
+        if self._network_timeout is not None:
+            GLib.source_remove(self._network_timeout)
+            self._network_timeout = None
+
     def _focus_active_directory(self, *, focus: bool = True) -> None:
         """Reveal the active tab's directory in the files tree (D34)."""
         tab = self._active_tab
@@ -1556,6 +1655,32 @@ class MainWindow(Gtk.ApplicationWindow):
     def _on_device_select(self, path: Path) -> None:
         """A device row: browse it in the active tab."""
         self._navigate_active_tab(path)
+
+    def _on_network_select(self, place: NetworkPlace) -> None:
+        """A network row: open a mounted share, or mount it and then open it."""
+        if place.path is not None:
+            self._navigate_active_tab(place.path)
+            return
+
+        self._show_status_note(f"Подключение: {place.label}")
+        self._network_operation = Gtk.MountOperation(parent=self)
+        mount_place(place, self._network_operation, self._on_network_mounted)
+
+    def _on_network_mounted(self, path: Path | None, error: str) -> None:
+        self._network_operation = None
+        if self._closing:
+            return
+
+        if error:
+            self._show_status_note(error)
+            return
+
+        if path is None or not path.is_dir():
+            self._show_status_note("Подключённая папка недоступна")
+            return
+
+        self._navigate_active_tab(path)
+        self._refresh_network()
 
     def _on_history_select(self, index: int) -> None:
         tab = self._active_tab
@@ -1605,7 +1730,7 @@ class MainWindow(Gtk.ApplicationWindow):
         rail.set_vexpand(True)
 
         # («glyph», left panel section or None, tooltip). «Места», «Файлы»,
-        # «История» and «Устройства» own sections today; the rest stay
+        # «История», «Устройства» and «Сеть» own sections today; the rest stay
         # placeholders until their panels exist.
         items = [
             ("home", "places", "Места"),
@@ -1613,7 +1738,7 @@ class MainWindow(Gtk.ApplicationWindow):
             ("star", None, "Закладки"),
             ("clock", "history", "История"),
             ("drive", "devices", "Устройства"),
-            ("network", None, "Сеть"),
+            ("network", "network", "Сеть"),
             ("separator", None, ""),
             ("trash", None, "Корзина"),
         ]
@@ -1655,6 +1780,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._files_rail_button = self._rail_buttons["files"]
         self._history_rail_button = self._rail_buttons["history"]
         self._devices_rail_button = self._rail_buttons["devices"]
+        self._network_rail_button = self._rail_buttons["network"]
         self._sync_rail()
 
         return rail
@@ -1905,6 +2031,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self._status_sep.set_visible(bool(device) and free is not None)
 
     def _on_close_request(self, *_args: object) -> bool:
+        self._closing = True
+        self._network_request += 1
+        self._network_operation = None
+        self._clear_network_timeout()
         if self._note_timeout is not None:
             GLib.source_remove(self._note_timeout)
             self._note_timeout = None

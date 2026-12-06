@@ -70,6 +70,14 @@ def _device_names(window: object) -> list[str]:
     return [label.get_text() for label in _by_class(window, "volna-device-name")]
 
 
+def _network_rows(window: object) -> list[object]:
+    return _by_class(window, "volna-network-row")
+
+
+def _network_names(window: object) -> list[str]:
+    return [label.get_text() for label in _by_class(window, "volna-network-name")]
+
+
 def _menu_item(window: object, action: str):
     for item in _by_class(window, "volna-menu-item"):
         if item.get_action_name() == action:
@@ -77,7 +85,7 @@ def _menu_item(window: object, action: str):
     raise AssertionError(f"menu item for action {action!r} not found")
 
 
-def _main_window(path: Path, *, launcher=None):
+def _main_window(path: Path, *, launcher=None, panels=None):
     from volna.display import MemoryViewSettingsStore, ViewSettings
     from volna.launch import LaunchKind, LaunchResult
     from volna.window import MainWindow
@@ -88,6 +96,7 @@ def _main_window(path: Path, *, launcher=None):
     return MainWindow(
         start_path=path,
         initial_settings=ViewSettings(),
+        initial_panels=panels,
         settings_store=MemoryViewSettingsStore(),
         # Never call the desktop from a widget test: only opener tests may.
         launcher=launcher or opened,
@@ -861,6 +870,177 @@ def test_devices_row_click_navigates_the_active_tab(
         _device_rows(window)[0].emit("clicked")
 
         assert window._active_tab.path == target
+    finally:
+        _close(window)
+
+
+def test_network_rail_switches_the_left_panel_section(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import window as window_mod
+    from volna.network import NetworkView
+
+    monkeypatch.setattr(window_mod, "read_network", lambda _volume=None: NetworkView())
+    window = _main_window(tmp_path)
+    try:
+        assert not window._network_rail_button.has_css_class("is-active")
+        assert window._network_rail_button.get_tooltip_text() == "Открыть панель «Сеть»"
+
+        window._network_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+
+        assert _by_class(window, "volna-panel-title-label")[0].get_text() == "Сеть"
+        assert window._left_stack.get_visible_child_name() == "network"
+        assert window._network_rail_button.has_css_class("is-active")
+        assert not window._places_rail_button.has_css_class("is-active")
+        assert window._network_rail_button.get_tooltip_text() == "Скрыть панель «Сеть»"
+
+        window._network_rail_button.emit("clicked")
+        assert not window._left_open
+    finally:
+        _close(window)
+
+
+def test_network_section_lists_mounted_and_discovered_places(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import window as window_mod
+    from volna.network import NetworkPlace, NetworkView
+
+    share = tmp_path / "share"
+    share.mkdir()
+    view = NetworkView(
+        places=(
+            NetworkPlace(share.as_uri(), "share", "Подключено", share),
+            NetworkPlace("smb://nas/", "nas", "SMB"),
+        )
+    )
+    monkeypatch.setattr(window_mod, "read_network", lambda _volume=None: view)
+
+    window = _main_window(tmp_path)
+    try:
+        window._network_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+
+        assert _network_names(window) == ["share", "nas"]
+        assert len(_network_rows(window)) == 2
+    finally:
+        _close(window)
+
+
+def test_network_row_click_opens_a_mounted_place(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import window as window_mod
+    from volna.network import NetworkPlace, NetworkView
+
+    share = tmp_path / "share"
+    share.mkdir()
+    view = NetworkView(
+        places=(NetworkPlace(share.as_uri(), "share", "Подключено", share),)
+    )
+    monkeypatch.setattr(window_mod, "read_network", lambda _volume=None: view)
+
+    window = _main_window(tmp_path)
+    try:
+        window._network_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+
+        _network_rows(window)[0].emit("clicked")
+
+        assert window._active_tab.path == share
+    finally:
+        _close(window)
+
+
+def test_network_row_click_mounts_and_opens(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import window as window_mod
+    from volna.network import NetworkPlace, NetworkView
+
+    share = tmp_path / "mounted"
+    share.mkdir()
+    place = NetworkPlace("smb://nas/", "nas", "SMB")
+    monkeypatch.setattr(
+        window_mod, "read_network", lambda _volume=None: NetworkView(places=(place,))
+    )
+    calls: list[NetworkPlace] = []
+
+    def mount(current, _operation, on_done):
+        calls.append(current)
+        on_done(share, "")
+
+    monkeypatch.setattr(window_mod, "mount_place", mount)
+
+    window = _main_window(tmp_path)
+    try:
+        window._network_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+
+        _network_rows(window)[0].emit("clicked")
+        _pump_seconds(0.3)
+
+        assert calls == [place]
+        assert window._active_tab.path == share
+    finally:
+        _close(window)
+
+
+def test_network_mount_error_is_shown_in_the_status_bar(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import window as window_mod
+    from volna.network import NetworkView
+
+    monkeypatch.setattr(window_mod, "read_network", lambda _volume=None: NetworkView())
+    window = _main_window(tmp_path)
+    try:
+        window._on_network_mounted(None, "Не удалось подключить «nas»: нет доступа")
+
+        assert "нет доступа" in _status_text(window)
+    finally:
+        _close(window)
+
+
+def test_network_timeout_stops_the_loading_state(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import window as window_mod
+    from volna.network import NetworkView
+
+    monkeypatch.setattr(window_mod, "read_network", lambda _volume=None: NetworkView())
+    window = _main_window(tmp_path)
+    try:
+        window._network_loading = True
+        window._network_request = 7
+
+        window._network_slow(7)
+
+        assert not window._network_loading
+        assert _by_class(window, "volna-network-empty-title")[0].get_text() == (
+            "Сеть не отвечает"
+        )
+    finally:
+        _close(window)
+
+
+def test_a_restored_network_section_fills_on_startup(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import window as window_mod
+    from volna.display import PanelState
+    from volna.network import NetworkPlace, NetworkView
+
+    view = NetworkView(places=(NetworkPlace("smb://nas/", "nas", "SMB"),))
+    monkeypatch.setattr(window_mod, "read_network", lambda _volume=None: view)
+
+    window = _main_window(tmp_path, panels=PanelState(left_section="network"))
+    try:
+        _pump_seconds(0.3)
+
+        assert window._left_stack.get_visible_child_name() == "network"
+        assert _network_names(window) == ["nas"]
     finally:
         _close(window)
 

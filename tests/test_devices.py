@@ -39,6 +39,7 @@ def _install_fs(
     devs: dict[str, int] | None = None,
     failing: set[str] | None = None,
     fstype: str = "ext4",
+    fstypes: dict[str, str] | None = None,
     readonly: bool = False,
 ) -> None:
     """Point ``read_devices`` at controlled mounts and disk usage.
@@ -66,8 +67,9 @@ def _install_fs(
             used = int(total * usage_pcent.get(key, 0.0) / 100)
             return _Usage(used, total - used, total)
 
+    fstypes = fstypes or {}
     table = [
-        devices.Mount(f"/dev/fake{index}", point, fstype, readonly)
+        devices.Mount(f"/dev/fake{index}", point, fstypes.get(point, fstype), readonly)
         for index, point in enumerate(mounts)
     ]
     monkeypatch.setattr(
@@ -208,6 +210,62 @@ def test_read_devices_reports_a_read_only_mount(
     _install_fs(monkeypatch, ["/media/cd"], readonly=True)
 
     assert _read_devices()[0].readonly is True
+
+
+def test_read_devices_drops_network_filesystems(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_fs(
+        monkeypatch,
+        ["/", "/mnt/nas", "/media/usb"],
+        fstypes={"/mnt/nas": "cifs", "/media/usb": "ext4"},
+    )
+
+    entries = _read_devices()
+
+    # The CIFS share belongs to «Сеть»; the local stick stays in «Устройства».
+    assert _names(entries) == [Path("/"), Path("/media/usb")]
+
+
+@pytest.mark.parametrize(
+    ("fstype", "remote"),
+    [
+        ("cifs", True),
+        ("nfs4", True),
+        ("fuse.sshfs", True),
+        ("davfs", True),
+        ("ext4", False),
+        ("btrfs", False),
+        ("fuse.gvfsd-fuse", False),
+    ],
+)
+def test_is_network_fs(fstype: str, remote: bool) -> None:
+    from volna.devices import is_network_fs
+
+    assert is_network_fs(fstype) is remote
+
+
+def test_network_mounts_lists_the_remote_filesystems(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import volna.devices as devices
+
+    table = [
+        devices.Mount("/dev/nvme0n1p5", "/", "btrfs", False),
+        devices.Mount("//server/share", "/mnt/nas", "cifs", False),
+        devices.Mount("server:/export", "/srv/data", "nfs4", True),
+        devices.Mount("user@host:/srv", "/home/nik/remote", "fuse.sshfs", False),
+    ]
+    monkeypatch.setattr(devices, "_mounts", lambda: table)
+
+    mounts = devices.network_mounts()
+
+    assert [mount.point for mount in mounts] == [
+        "/mnt/nas",
+        "/srv/data",
+        "/home/nik/remote",
+    ]
+    assert [mount.readonly for mount in mounts] == [False, True, False]
 
 
 def test_mount_for_picks_the_longest_prefix(monkeypatch: pytest.MonkeyPatch) -> None:

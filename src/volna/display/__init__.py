@@ -23,6 +23,7 @@ from .grouping import (
     SizeGrouping,
     strategy_for,
 )
+from .panels import PanelState
 from .presets import (
     BUILTIN_PRESETS,
     DEFAULT_PRESET_ID,
@@ -81,6 +82,7 @@ __all__ = [
     "MODE_ORDER",
     "MemoryPresetStore",
     "MemoryViewSettingsStore",
+    "PanelState",
     "Preset",
     "PresetBook",
     "PresetDocument",

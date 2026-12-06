@@ -21,6 +21,7 @@ from volna.display import (  # noqa: E402
     SIZE_MAX_WIDTH,
     SIZE_MIN_WIDTH,
     ColumnWidths,
+    PanelState,
     SettingsDocument,
     ViewMode,
     ViewSettings,
@@ -287,13 +288,15 @@ class _RecordingStore:
 
     def __init__(self) -> None:
         self.document = SettingsDocument()
-        self.saved: list[tuple[ViewSettings, ColumnWidths]] = []
+        self.saved: list[tuple[ViewSettings, ColumnWidths, PanelState]] = []
 
     def load(self) -> SettingsDocument:
         return self.document
 
-    def save(self, view: ViewSettings, columns: ColumnWidths) -> bool:
-        self.saved.append((view, columns))
+    def save(
+        self, view: ViewSettings, columns: ColumnWidths, panels: PanelState
+    ) -> bool:
+        self.saved.append((view, columns, panels))
         return True
 
 

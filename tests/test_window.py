@@ -997,6 +997,63 @@ def test_bottom_panel_collapses_to_its_header(gtk_display, tmp_path: Path) -> No
         _close(window)
 
 
+def test_panel_visibility_survives_a_restart(gtk_display, tmp_path: Path) -> None:
+    """The next start reopens the panels as the last run left them (D36)."""
+    from volna.display import JsonViewSettingsStore, SettingsPaths, ViewSettings
+    from volna.window import MainWindow
+
+    paths = SettingsPaths(
+        directory=tmp_path / "config", file=tmp_path / "config" / "settings.json"
+    )
+
+    first = MainWindow(
+        start_path=tmp_path,
+        initial_settings=ViewSettings(),
+        settings_store=JsonViewSettingsStore(paths),
+    )
+    try:
+        first.present()
+        _pump_seconds(0.3)
+        assert first._left_open
+        assert first._bottom_open
+
+        first._left_hide_button.emit("clicked")
+        first._bottom_toggle.emit("clicked")
+        _pump_seconds(0.3)
+        assert not first._left_open
+        assert not first._bottom_open
+
+        first._on_close_request()
+    finally:
+        first.destroy()
+
+    document = JsonViewSettingsStore(paths).load()
+    assert not document.panels.left_open
+    assert not document.panels.bottom_open
+
+    # What ``main.py`` does on the next start: the stored document feeds the
+    # window, which starts with the saved panel layout.
+    second = MainWindow(
+        start_path=tmp_path,
+        initial_settings=document.view or ViewSettings(),
+        settings_store=JsonViewSettingsStore(paths),
+        initial_columns=document.columns,
+        initial_panels=document.panels,
+    )
+    try:
+        second.present()
+        _pump_seconds(0.3)
+
+        assert not _by_class(second, "volna-panel-left")[0].get_mapped()
+        assert not _by_class(second, "volna-bottom-content")[0].get_mapped()
+        assert (
+            second._places_rail_button.get_tooltip_text() == "Показать панель «Места»"
+        )
+        assert second._bottom_toggle.get_tooltip_text() == "Развернуть панель"
+    finally:
+        _close(second)
+
+
 def test_path_edit_navigates_active_tab(gtk_display, tmp_path: Path) -> None:
     first = tmp_path / "first"
     second = tmp_path / "second"

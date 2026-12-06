@@ -199,9 +199,9 @@ class DirectoryTab:
 
 `ViewCapabilities.modes` — единственный источник правды о том, какие режимы вообще есть. Панель строит список радио из `capabilities.modes` (D8), вкладка создаёт только доступные представления, `normalized()` приводит сохранённый недоступный режим к `preferred_mode()` — этот путь уже написан и протестирован.
 
-**Проверять версию GTK для режимов не нужно.** Горизонтальный `Gtk.ListView`/`Gtk.GridView` (свойство `GtkListBase:orientation`) и `GtkGridView:min-columns/max-columns` существуют **с GTK 4.0** — проверено по исходникам 4.0.0 (`gtk/gtklistbase.c`: `GtkOrientable` + `PROP_ORIENTATION`; `gtk/gtklistview.c` и `gtk/gtkgridview.c` учитывают `orientation`). Значит «Столбцы» не поднимает требование к GTK: текущий минимум приложения остаётся «GTK 4».
+**Проверять версию GTK для режимов не нужно.** Горизонтальный `Gtk.ListView`/`Gtk.GridView` (свойство `GtkListBase:orientation`) и `GtkGridView:min-columns/max-columns` существуют **с GTK 4.0** — проверено по исходникам 4.0.0 (`gtk/gtklistbase.c`: `GtkOrientable` + `PROP_ORIENTATION`; `gtk/gtklistview.c` и `gtk/gtkgridview.c` учитывают `orientation`). Значит «Столбцы» не поднимают требование к GTK: минимум приложения — GTK 4.12 (D35), и задан он не этими режимами.
 
-Проверка версии понадобится, если появится режим, которому нужен более новый API (например, заголовки групп через `Gtk.ListView:header-factory` — GTK 4.12). Тогда гейт делается в composition root (`main.py`), где GTK доступен: `display` не импортирует GTK по правилу слоёв, а `MainWindow` уже принимает `capabilities` — меняется только то, кто их собирает.
+Проверка версии уже есть в composition root (`main.py`): минимум — GTK 4.12 (D35). `Gtk.ListView:header-factory` (4.12) в этот минимум входит, но `GridView` заголовков не умеет, поэтому section-API всё равно не используется. Гейт стоит там, где GTK доступен: `display` не импортирует GTK по правилу слоёв, а `MainWindow` уже принимает `capabilities` — меняется только то, кто их собирает.
 
 ```python
 # main.py (проект)
@@ -546,7 +546,7 @@ AGENTS R-EXPERIMENT: сначала эксперимент, потом реше�
 3. **Пресеты.** Схема v2 (`presets`, `active`), применение пресета пишет снимок в активную вкладку — [view-panel.md §10.1](view-panel.md).
 4. **Выделение и инспектор.** Режимы получают общий контракт выделения; «Сведения» в правой панели.
 5. **Четвёртый режим** (например, «Список»): новый модуль `views/<mode>.py` + строка в `MODE_VIEWS` + подпись в `display`. Больше ничего.
-6. **Минимальная версия GTK.** Для режимов поднимать пол не нужно: горизонтальные списки и `GridView:min/max-columns` есть с GTK 4.0 (D6). Группировка тоже не подняла пол: заголовки групп сделаны на `ListView`/`ColumnView` с гетерогенными строками, а не на section-API GTK 4.12 (grouping.md D5–D6). Если когда-нибудь понадобится `Gtk.ListView:header-factory` — пол **4.12**, а не 4.10: 4.10 не даёт ничего нужного, а 4.12 даёт. Практическая цена пола 4.12: Debian 12 (GTK 4.8) и Ubuntu 22.04 (GTK 4.6) выпадают; Debian 13 (4.18), Ubuntu 24.04 (4.14), Fedora 40+ (4.14+), Arch/Tumbleweed — проходят. Отдельно: `PyGObject` должен быть не старше, чем требует выбранный GTK.
+6. **Минимальная версия GTK — 4.12 (D35).** Режимы её не поднимали: горизонтальные списки и `GridView:min/max-columns` есть с GTK 4.0 (D6); группировка сделана на `ListView`/`ColumnView` с гетерогенными строками, а не на section-API. Пол 4.12 задан `Gtk.ListView.scroll_to` в «Значках» (и `Gtk.TreeListModel` в «Файлах» требует 4.8, то есть ниже). Практическая цена: Debian 12 (GTK 4.8) и Ubuntu 22.04 (GTK 4.6) выпадают; Debian 13 (4.18), Ubuntu 24.04 (4.14), Fedora 40+ (4.14+), Arch/Tumbleweed — проходят. Отдельно: `PyGObject` должен быть не старше, чем требует выбранный GTK.
 
 ---
 

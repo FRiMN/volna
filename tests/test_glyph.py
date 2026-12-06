@@ -35,7 +35,7 @@ def test_nearest_size_is_used_for_unshipped_metrics() -> None:
 def test_any_requested_size_resolves_to_an_existing_file() -> None:
     """The compact grid asks for 48/40 px, which were never generated."""
     icon_path = _glyph().icon_path
-    for name in ("back", "folder-filled", "file", "check"):
+    for name in ("back", "folder-filled", "file", "check", "locate"):
         for requested in (12, 16, 20, 25, 40, 48, 60, 75):
             path = icon_path(name, requested)
             assert path.is_file(), path

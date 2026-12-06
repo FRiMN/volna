@@ -1,0 +1,77 @@
+"""Directory-tree data: immediate subdirectories, no display needed."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+from volna.tree import subdirectories
+
+
+def test_lists_only_directories_sorted_by_name(tmp_path: Path) -> None:
+    (tmp_path / "zeta").mkdir()
+    (tmp_path / "alpha").mkdir()
+    (tmp_path / "middle").mkdir()
+    (tmp_path / "note.txt").write_text("x", encoding="utf-8")
+
+    assert [path.name for path in subdirectories(tmp_path)] == [
+        "alpha",
+        "middle",
+        "zeta",
+    ]
+
+
+def test_includes_hidden_directories(tmp_path: Path) -> None:
+    (tmp_path / ".config").mkdir()
+    (tmp_path / "visible").mkdir()
+
+    assert [path.name for path in subdirectories(tmp_path)] == [
+        ".config",
+        "visible",
+    ]
+
+
+def test_follows_a_symlink_to_a_directory(tmp_path: Path) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as exc:  # pragma: no cover - filesystem without symlinks
+        pytest.skip(f"cannot create a symlink here: {exc}")
+
+    assert [path.name for path in subdirectories(tmp_path)] == ["link", "target"]
+
+
+def test_leaves_out_a_dangling_symlink(tmp_path: Path) -> None:
+    link = tmp_path / "dangling"
+    try:
+        link.symlink_to(tmp_path / "missing", target_is_directory=True)
+    except OSError as exc:  # pragma: no cover - filesystem without symlinks
+        pytest.skip(f"cannot create a symlink here: {exc}")
+
+    assert subdirectories(tmp_path) == []
+
+
+def test_raises_for_an_unreadable_directory(tmp_path: Path) -> None:
+    if os.geteuid() == 0:  # pragma: no cover - root ignores the mode
+        pytest.skip("root can read a directory with mode 0")
+
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0)
+    try:
+        with pytest.raises(OSError):
+            subdirectories(locked)
+    finally:
+        locked.chmod(0o700)
+
+
+def test_raises_for_a_regular_file(tmp_path: Path) -> None:
+    file = tmp_path / "note.txt"
+    file.write_text("x", encoding="utf-8")
+
+    with pytest.raises(OSError):
+        subdirectories(file)

@@ -54,6 +54,7 @@ from .display import (  # noqa: E402
     ViewSettingsStore,
     settings_fields,
 )
+from .files_panel import FilesPanel  # noqa: E402
 from .geometry import edge_at as geometry_edge_at  # noqa: E402
 from .glyph import icon, icon_path  # noqa: E402
 from .history import recent_visits  # noqa: E402
@@ -82,6 +83,7 @@ _TITLEBAR_FREE = "volna-titlebar-free"
 # names the visible one (design/spec 05 §1, §14).
 _LEFT_SECTIONS = {
     "places": "Места",
+    "files": "Файлы",
     "history": "История",
     "devices": "Устройства",
 }
@@ -1308,6 +1310,13 @@ class MainWindow(Gtk.ApplicationWindow):
         left.set_start_widget(self._left_title_button)
 
         left_actions = hbox(px(8))
+        self._files_focus_button = icon_button(
+            "locate",
+            "Показать активный каталог в дереве",
+            self._focus_active_directory,
+        )
+        self._files_focus_button.set_visible(self._left_section == "files")
+        left_actions.append(self._files_focus_button)
         left_actions.append(icon_stub("refresh", tooltip="Обновить"))
         left_actions.append(icon_stub("more", tooltip="Действия"))
         self._left_hide_button = icon_button(
@@ -1397,13 +1406,16 @@ class MainWindow(Gtk.ApplicationWindow):
         left_panel.set_hexpand(False)
 
         # The body is a stack of sections: «Места» is still the design's empty
-        # placeholder (§6), «История» lists the active tab's visits,
-        # «Устройства» lists the mounted volumes.
+        # placeholder (§6), «Файлы» is the directory tree,
+        # «История» lists the active tab's visits, «Устройства» lists the
+        # mounted volumes.
+        self._files_panel = FilesPanel(self._on_file_select)
         self._history_panel = HistoryPanel(self._on_history_select)
         self._devices_panel = DevicesPanel(self._on_device_select)
         self._left_stack = Gtk.Stack()
         self._left_stack.set_vexpand(True)
         self._left_stack.add_named(Gtk.Box(), "places")
+        self._left_stack.add_named(self._files_panel.widget, "files")
         self._left_stack.add_named(self._history_panel.widget, "history")
         self._left_stack.add_named(self._devices_panel.widget, "devices")
         left_panel.append(self._left_stack)
@@ -1459,6 +1471,10 @@ class MainWindow(Gtk.ApplicationWindow):
         if not open_:
             # Focus was on a control in the header that is going away.
             self._rail_buttons[self._left_section].grab_focus()
+        elif self._left_section == "files":
+            # Opening the section is an explicit request to see where the
+            # active tab is (D34): the tree itself never follows tab switches.
+            self._focus_active_directory(focus=False)
 
     def _on_rail_clicked(self, section: str) -> None:
         """A rail button: show its section, or hide the panel already showing it."""
@@ -1480,12 +1496,15 @@ class MainWindow(Gtk.ApplicationWindow):
         self._left_title_button.update_property(
             [Gtk.AccessibleProperty.LABEL], [f"Свернуть панель «{title}»"]
         )
+        self._files_focus_button.set_visible(section == "files")
         self._sync_rail()
 
         if section == "history":
             self._refresh_history()
         elif section == "devices":
             self._refresh_devices()
+        elif section == "files" and self._left_open:
+            self._focus_active_directory(focus=False)
 
     def _sync_rail(self) -> None:
         """Name every section in the rail after the panel's section and state."""
@@ -1519,6 +1538,18 @@ class MainWindow(Gtk.ApplicationWindow):
     def _refresh_devices(self) -> None:
         """Show the mounted volumes in the devices section."""
         self._devices_panel.show(read_devices())
+
+    def _focus_active_directory(self, *, focus: bool = True) -> None:
+        """Reveal the active tab's directory in the files tree (D34)."""
+        tab = self._active_tab
+        if tab is None:
+            return
+
+        self._files_panel.reveal(tab.path, focus=focus)
+
+    def _on_file_select(self, path: Path) -> None:
+        """A tree row: browse that directory in the active tab."""
+        self._navigate_active_tab(path)
 
     def _on_device_select(self, path: Path) -> None:
         """A device row: browse it in the active tab."""
@@ -1556,12 +1587,12 @@ class MainWindow(Gtk.ApplicationWindow):
         rail.set_size_request(px(40), -1)
         rail.set_vexpand(True)
 
-        # («glyph», left panel section or None, tooltip). «Места» and
-        # «История» own sections today; the rest stay placeholders until their
-        # panels exist.
+        # («glyph», left panel section or None, tooltip). «Места», «Файлы»,
+        # «История» and «Устройства» own sections today; the rest stay
+        # placeholders until their panels exist.
         items = [
             ("home", "places", "Места"),
-            ("folder", None, "Файлы"),
+            ("folder", "files", "Файлы"),
             ("star", None, "Закладки"),
             ("clock", "history", "История"),
             ("drive", "devices", "Устройства"),
@@ -1604,6 +1635,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         # Keep the named buttons the tests and the panel header reach for.
         self._places_rail_button = self._rail_buttons["places"]
+        self._files_rail_button = self._rail_buttons["files"]
         self._history_rail_button = self._rail_buttons["history"]
         self._devices_rail_button = self._rail_buttons["devices"]
         self._sync_rail()

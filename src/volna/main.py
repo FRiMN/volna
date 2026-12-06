@@ -23,6 +23,7 @@ from .display import (  # noqa: E402
     create_preset_store,
     create_store,
 )
+from .requirements import gtk_requirement, gtk_version_supported  # noqa: E402
 
 if TYPE_CHECKING:
     from .window import MainWindow
@@ -117,6 +118,14 @@ class VolnaApplication(Gtk.Application):
 
 
 def main(argv: list[str] | None = None) -> int:
+    major = Gtk.get_major_version()
+    minor = Gtk.get_minor_version()
+    if not gtk_version_supported(major, minor):
+        micro = Gtk.get_micro_version()
+        raise SystemExit(
+            f"volna requires GTK >= {gtk_requirement()}, found {major}.{minor}.{micro}"
+        )
+
     args = list(sys.argv if argv is None else argv)
     screenshot = None
     if "--screenshot" in args:

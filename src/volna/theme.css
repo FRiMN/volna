@@ -417,6 +417,49 @@ popover.volna-menu > contents {
   border: none;
 }
 
+/* ---- left panel section «Файлы»: the directory tree (spec 04 §5).
+   Rows are 24 px, the twisty and glyph are 16 px, indentation comes from
+   Gtk.TreeExpander. The ListView would paint the toolkit's view background
+   and selection colour, so both are pinned to the panel tokens (like D28). */
+.volna-files {
+  background-color: #2b2d30;
+}
+
+.volna-files listview {
+  background-color: #2b2d30;
+  color: #dfe1e5;
+}
+
+.volna-files listview > row {
+  min-height: 1.7143em;
+  margin: 0 0.2857em;
+  padding: 0 0.2857em;
+  border-radius: 4px;
+  background-color: transparent;
+}
+
+.volna-files listview > row:hover {
+  background-color: #393b40;
+}
+
+.volna-files listview > row:selected {
+  background-color: #43454a;
+}
+
+.volna-files listview > row:focus-visible {
+  outline: 1px solid #3574f0;
+  outline-offset: -1px;
+}
+
+.volna-files-row {
+  min-height: 1.7143em;
+}
+
+.volna-files-name {
+  color: #dfe1e5;
+  font-size: 1em;
+}
+
 .volna-editor {
   background-color: #1e1f22;
 }

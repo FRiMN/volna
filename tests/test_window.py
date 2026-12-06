@@ -865,6 +865,89 @@ def test_devices_row_click_navigates_the_active_tab(
         _close(window)
 
 
+def test_files_rail_switches_the_left_panel_section(
+    gtk_display, tmp_path: Path
+) -> None:
+    window = _main_window(tmp_path)
+    try:
+        assert not window._files_focus_button.get_visible()
+
+        window._files_rail_button.emit("clicked")
+
+        assert _by_class(window, "volna-panel-title-label")[0].get_text() == "Файлы"
+        assert window._left_stack.get_visible_child_name() == "files"
+        assert window._files_rail_button.has_css_class("is-active")
+        assert not window._places_rail_button.has_css_class("is-active")
+        assert window._files_focus_button.get_visible()
+
+        window._history_rail_button.emit("clicked")
+
+        assert not window._files_focus_button.get_visible()
+    finally:
+        _close(window)
+
+
+def test_files_section_reveals_the_active_directory(
+    gtk_display, tmp_path: Path
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+
+    window = _main_window(target)
+    try:
+        window._files_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+
+        assert window._files_panel.selected_path() == target
+    finally:
+        _close(window)
+
+
+def test_files_tree_does_not_follow_tab_switches(gtk_display, tmp_path: Path) -> None:
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+
+    window = _main_window(first)
+    try:
+        window._open_tab(second)
+        window._files_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+        assert window._files_panel.selected_path() == second
+
+        window._activate(window._tabs[0])
+        _pump_seconds(0.3)
+        assert window._files_panel.selected_path() == second
+
+        window._files_focus_button.emit("clicked")
+        _pump_seconds(0.3)
+        assert window._files_panel.selected_path() == first
+    finally:
+        _close(window)
+
+
+def test_files_row_activation_navigates_the_active_tab(
+    gtk_display, tmp_path: Path
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+
+    window = _main_window(tmp_path)
+    try:
+        window._files_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+        assert window._files_panel.reveal(target) is True
+
+        position = window._files_panel._selection.get_selected()
+        assert position is not None
+        window._files_panel._view.emit("activate", position)
+
+        assert window._active_tab.path == target
+    finally:
+        _close(window)
+
+
 def test_statusbar_shows_the_active_filesystem(gtk_display, tmp_path: Path) -> None:
     from volna.devices import free_space, mount_for
     from volna.views.format import format_size

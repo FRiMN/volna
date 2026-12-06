@@ -62,6 +62,14 @@ def _history_names(window: object) -> list[str]:
     return [label.get_text() for label in _by_class(window, "volna-history-name")]
 
 
+def _device_rows(window: object) -> list[object]:
+    return _by_class(window, "volna-device-row")
+
+
+def _device_names(window: object) -> list[str]:
+    return [label.get_text() for label in _by_class(window, "volna-device-name")]
+
+
 def _menu_item(window: object, action: str):
     for item in _by_class(window, "volna-menu-item"):
         if item.get_action_name() == action:
@@ -693,6 +701,111 @@ def test_history_follows_the_active_tab(gtk_display, tmp_path: Path) -> None:
 
         assert _history_names(window) == ["first"]
         assert _history_rows(window)[0].has_css_class("is-current")
+    finally:
+        _close(window)
+
+
+def test_devices_rail_switches_the_left_panel_section(
+    gtk_display, tmp_path: Path
+) -> None:
+    window = _main_window(tmp_path)
+    try:
+        assert _by_class(window, "volna-panel-title-label")[0].get_text() == "Места"
+        assert window._places_rail_button.has_css_class("is-active")
+        assert not window._devices_rail_button.has_css_class("is-active")
+        assert (
+            window._devices_rail_button.get_tooltip_text()
+            == "Открыть панель «Устройства»"
+        )
+
+        window._devices_rail_button.emit("clicked")
+
+        assert (
+            _by_class(window, "volna-panel-title-label")[0].get_text() == "Устройства"
+        )
+        assert window._left_stack.get_visible_child_name() == "devices"
+        assert window._devices_rail_button.has_css_class("is-active")
+        assert not window._places_rail_button.has_css_class("is-active")
+        assert (
+            window._devices_rail_button.get_tooltip_text()
+            == "Скрыть панель «Устройства»"
+        )
+
+        window._devices_rail_button.emit("clicked")
+        assert not window._left_open
+
+        window._places_rail_button.emit("clicked")
+        assert window._left_stack.get_visible_child_name() == "places"
+        assert window._places_rail_button.has_css_class("is-active")
+    finally:
+        _close(window)
+
+
+def test_devices_section_lists_the_mounted_volumes(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import window as window_mod
+    from volna.devices import DeviceEntry
+
+    home = DeviceEntry(Path("/home"), "home", 85.0, 85, 15, 100)
+    target = tmp_path / "devtarget"
+    target.mkdir()
+    usb = DeviceEntry(target, "devtarget", 42.0, 42, 58, 100)
+    monkeypatch.setattr(window_mod, "read_devices", lambda: [home, usb])
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+
+        # sorted by mount point: /home before the tmp_path/devtarget
+        assert _device_names(window) == ["home", "devtarget"]
+        assert len(_device_rows(window)) == 2
+    finally:
+        _close(window)
+
+
+def test_devices_row_click_navigates_the_active_tab(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import window as window_mod
+    from volna.devices import DeviceEntry
+
+    target = tmp_path / "devtarget"
+    target.mkdir()
+    monkeypatch.setattr(
+        window_mod,
+        "read_devices",
+        lambda: [DeviceEntry(target, "devtarget", 42.0, 42, 58, 100)],
+    )
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+
+        _device_rows(window)[0].emit("clicked")
+
+        assert window._active_tab.path == target
+    finally:
+        _close(window)
+
+
+def test_statusbar_shows_the_active_filesystem(gtk_display, tmp_path: Path) -> None:
+    from volna.devices import free_space, mount_for
+    from volna.views.format import format_size
+
+    window = _main_window(tmp_path)
+    try:
+        mount = mount_for(tmp_path)
+        assert mount is not None
+        free = free_space(tmp_path)
+        assert free is not None
+
+        assert window._status_free.get_text() == f"свободно {format_size(free)}"
+        assert window._status_device.get_text() == mount.short_name
+        assert window._status_free.get_visible()
+        assert window._status_device.get_visible()
     finally:
         _close(window)
 

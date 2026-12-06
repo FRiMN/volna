@@ -369,6 +369,54 @@ popover.volna-menu > contents {
   font-size: 1em;
 }
 
+/* ---- left panel section «Устройства»: one row per mounted volume (spec 04
+    §5). The row carries a drive glyph, the label and a 3 px usage bar. */
+.volna-device-rows {
+  padding: 0.1429em 0 0.7143em;
+}
+
+.volna-device-row {
+  background: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  margin: 0 0.2857em;
+  padding: 0 0.7143em 0 0.2857em;
+  min-height: 1.8571em;
+  border-radius: 4px;
+  color: #dfe1e5;
+  font-size: 1em;
+}
+
+.volna-device-row:hover {
+  background-color: #393b40;
+}
+
+.volna-device-row:focus-visible {
+  outline: 1px solid #3574f0;
+  outline-offset: -1px;
+}
+
+.volna-device-name {
+  color: inherit;
+  font-size: 1em;
+}
+
+/* The 3 px usage bar: a dark track with a salmon fill up to the used share. */
+.volna-device-bar {
+  min-width: 5.1429em;
+  min-height: 0.2143em;
+  border-radius: 2px;
+  background-color: #3c3f44;
+}
+
+.volna-device-bar-fill {
+  min-height: 0.2143em;
+  background-color: #db5c5c;
+  background-image: none;
+  border: none;
+}
+
 .volna-editor {
   background-color: #1e1f22;
 }

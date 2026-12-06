@@ -37,6 +37,8 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from .core import ScanState  # noqa: E402
+from .devices import Mount, free_space, mount_for, read_devices  # noqa: E402
+from .devices_panel import DevicesPanel  # noqa: E402
 from .display import (  # noqa: E402
     BUILTIN_PRESETS,
     DEFAULT_CAPABILITIES,
@@ -66,7 +68,7 @@ from .view_panel.preset_dialogs import (  # noqa: E402
     SaveDialog,
 )
 from .view_panel.presets import PresetsSection  # noqa: E402
-from .views.format import format_counters  # noqa: E402
+from .views.format import format_counters, format_size  # noqa: E402
 
 _POINTER_CURSOR = Gdk.Cursor.new_from_name("pointer", None)
 
@@ -76,7 +78,11 @@ _TITLEBAR_FREE = "volna-titlebar-free"
 
 # Left panel sections: the rail switches between them and the panel header
 # names the visible one (design/spec 05 §1, §14).
-_LEFT_SECTIONS = {"places": "Места", "history": "История"}
+_LEFT_SECTIONS = {
+    "places": "Места",
+    "history": "История",
+    "devices": "Устройства",
+}
 
 _LOG = logging.getLogger("volna.window")
 
@@ -419,6 +425,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self._left_open = True
         self._rail_buttons: dict[str, Gtk.Button] = {}
         self._bottom_open = True
+        # The status bar's device block: the mount lookup is cached per path,
+        # the free space is refreshed on every status update.
+        self._status_mount_path: Path | None = None
+        self._status_mount: Mount | None = None
         self._initial_settings = initial_settings.normalized(capabilities)
         self._column_widths = (initial_columns or ColumnWidths()).normalized()
         self._settings_store = settings_store
@@ -943,7 +953,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self._refresh_tab_widget(tab)
         self._update_nav_buttons()
         self._update_active_status()
-        self._refresh_history()
+        if self._left_section == "history":
+            self._refresh_history()
+        elif self._left_section == "devices":
+            self._refresh_devices()
 
     def _update_nav_buttons(self) -> None:
         tab = self._active_tab
@@ -1370,12 +1383,15 @@ class MainWindow(Gtk.ApplicationWindow):
         left_panel.set_hexpand(False)
 
         # The body is a stack of sections: «Места» is still the design's empty
-        # placeholder (§6), «История» lists the active tab's visits.
+        # placeholder (§6), «История» lists the active tab's visits,
+        # «Устройства» lists the mounted volumes.
         self._history_panel = HistoryPanel(self._on_history_select)
+        self._devices_panel = DevicesPanel(self._on_device_select)
         self._left_stack = Gtk.Stack()
         self._left_stack.set_vexpand(True)
         self._left_stack.add_named(Gtk.Box(), "places")
         self._left_stack.add_named(self._history_panel.widget, "history")
+        self._left_stack.add_named(self._devices_panel.widget, "devices")
         left_panel.append(self._left_stack)
 
         self._left_panel = left_panel
@@ -1454,6 +1470,8 @@ class MainWindow(Gtk.ApplicationWindow):
 
         if section == "history":
             self._refresh_history()
+        elif section == "devices":
+            self._refresh_devices()
 
     def _sync_rail(self) -> None:
         """Name every section in the rail after the panel's section and state."""
@@ -1483,6 +1501,14 @@ class MainWindow(Gtk.ApplicationWindow):
             return
 
         self._history_panel.show(recent_visits(tab.history_entries), tab.path)
+
+    def _refresh_devices(self) -> None:
+        """Show the mounted volumes in the devices section."""
+        self._devices_panel.show(read_devices())
+
+    def _on_device_select(self, path: Path) -> None:
+        """A device row: browse it in the active tab."""
+        self._navigate_active_tab(path)
 
     def _on_history_select(self, index: int) -> None:
         tab = self._active_tab
@@ -1516,15 +1542,15 @@ class MainWindow(Gtk.ApplicationWindow):
         rail.set_size_request(px(40), -1)
         rail.set_vexpand(True)
 
-        # («glyph», left panel section or None, tooltip). «Места» and «История»
-        # own sections today; the other rail items stay placeholders until
-        # their panels exist.
+        # («glyph», left panel section or None, tooltip). «Места» and
+        # «История» own sections today; the rest stay placeholders until their
+        # panels exist.
         items = [
             ("home", "places", "Места"),
             ("folder", None, "Файлы"),
             ("star", None, "Закладки"),
             ("clock", "history", "История"),
-            ("drive", None, "Устройства"),
+            ("drive", "devices", "Устройства"),
             ("network", None, "Сеть"),
             ("separator", None, ""),
             ("trash", None, "Корзина"),
@@ -1565,6 +1591,7 @@ class MainWindow(Gtk.ApplicationWindow):
         # Keep the named buttons the tests and the panel header reach for.
         self._places_rail_button = self._rail_buttons["places"]
         self._history_rail_button = self._rail_buttons["history"]
+        self._devices_rail_button = self._rail_buttons["devices"]
         self._sync_rail()
 
         return rail
@@ -1626,9 +1653,14 @@ class MainWindow(Gtk.ApplicationWindow):
 
         right = hbox(px(8))
         right.append(icon("disk", px(14)))
-        right.append(label("свободно 22,8 ГиБ", "volna-status-item"))
-        right.append(label("·", "volna-status-sep"))
-        right.append(label("sdc1", "volna-status-item volna-mono"))
+        self._status_free = label("", "volna-status-item", ellipsize=True)
+        self._status_sep = label("·", "volna-status-sep")
+        self._status_device = label("", "volna-status-item volna-mono")
+        self._status_sep.set_visible(False)
+        self._status_device.set_visible(False)
+        right.append(self._status_free)
+        right.append(self._status_sep)
+        right.append(self._status_device)
         status.append(right)
         return status
 
@@ -1698,7 +1730,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self._update_active_status()
         self._update_nav_buttons()
         self._view_panel.sync()
-        self._refresh_history()
+        if self._left_section == "history":
+            self._refresh_history()
+        elif self._left_section == "devices":
+            self._refresh_devices()
         self._reveal_tab(tab)
 
     def _reveal_tab(self, tab: DirectoryTab) -> None:
@@ -1772,6 +1807,7 @@ class MainWindow(Gtk.ApplicationWindow):
         if tab is None:
             return
         self._counts_label.set_text(format_counters(tab.model.counters()))
+        self._update_status_device()
 
         if tab.model.state is ScanState.READY and self._startup_issues:
             note = self._startup_issues[0]
@@ -1780,6 +1816,30 @@ class MainWindow(Gtk.ApplicationWindow):
             return
 
         self._status_label.set_text(_status_text(tab.model.state))
+
+    def _update_status_device(self) -> None:
+        """Show the active directory's filesystem: free space and device node."""
+        tab = self._active_tab
+        if tab is None:
+            return
+
+        path = tab.path
+        if path != self._status_mount_path:
+            self._status_mount_path = path
+            self._status_mount = mount_for(path)
+
+        free = free_space(path)
+        if free is None:
+            self._status_free.set_text("")
+            self._status_free.set_visible(False)
+        else:
+            self._status_free.set_text(f"свободно {format_size(free)}")
+            self._status_free.set_visible(True)
+
+        device = self._status_mount.short_name if self._status_mount else ""
+        self._status_device.set_text(device)
+        self._status_device.set_visible(bool(device))
+        self._status_sep.set_visible(bool(device) and free is not None)
 
     def _on_close_request(self, *_args: object) -> bool:
         if self._note_timeout is not None:

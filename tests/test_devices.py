@@ -1,0 +1,410 @@
+"""Devices left-panel section: volume discovery and the row renderer.
+
+``read_devices`` parses ``/proc/mounts`` and dedupes by device number; the
+:class:`DevicesPanel` renders the entries the window hands it and reports a
+click as the row's path. The discovery tests pin the parsing rules with the
+filesystem calls mocked, so they do not depend on what this machine actually
+mounts; the panel tests build the real widgets under a private display.
+
+The ``volna`` imports are lazy: ``devices`` imports Gtk, and Gtk must not be
+imported before the ``gtk_display`` fixture has started its private Xvfb.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("gi")
+
+
+class _Usage:
+    """What ``shutil.disk_usage`` returns: shares, not a real statvfs result."""
+
+    def __init__(self, used: int, free: int, total: int) -> None:
+        self.used = used
+        self.free = free
+        self.total = total
+
+
+def _install_fs(
+    monkeypatch: pytest.MonkeyPatch,
+    mounts: list[str],
+    *,
+    usage_pcent: dict[str, float] | None = None,
+    total: int = 100 * 1024**3,
+    devs: dict[str, int] | None = None,
+    failing: set[str] | None = None,
+    fstype: str = "ext4",
+    readonly: bool = False,
+) -> None:
+    """Point ``read_devices`` at controlled mounts and disk usage.
+
+    The fakes replace the ``os`` and ``shutil`` names on the devices module, so
+    patching ``os.stat`` here does not leak onto the real ``os`` used elsewhere.
+    Each mount gets a distinct device number by default; pass ``devs`` to make
+    two points read as one device.
+    """
+    import volna.devices as devices
+
+    usage_pcent = usage_pcent or {point: 50.0 for point in mounts}
+    devs = devs if devs is not None else {point: i for i, point in enumerate(mounts)}
+    failing = failing or set()
+
+    class _Stat:
+        def stat(self, point: str, *_args: object, **_kw: object) -> SimpleNamespace:
+            if point in failing:
+                raise OSError("permission denied")
+            return SimpleNamespace(st_dev=devs[point])
+
+    class _Shutil:
+        def disk_usage(self, point: object) -> _Usage:
+            key = str(point)
+            used = int(total * usage_pcent.get(key, 0.0) / 100)
+            return _Usage(used, total - used, total)
+
+    table = [
+        devices.Mount(f"/dev/fake{index}", point, fstype, readonly)
+        for index, point in enumerate(mounts)
+    ]
+    monkeypatch.setattr(
+        devices, "_mounts", lambda: sorted(table, key=lambda mount: mount.point)
+    )
+    monkeypatch.setattr(devices, "os", _Stat())
+    monkeypatch.setattr(devices, "shutil", _Shutil())
+
+
+def _read_devices():
+    from volna.devices import read_devices
+
+    return read_devices()
+
+
+def _names(entries: list) -> list[Path]:
+    return [entry.path for entry in entries]
+
+
+# -- discovery: the parsing rules, filesystem mocked --------------------------
+
+
+def test_read_devices_keeps_the_root_and_storage_roots(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_fs(monkeypatch, ["/", "/home", "/mnt/usb"])
+
+    entries = _read_devices()
+
+    assert _names(entries) == [Path("/"), Path("/home"), Path("/mnt/usb")]
+    assert all(entry.usage == 50.0 for entry in entries)
+
+
+def test_read_devices_drops_pseudo_filesystems(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_fs(
+        monkeypatch,
+        [
+            "/",
+            "/proc",
+            "/dev",
+            "/sys",
+            "/run",
+            "/boot",
+            "/tmp",
+            "/etc",
+            "/var",
+            "/usr",
+            "/lib",
+            "/snap",
+            "/initrd",
+            "/root",
+        ],
+    )
+
+    entries = _read_devices()
+
+    assert _names(entries) == [Path("/")]
+
+
+def test_read_devices_drops_nested_bind_mounts(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_fs(monkeypatch, ["/home", "/home/nik", "/home/nik/project"])
+
+    entries = _read_devices()
+
+    # The point itself is not nested in itself: only a point strictly inside
+    # another mount is a bind mount, and the root of the tree is the one kept.
+    assert _names(entries) == [Path("/home")]
+
+
+def test_read_devices_dedupes_by_device_number(monkeypatch: pytest.MonkeyPatch) -> None:
+    # / and /home read as one device -> reported once, under the first point.
+    _install_fs(monkeypatch, ["/", "/home"], devs={"/": 1, "/home": 1})
+
+    entries = _read_devices()
+
+    assert _names(entries) == [Path("/")]
+
+
+def test_read_devices_reports_the_shortest_path_of_a_device(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_fs(monkeypatch, ["/media/small", "/media"])
+
+    entries = _read_devices()
+
+    assert _names(entries) == [Path("/media")]
+
+
+def test_read_devices_skips_an_unreadable_mount(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_fs(monkeypatch, ["/", "/home"], failing={"/home"})
+
+    entries = _read_devices()
+
+    assert _names(entries) == [Path("/")]
+
+
+def test_read_devices_real_root_is_present() -> None:
+    assert Path("/") in _names(_read_devices())
+
+
+def test_read_devices_real_entries_are_valid() -> None:
+    for entry in _read_devices():
+        assert 0.0 <= entry.usage <= 100.0
+        assert entry.used <= entry.total
+        assert entry.free <= entry.total
+        assert entry.label
+
+
+def test_read_devices_reports_the_device_node_and_filesystem(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_fs(monkeypatch, ["/"], fstype="btrfs")
+
+    entry = _read_devices()[0]
+
+    assert entry.device == "/dev/fake0"
+    assert entry.fstype == "btrfs"
+
+
+def test_read_devices_reports_used_free_and_total_bytes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_fs(monkeypatch, ["/"], usage_pcent={"/": 25.0}, total=100 * 1024**3)
+
+    entry = _read_devices()[0]
+
+    assert entry.total == 100 * 1024**3
+    assert entry.used == 25 * 1024**3
+    assert entry.free == 75 * 1024**3
+    assert entry.usage == 25.0
+
+
+def test_read_devices_reports_a_read_only_mount(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_fs(monkeypatch, ["/media/cd"], readonly=True)
+
+    assert _read_devices()[0].readonly is True
+
+
+def test_mount_for_picks_the_longest_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
+    from volna.devices import mount_for
+
+    _install_fs(monkeypatch, ["/", "/home", "/home/nik/project"])
+
+    assert mount_for(Path("/home/nik/project/file")).point == "/home/nik/project"
+
+
+def test_mount_for_falls_back_to_the_root(monkeypatch: pytest.MonkeyPatch) -> None:
+    from volna.devices import mount_for
+
+    _install_fs(monkeypatch, ["/", "/home"])
+
+    assert mount_for(Path("/tmp/x")).point == "/"
+
+
+def test_free_space_reports_the_free_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from volna.devices import free_space
+
+    _install_fs(monkeypatch, ["/"], usage_pcent={"/": 25.0})
+
+    assert free_space(Path("/")) == 75 * 1024**3
+
+
+def test_mount_short_name_prefers_a_block_device() -> None:
+    from volna.devices import Mount
+
+    mount = Mount("/dev/nvme0n1p5", "/home", "btrfs", False)
+
+    assert mount.short_name == "nvme0n1p5"
+
+
+def test_mount_short_name_falls_back_to_the_filesystem() -> None:
+    from volna.devices import Mount
+
+    mount = Mount("/home/nik/.Private", "/home/nik", "ecryptfs", False)
+
+    assert mount.short_name == "ecryptfs"
+
+
+# -- panel: the renderer -----------------------------------------------------
+
+
+_GIB = 1024**3
+
+
+def _entries() -> list:
+    from volna.devices import DeviceEntry
+
+    return [
+        DeviceEntry(
+            Path("/home"),
+            "home",
+            85.0,
+            85 * _GIB,
+            15 * _GIB,
+            100 * _GIB,
+            "/dev/sda1",
+            "ext4",
+        ),
+        DeviceEntry(
+            Path("/"),
+            "/",
+            38.1,
+            305 * _GIB,
+            490 * _GIB,
+            800 * _GIB,
+            "/dev/nvme0n1p5",
+            "btrfs",
+        ),
+        DeviceEntry(
+            Path("/mnt/usb"),
+            "usb",
+            10.0,
+            10 * _GIB,
+            90 * _GIB,
+            100 * _GIB,
+            "/dev/sdb1",
+            "vfat",
+        ),
+    ]
+
+
+def _walk(widget: object) -> Iterator[object]:
+    child = widget.get_first_child()
+    while child is not None:
+        yield child
+        yield from _walk(child)
+        child = child.get_next_sibling()
+
+
+def _by_class(root: object, name: str) -> list[object]:
+    return [widget for widget in _walk(root) if widget.has_css_class(name)]
+
+
+def _panel(on_select) -> object:
+    from volna.devices_panel import DevicesPanel
+
+    return DevicesPanel(on_select)
+
+
+def test_devices_panel_renders_a_row_per_device(gtk_display) -> None:
+    panel = _panel(lambda _path: None)
+    panel.show(_entries())
+
+    assert len(_by_class(panel.widget, "volna-device-row")) == 3
+
+
+def test_devices_panel_renders_the_labels_sorted_by_path(gtk_display) -> None:
+    panel = _panel(lambda _path: None)
+    panel.show(_entries())
+
+    labels = [
+        label.get_text() for label in _by_class(panel.widget, "volna-device-name")
+    ]
+
+    # sorted by mount point: / , /home, /mnt/usb -> labels "/", "home", "usb"
+    assert labels == ["/", "home", "usb"]
+
+
+def test_devices_panel_tooltip_shows_the_device_statistics(gtk_display) -> None:
+    panel = _panel(lambda _path: None)
+    panel.show(_entries())
+
+    # the root row is first once sorted by path
+    tooltip = _by_class(panel.widget, "volna-device-row")[0].get_tooltip_markup()
+
+    assert "<b>/</b>" in tooltip
+    assert "Свободно 490,0 ГиБ из 800,0 ГиБ" in tooltip
+    assert "Занято 305,0 ГиБ (38 %)" in tooltip
+    assert "Устройство /dev/nvme0n1p5 · btrfs" in tooltip
+
+
+def test_devices_panel_tooltip_leaves_out_the_device_when_unknown() -> None:
+    from volna.devices import DeviceEntry
+
+    panel = _panel(lambda _path: None)
+    panel.show([DeviceEntry(Path("/mnt/usb"), "usb", 10.0, 10, 90, 100)])
+
+    tooltip = _by_class(panel.widget, "volna-device-row")[0].get_tooltip_markup()
+
+    assert "Устройство" not in tooltip
+
+
+def test_devices_panel_tooltip_marks_a_read_only_mount() -> None:
+    from volna.devices import DeviceEntry
+
+    panel = _panel(lambda _path: None)
+    panel.show(
+        [
+            DeviceEntry(
+                Path("/media/cd"), "cd", 95.0, 95, 5, 100, "/dev/sr0", "iso9660", True
+            )
+        ]
+    )
+
+    tooltip = _by_class(panel.widget, "volna-device-row")[0].get_tooltip_markup()
+
+    assert "Только чтение" in tooltip
+
+
+def test_devices_panel_shows_a_bar_per_device(gtk_display) -> None:
+    panel = _panel(lambda _path: None)
+    panel.show(_entries())
+
+    assert len(_by_class(panel.widget, "volna-device-bar")) == 3
+
+
+def test_devices_panel_empty_renders_no_rows(gtk_display) -> None:
+    panel = _panel(lambda _path: None)
+    panel.show([])
+
+    assert _by_class(panel.widget, "volna-device-row") == []
+
+
+def test_devices_panel_click_reports_the_row_path(gtk_display) -> None:
+    calls: list[Path] = []
+    panel = _panel(calls.append)
+    panel.show(_entries())
+
+    rows = _by_class(panel.widget, "volna-device-row")
+    # the row for "/mnt/usb" is the third once sorted by path
+    rows[2].emit("clicked")
+
+    assert calls == [Path("/mnt/usb")]
+
+
+def test_devices_panel_update_rebuilds_the_rows(gtk_display) -> None:
+    from volna.devices import DeviceEntry
+
+    panel = _panel(lambda _path: None)
+    panel.show(_entries())
+    panel.show([DeviceEntry(Path("/var"), "var", 5.0, 5, 95, 100)])
+
+    labels = [
+        label.get_text() for label in _by_class(panel.widget, "volna-device-name")
+    ]
+    assert labels == ["var"]

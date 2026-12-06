@@ -34,6 +34,15 @@ from .core import is_executable_mode  # noqa: E402
 
 _LOG = logging.getLogger("volna.launch")
 
+# Text logs are line-oriented: a file name may contain CR/LF or other
+# control characters and would otherwise forge a log entry (CWE-117).
+_CONTROL = str.maketrans({code: f"\\x{code:02x}" for code in (*range(0x20), 0x7F)})
+
+
+def _one_line(value: object) -> str:
+    """A log field with control characters escaped, so it stays one line."""
+    return str(value).translate(_CONTROL)
+
 
 class LaunchKind(Enum):
     OPENED = "opened"
@@ -63,7 +72,7 @@ def activate(path: Path, directory: Path) -> LaunchResult:
     try:
         mode = os.stat(path).st_mode
     except OSError as exc:
-        _LOG.warning("cannot activate %s: %s", path, exc)
+        _LOG.warning("cannot activate %s: %s", _one_line(path), _one_line(exc))
         return LaunchResult(LaunchKind.OPEN_FAILED, str(exc))
 
     if is_executable_mode(mode):
@@ -72,7 +81,7 @@ def activate(path: Path, directory: Path) -> LaunchResult:
     # A socket, FIFO or device is not something to hand to an application:
     # opening a FIFO, for instance, would block the main loop.
     if not stat.S_ISREG(mode):
-        _LOG.warning("refusing to open a non-regular file: %s", path)
+        _LOG.warning("refusing to open a non-regular file: %s", _one_line(path))
         return LaunchResult(LaunchKind.OPEN_FAILED, "not a regular file")
 
     return open_with_default_app(path)
@@ -84,14 +93,14 @@ def open_with_default_app(path: Path) -> LaunchResult:
     try:
         launched = _launch_uri(uri)
     except GLib.Error as exc:
-        _LOG.warning("cannot open %s: %s", path, exc.message)
+        _LOG.warning("cannot open %s: %s", _one_line(path), _one_line(exc.message))
         return LaunchResult(LaunchKind.OPEN_FAILED, exc.message)
 
     if not launched:
-        _LOG.warning("no default application for %s", path)
+        _LOG.warning("no default application for %s", _one_line(path))
         return LaunchResult(LaunchKind.OPEN_FAILED, "no default application")
 
-    _LOG.info("opened %s", path)
+    _LOG.info("opened %s", _one_line(path))
     return LaunchResult(LaunchKind.OPENED)
 
 
@@ -103,7 +112,7 @@ def run(path: Path, directory: Path) -> LaunchResult:
     fallback. There is no terminal, so a command-line program's output is lost.
     """
     if not path.is_absolute():
-        _LOG.warning("refusing to run a relative path: %s", path)
+        _LOG.warning("refusing to run a relative path: %s", _one_line(path))
         return LaunchResult(LaunchKind.RUN_FAILED, "not an absolute path")
 
     # With neither STDIN_PIPE nor STDIN_INHERIT, GSubprocess connects stdin to
@@ -114,12 +123,17 @@ def run(path: Path, directory: Path) -> LaunchResult:
     try:
         process = launcher.spawnv([os.fspath(path)])
     except GLib.Error as exc:
-        _LOG.warning("cannot run %s in %s: %s", path, directory, exc.message)
+        _LOG.warning(
+            "cannot run %s in %s: %s",
+            _one_line(path),
+            _one_line(directory),
+            _one_line(exc.message),
+        )
         return LaunchResult(LaunchKind.RUN_FAILED, exc.message)
 
     _CHILDREN.add(process)
     process.wait_check_async(None, _on_child_exit)
-    _LOG.info("ran %s (cwd %s)", path, directory)
+    _LOG.info("ran %s (cwd %s)", _one_line(path), _one_line(directory))
     return LaunchResult(LaunchKind.RAN)
 
 
@@ -135,4 +149,8 @@ def _on_child_exit(process: Gio.Subprocess, result: Gio.AsyncResult) -> None:
     except GLib.Error as exc:
         # A program may legitimately exit non-zero; this is a debug trace, not
         # a failure of the launch itself.
-        _LOG.info("child %s stopped: %s", process.get_identifier(), exc.message)
+        _LOG.info(
+            "child %s stopped: %s",
+            process.get_identifier(),
+            _one_line(exc.message),
+        )

@@ -7,6 +7,7 @@ the directory the user is looking at.
 
 from __future__ import annotations
 
+import logging
 import os
 import shlex
 import time
@@ -100,6 +101,22 @@ def test_a_special_file_is_not_handed_to_an_application(tmp_path: Path) -> None:
 
     assert result.kind is LaunchKind.OPEN_FAILED
     assert "regular" in result.detail
+
+
+def test_a_control_character_in_a_name_cannot_forge_a_log_line(
+    tmp_path: Path, caplog, monkeypatch
+) -> None:
+    weird = tmp_path / "evil\nline"
+    weird.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(launch, "_launch_uri", lambda _uri: False)
+
+    with caplog.at_level(logging.WARNING, logger="volna.launch"):
+        result = launch.activate(weird, tmp_path)
+
+    assert result.kind is LaunchKind.OPEN_FAILED
+    message = caplog.records[-1].getMessage()
+    assert "\n" not in message
+    assert "\\x0a" in message
 
 
 def test_run_refuses_a_relative_path(tmp_path: Path) -> None:

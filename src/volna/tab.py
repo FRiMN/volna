@@ -49,6 +49,7 @@ class DirectoryTab:
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
         column_widths: ColumnWidths | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
+        on_file_activated: Callable[[Path, Path], None] | None = None,
     ) -> None:
         self.path = path
         self._history = NavigationHistory(path)
@@ -66,6 +67,9 @@ class DirectoryTab:
         )
         self._on_change = on_change
         self._on_navigate = on_navigate
+        # A tab does not know how to start a program itself; the window owns the
+        # desktop integration and the status-bar feedback.
+        self._on_file_activated = on_file_activated or (lambda _path, _directory: None)
         self._controller = DirectoryController(self.model, dispatch=GLib.idle_add)
 
         # One view per available mode; the stack shows exactly one of them.
@@ -246,13 +250,21 @@ class DirectoryTab:
         self._on_navigate(self)
 
     def _on_item_activated(self, item: ListingItem) -> None:
-        if self._closed or not item.is_dir:
+        if self._closed:
             return
+
         path = Path(item.path)
-        # An item from the previous listing must not navigate the new directory.
+        # An item from the previous listing must not act on the new directory.
         if path.parent != self.path:
             return
-        self.navigate(path)
+
+        # A symlink to a directory is a directory for the user, even though the
+        # dirent kind says ``symlink``.
+        if item.is_dir or path.is_dir():
+            self.navigate(path)
+            return
+
+        self._on_file_activated(path, self.path)
 
     def _on_scan_state(self, state: ScanState, _generation: int) -> None:
         if self._closed:
@@ -346,4 +358,5 @@ class DirectoryTab:
             "—" if entry.is_dir else format_size(entry.size),
             format_date(entry.mtime),
             entry.is_dir,
+            entry.is_executable,
         )

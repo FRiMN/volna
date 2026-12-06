@@ -98,6 +98,7 @@ def iter_stats(
                 if result.ok:
                     entry.size = result.size
                     entry.mtime = result.mtime
+                    entry.mode = result.mode
             yield Batch(generation, Phase.STATS, chunk)
     finally:
         if owns_pool:

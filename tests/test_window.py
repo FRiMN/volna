@@ -77,14 +77,20 @@ def _menu_item(window: object, action: str):
     raise AssertionError(f"menu item for action {action!r} not found")
 
 
-def _main_window(path: Path):
+def _main_window(path: Path, *, launcher=None):
     from volna.display import MemoryViewSettingsStore, ViewSettings
+    from volna.launch import LaunchKind, LaunchResult
     from volna.window import MainWindow
+
+    def opened(_path, _directory):
+        return LaunchResult(LaunchKind.OPENED)
 
     return MainWindow(
         start_path=path,
         initial_settings=ViewSettings(),
         settings_store=MemoryViewSettingsStore(),
+        # Never call the desktop from a widget test: only opener tests may.
+        launcher=launcher or opened,
     )
 
 
@@ -310,17 +316,85 @@ def test_directory_row_activation_opens_the_directory(
         _close(window)
 
 
-def test_file_row_activation_keeps_the_directory(gtk_display, tmp_path: Path) -> None:
-    (tmp_path / "note.txt").write_text("x", encoding="utf-8")
+def test_symlink_to_a_directory_opens_as_a_directory(
+    gtk_display, tmp_path: Path
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(target, target_is_directory=True)
 
     window = _main_window(tmp_path)
     try:
         window.present()
+        _activate_listed_row(window, "link")
+
+        assert window._active_tab.path == link
+        assert _path_label(window) == str(link)
+    finally:
+        _close(window)
+
+
+def test_file_row_activation_opens_the_file(gtk_display, tmp_path: Path) -> None:
+    from volna.launch import LaunchKind, LaunchResult
+
+    note = tmp_path / "note.txt"
+    note.write_text("x", encoding="utf-8")
+    launched: list[tuple[Path, Path]] = []
+
+    def launcher(path: Path, directory: Path):
+        launched.append((path, directory))
+        return LaunchResult(LaunchKind.OPENED)
+
+    window = _main_window(tmp_path, launcher=launcher)
+    try:
+        window.present()
         _activate_listed_row(window, "note.txt")
 
+        assert launched == [(note, tmp_path)]
         assert window._active_tab.path == tmp_path
         assert _path_label(window) == str(tmp_path)
         assert not window._back_button.get_sensitive()
+    finally:
+        _close(window)
+
+
+def test_running_a_file_is_reported_in_the_status_bar(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.launch import LaunchKind, LaunchResult
+
+    (tmp_path / "tool").write_text("#!/bin/sh\n", encoding="utf-8")
+
+    window = _main_window(
+        tmp_path,
+        launcher=lambda _path, _directory: LaunchResult(LaunchKind.RAN),
+    )
+    try:
+        window.present()
+        _activate_listed_row(window, "tool")
+
+        assert _status_text(window) == "Запущен: tool"
+    finally:
+        _close(window)
+
+
+def test_failed_run_is_reported_in_the_status_bar(gtk_display, tmp_path: Path) -> None:
+    from volna.launch import LaunchKind, LaunchResult
+
+    (tmp_path / "tool").write_text("#!/bin/sh\n", encoding="utf-8")
+
+    window = _main_window(
+        tmp_path,
+        launcher=lambda _path, _directory: LaunchResult(
+            LaunchKind.RUN_FAILED, "Permission denied"
+        ),
+    )
+    try:
+        window.present()
+        _activate_listed_row(window, "tool")
+
+        assert _status_text(window) == "Не удалось запустить: tool"
     finally:
         _close(window)
 
@@ -1229,17 +1303,20 @@ def _name_cell_rows(window: object) -> dict[str, str]:
 def test_details_rows_show_kind_icons(gtk_display, tmp_path: Path) -> None:
     (tmp_path / "alpha").mkdir()
     (tmp_path / "beta.txt").write_text("x", encoding="utf-8")
+    (tmp_path / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    (tmp_path / "run.sh").chmod(0o755)
 
     window = _main_window(tmp_path)
     try:
         window.present()
-        assert _pump_until(lambda: len(_by_class(window, "volna-dt-icon")) >= 2), (
+        assert _pump_until(lambda: len(_by_class(window, "volna-dt-icon")) >= 3), (
             "the details rows were not rendered"
         )
 
         assert _name_cell_rows(window) == {
             "alpha": "folder-filled.svg",
             "beta.txt": "file.svg",
+            "run.sh": "file-exec.svg",
         }
     finally:
         _close(window)
@@ -1253,16 +1330,16 @@ def test_row_glyph_accessible_name_tracks_the_bound_kind(
 
     from volna.naming import content_icon as real_content_icon
 
-    icon_kinds: list[bool] = []
-    label_kinds: list[bool] = []
+    icon_kinds: list[tuple[bool, bool]] = []
+    label_kinds: list[tuple[bool, bool]] = []
 
-    def icon_spy(is_dir: bool) -> str:
-        icon_kinds.append(is_dir)
-        return real_content_icon(is_dir)
+    def icon_spy(is_dir: bool, executable: bool = False) -> str:
+        icon_kinds.append((is_dir, executable))
+        return real_content_icon(is_dir, executable)
 
-    def label_spy(is_dir: bool) -> str:
-        label_kinds.append(is_dir)
-        return "Папка" if is_dir else "Файл"
+    def label_spy(is_dir: bool, executable: bool = False) -> str:
+        label_kinds.append((is_dir, executable))
+        return "Папка" if is_dir else ("Исполняемый файл" if executable else "Файл")
 
     # The glyph names live on ListingItem, which the details view binds.
     import volna.views.item as item_module
@@ -1277,7 +1354,8 @@ def test_row_glyph_accessible_name_tracks_the_bound_kind(
             lambda: (
                 len(_by_class(window, "volna-dt-icon")) >= 2
                 and icon_kinds == label_kinds
-                and {True, False} <= set(label_kinds)
+                and any(kind[0] for kind in label_kinds)
+                and any(not kind[0] for kind in label_kinds)
             )
         ), "the row glyph names were not bound"
 

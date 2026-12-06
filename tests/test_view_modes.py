@@ -179,6 +179,12 @@ def test_listing_item_carries_presentation_data(gtk_display) -> None:
     assert file_item.icon_name == "file"
     assert file_item.icon_label == "Файл"
 
+    executable = ListingItem(
+        "run.sh", "/home/u/run.sh", "1 КиБ", "01.01.2026 00:00", False, True
+    )
+    assert executable.icon_name == "file-exec"
+    assert executable.icon_label == "Исполняемый файл"
+
 
 # -- panel -------------------------------------------------------------------
 

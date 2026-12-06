@@ -58,6 +58,8 @@ from .geometry import edge_at as geometry_edge_at  # noqa: E402
 from .glyph import icon, icon_path  # noqa: E402
 from .history import recent_visits  # noqa: E402
 from .history_panel import HistoryPanel  # noqa: E402
+from .launch import Launcher, LaunchKind  # noqa: E402
+from .launch import activate as launch_entry  # noqa: E402
 from .settings_window import SettingsWindow  # noqa: E402
 from .size import px  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
@@ -399,6 +401,7 @@ class MainWindow(Gtk.ApplicationWindow):
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
         startup_issues: tuple[str, ...] = (),
         preset_store: PresetStore | None = None,
+        launcher: Launcher | None = None,
         **kwargs: object,
     ) -> None:
         super().__init__(**kwargs)
@@ -433,6 +436,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._column_widths = (initial_columns or ColumnWidths()).normalized()
         self._settings_store = settings_store
         self._startup_issues = startup_issues
+        self._launcher = launcher or launch_entry
         self._preset_store = preset_store or MemoryPresetStore()
         preset_document = self._preset_store.load()
         self._startup_issues = startup_issues + preset_document.issues
@@ -941,6 +945,16 @@ class MainWindow(Gtk.ApplicationWindow):
     def _go_up(self) -> None:
         if self._active_tab is not None:
             self._active_tab.go_up()
+
+    def _on_file_activated(self, path: Path, directory: Path) -> None:
+        """Open or run a listing file and tell the user what happened."""
+        result = self._launcher(path, directory)
+        if result.kind is LaunchKind.RAN:
+            self._show_status_note(f"Запущен: {path.name}")
+        elif result.kind is LaunchKind.OPEN_FAILED:
+            self._show_status_note(f"Не удалось открыть: {path.name}")
+        elif result.kind is LaunchKind.RUN_FAILED:
+            self._show_status_note(f"Не удалось запустить: {path.name}")
 
     def _on_tab_navigated(self, tab: DirectoryTab) -> None:
         """Mirror a tab's new location in the toolbar (back/forward/up too)."""
@@ -1699,6 +1713,7 @@ class MainWindow(Gtk.ApplicationWindow):
             capabilities=self._capabilities,
             column_widths=self._column_widths,
             on_column_widths=self._on_column_widths,
+            on_file_activated=self._on_file_activated,
         )
         self._tabs.append(tab)
         self._stack.add_child(tab.widget)

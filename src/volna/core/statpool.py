@@ -15,6 +15,7 @@ class StatResult:
     ok: bool
     size: int = 0
     mtime: float = 0.0
+    mode: int = 0
 
 
 def _stat_one(path: str) -> StatResult:
@@ -23,7 +24,13 @@ def _stat_one(path: str) -> StatResult:
     except OSError:
         return StatResult(path=path, ok=False)
 
-    return StatResult(path=path, ok=True, size=info.st_size, mtime=info.st_mtime)
+    return StatResult(
+        path=path,
+        ok=True,
+        size=info.st_size,
+        mtime=info.st_mtime,
+        mode=info.st_mode,
+    )
 
 
 class StatPool:

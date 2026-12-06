@@ -41,6 +41,26 @@ def test_stats_phase_fills_size_and_mtime(tmp_path) -> None:
     assert entries["a.txt"].mtime is not None
 
 
+def test_stats_phase_marks_executable_regular_files(tmp_path) -> None:
+    script = tmp_path / "run.sh"
+    script.write_text("#!/bin/sh\n", encoding="utf-8")
+    script.chmod(0o755)
+    plain = tmp_path / "note.txt"
+    plain.write_text("x", encoding="utf-8")
+    plain.chmod(0o644)
+    (tmp_path / "sub").mkdir()
+    os.symlink(script, tmp_path / "link")
+
+    batches = list(iter_batches(str(tmp_path), generation=1))
+    entries = {entry.name: entry for batch in batches for entry in batch.entries}
+
+    assert entries["run.sh"].mode is not None
+    assert entries["run.sh"].is_executable
+    assert entries["link"].is_executable, "a symlink follows its target"
+    assert not entries["note.txt"].is_executable
+    assert not entries["sub"].is_executable, "directories are never run entries"
+
+
 def test_missing_directory_raises(tmp_path) -> None:
     with pytest.raises(ScanError):
         list(iter_batches(str(tmp_path / "missing"), generation=1))

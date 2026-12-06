@@ -13,6 +13,7 @@ _DOWNLOAD_NAMES = ("Загрузки", "Downloads")
 
 _FOLDER_GLYPH = "folder-filled"
 _FILE_GLYPH = "file"
+_EXECUTABLE_GLYPH = "file-exec"
 
 
 def tab_title(path: Path) -> str:
@@ -33,15 +34,23 @@ def tab_icon(path: Path) -> str:
     return "folder"
 
 
-def content_icon(is_dir: bool) -> str:
+def content_icon(is_dir: bool, executable: bool = False) -> str:
     """Glyph for a listing row: the blue folder or the neutral document.
 
     Only the listing rows use the saturated folder: the design keeps it the one
     coloured glyph of the interface, files differ by shape (see design spec §6).
+    An executable file keeps the document outline but carries a ``>_`` prompt,
+    so the marker reads at both 16 px and tile sizes without a second colour.
     """
-    return _FOLDER_GLYPH if is_dir else _FILE_GLYPH
+    if is_dir:
+        return _FOLDER_GLYPH
+
+    return _EXECUTABLE_GLYPH if executable else _FILE_GLYPH
 
 
-def content_icon_label(is_dir: bool) -> str:
+def content_icon_label(is_dir: bool, executable: bool = False) -> str:
     """Accessible name for the row glyph (the table has no «Тип» column yet)."""
-    return "Папка" if is_dir else "Файл"
+    if is_dir:
+        return "Папка"
+
+    return "Исполняемый файл" if executable else "Файл"

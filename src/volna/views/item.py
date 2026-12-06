@@ -28,6 +28,7 @@ class ListingItem(GObject.Object):
         size_text: str,
         date_text: str,
         is_dir: bool,
+        is_executable: bool = False,
     ) -> None:
         super().__init__()
         self.name = name
@@ -35,11 +36,12 @@ class ListingItem(GObject.Object):
         self.size_text = size_text
         self.date_text = date_text
         self.is_dir = is_dir
+        self.is_executable = is_executable
 
     @property
     def icon_name(self) -> str:
-        return content_icon(self.is_dir)
+        return content_icon(self.is_dir, self.is_executable)
 
     @property
     def icon_label(self) -> str:
-        return content_icon_label(self.is_dir)
+        return content_icon_label(self.is_dir, self.is_executable)

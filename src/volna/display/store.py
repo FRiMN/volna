@@ -1,8 +1,9 @@
 """Last-view persistence: one versioned JSON document in the XDG config dir.
 
-The file holds only the display snapshot of the tab that was active when the
-app closed. It is user data, so every failure degrades to defaults instead of
-raising: the app must always start (AGENTS §14, §32).
+The file holds the display snapshot of the tab that was active when the app
+closed, the shared column widths (D30) and the panel layout (D36, D36b). It is
+user data, so every failure degrades to defaults instead of raising: the app
+must always start (AGENTS §14, §32).
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from typing import Protocol
 
 from .column_widths import ColumnWidths
 from .files import preserve_invalid, write_atomically
+from .panels import PanelState
 from .settings import ViewSettings
 
 SCHEMA_VERSION = 1
@@ -55,15 +57,20 @@ class SettingsDocument:
     # Global table layout, outside the per-tab view snapshot (D30). A file
     # without the key reads as the design defaults.
     columns: ColumnWidths = field(default_factory=ColumnWidths)
+    # Window panel layout (visibility and the left section), also outside the
+    # per-tab snapshot (D36, D36b).
+    panels: PanelState = field(default_factory=PanelState)
     issues: tuple[str, ...] = ()
 
 
 class ViewSettingsStore(Protocol):
     def load(self) -> SettingsDocument: ...
 
-    def save(self, view: ViewSettings, columns: ColumnWidths) -> bool:
-        """Persist the last view and the shared column widths; ``False`` means
-        the caller stays in memory."""
+    def save(
+        self, view: ViewSettings, columns: ColumnWidths, panels: PanelState
+    ) -> bool:
+        """Persist the last view, the shared column widths and the panel
+        layout; ``False`` means the caller stays in memory."""
         ...
 
 
@@ -74,21 +81,29 @@ class MemoryViewSettingsStore:
         self,
         view: ViewSettings | None = None,
         columns: ColumnWidths | None = None,
+        panels: PanelState | None = None,
         *,
         issues: tuple[str, ...] = (),
     ) -> None:
         self._view = view
         self._columns = columns or ColumnWidths()
+        self._panels = panels or PanelState()
         self._issues = issues
 
     def load(self) -> SettingsDocument:
         return SettingsDocument(
-            view=self._view, columns=self._columns, issues=self._issues
+            view=self._view,
+            columns=self._columns,
+            panels=self._panels,
+            issues=self._issues,
         )
 
-    def save(self, view: ViewSettings, columns: ColumnWidths) -> bool:
+    def save(
+        self, view: ViewSettings, columns: ColumnWidths, panels: PanelState
+    ) -> bool:
         self._view = view
         self._columns = columns
+        self._panels = panels
         return True
 
 
@@ -123,12 +138,14 @@ class JsonViewSettingsStore:
 
         return self._decode(raw)
 
-    def save(self, view: ViewSettings, columns: ColumnWidths) -> bool:
+    def save(
+        self, view: ViewSettings, columns: ColumnWidths, panels: PanelState
+    ) -> bool:
         if self._read_only:
             _LOG.warning("settings are read-only: %s", self._paths.file)
             return False
 
-        payload = _encode(view, columns)
+        payload = _encode(view, columns, panels)
         if payload == self._last_payload:
             return True
 
@@ -170,12 +187,14 @@ class JsonViewSettingsStore:
         view_raw = raw.get("view")
         if not isinstance(view_raw, Mapping):
             return SettingsDocument(
-                columns=ColumnWidths.from_mapping(raw.get("columns"))
+                columns=ColumnWidths.from_mapping(raw.get("columns")),
+                panels=PanelState.from_mapping(raw.get("panels")),
             )
 
         return SettingsDocument(
             view=ViewSettings.from_mapping(view_raw),
             columns=ColumnWidths.from_mapping(raw.get("columns")),
+            panels=PanelState.from_mapping(raw.get("panels")),
         )
 
     def _write_atomically(self, payload: str) -> None:
@@ -200,11 +219,12 @@ def create_store(paths: SettingsPaths | None) -> ViewSettingsStore:
     return JsonViewSettingsStore(paths)
 
 
-def _encode(view: ViewSettings, columns: ColumnWidths) -> str:
+def _encode(view: ViewSettings, columns: ColumnWidths, panels: PanelState) -> str:
     document = {
         "schema_version": SCHEMA_VERSION,
         "view": view.to_mapping(),
         "columns": columns.to_mapping(),
+        "panels": panels.to_mapping(),
     }
 
     return json.dumps(document, ensure_ascii=False, indent=2) + "\n"

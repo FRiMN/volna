@@ -24,7 +24,7 @@
 | Триггер и поповер | «Вид» в тулбаре (слева от пути); поповер с секциями «Сортировка» и «Параметры», клавиатура, фокус, закрытие |
 | Настройки | `ViewSettings` — неизменяемый снапшот из 8 полей; в V1 действуют 5: ключ и направление сортировки, «папки перед файлами», скрытые, плотность |
 | Владение | настройки принадлежат вкладке; панель читает/меняет активную вкладку; новая вкладка наследует снимок |
-| Хранение | JSON в XDG config: **последний вид** активной вкладки на момент выхода; атомарная запись, деградация без падения |
+| Хранение | JSON в XDG config: **последний вид** активной вкладки, ширины колонок, видимость панелей и раздел левой панели на момент выхода; атомарная запись, деградация без падения |
 | Поведение | сортировка/скрытые/плотность без рескана и без фейкового «Сканирование…»; dotfiles скрыты по умолчанию |
 | Качество | системные тесты (UI и перезапуск), юнит-тесты домена и хранилища, доступность нативных контролов |
 
@@ -255,11 +255,14 @@ class SettingsPaths:
 @dataclass(frozen=True, slots=True)
 class SettingsDocument:
     view: ViewSettings | None = None
+    columns: ColumnWidths = field(default_factory=ColumnWidths)   # D30
+    panels: PanelState = field(default_factory=PanelState)        # D36, D36b
     issues: tuple[str, ...] = ()   # диагностика чтения; не сериализуется
 
 class ViewSettingsStore(Protocol):
     def load(self) -> SettingsDocument: ...
-    def save(self, view: ViewSettings) -> bool: ...   # False — не записали, приложение живёт
+    def save(self, view: ViewSettings, columns: ColumnWidths,
+             panels: PanelState) -> bool: ...   # False — не записали, приложение живёт
 
 class JsonViewSettingsStore: ...
 class MemoryViewSettingsStore: ...
@@ -281,7 +284,9 @@ def create_store(paths: SettingsPaths | None) -> ViewSettingsStore: ...
     "compact": false,
     "show_full_names": false,
     "zoom": 50
-  }
+  },
+  "columns": {"size": 96, "date": 168},
+  "panels": {"left_open": true, "left_section": "places", "bottom_open": true}
 }
 ```
 
@@ -323,10 +328,10 @@ class DirectoryTab:
 def _current_view_settings(self) -> ViewSettings: ...       # снимок активной вкладки
 def _update_view_settings(self, **changes) -> bool: ...     # вкладка + класс плотности
 def _apply_density(self, compact: bool) -> None: ...
-def _save_view_settings(self) -> None: ...                  # store.save(active.view_settings)
+def _save_settings(self) -> None: ...                       # store.save(active.view_settings, columns, panels)
 ```
 
-`MainWindow(*, start_path, initial_settings: ViewSettings, settings_store: ViewSettingsStore, startup_issues=())` — снимок, хранилище и диагностику чтения загружает/создаёт приложение; первый таб создаётся с `initial_settings`. Новый таб — с `active_tab.view_settings` (или `initial_settings`, если вкладок ещё нет). `DirectoryTab` получает `capabilities: ViewCapabilities` (по умолчанию `V1_CAPABILITIES`) — чтобы нормализация была в одном месте. `startup_issues` показываются одной заметкой в статусе при первом переходе вкладки в `READY`, чтобы их не затёрло «Сканирование…».
+`MainWindow(*, start_path, initial_settings: ViewSettings, initial_columns: ColumnWidths, initial_panels: PanelState, settings_store: ViewSettingsStore, startup_issues=())` — снимок, хранилище и диагностику чтения загружает/создаёт приложение; первый таб создаётся с `initial_settings`. Новый таб — с `active_tab.view_settings` (или `initial_settings`, если вкладок ещё нет). `DirectoryTab` получает `capabilities: ViewCapabilities` (по умолчанию `V1_CAPABILITIES`) — чтобы нормализация была в одном месте. `startup_issues` показываются одной заметкой в статусе при первом переходе вкладки в `READY`, чтобы их не затёрло «Сканирование…».
 
 ---
 
@@ -336,7 +341,7 @@ def _save_view_settings(self) -> None: ...                  # store.save(active.
 
 `SettingsPaths.default(environ)` → `$XDG_CONFIG_HOME/volna/settings.json`, иначе `~/.config/volna/settings.json`; `None`, если нет ни XDG, ни HOME → `MemoryViewSettingsStore`.
 
-- В файле — только `view` и `schema_version`; будущие поля (`presets`, per-directory и т. п.) добавляются в схему без ломки: неизвестные ключи игнорируются.
+- В файле — `view`, `columns` (D30), `panels` (D36, D36b) и `schema_version`; будущие поля (`presets`, per-directory и т. п.) добавляются в схему без ломки: неизвестные ключи игнорируются. Файл без `panels` читается как «обе панели открыты, левая на «Местах»»; неизвестный раздел — тоже «Места».
 - `schema_version > 1`: файл читаем в режиме «только чтение» — дефолты, файл не перезаписываем.
 
 ### 5.2 Атомарная запись
@@ -348,7 +353,7 @@ def _save_view_settings(self) -> None: ...                  # store.save(active.
 | Событие | Запись |
 |---|---|
 | любое изменение настроек в сессии | только в памяти |
-| закрытие окна / выход из приложения | `store.save(view активной вкладки)` |
+| закрытие окна / выход из приложения | `store.save(view активной вкладки, columns, panels)` |
 | старт без файла | ничего; файл появится при первом закрытии |
 
 При нескольких окнах в одном процессе: оба стартуют со снимком, загруженным при старте приложения, и каждое пишет свой при закрытии — last-writer-wins, приемлемо для V1 (см. §8).

@@ -23,6 +23,7 @@ from .grouping import (
     SizeGrouping,
     strategy_for,
 )
+from .panels import LEFT_SECTIONS, PanelState
 from .presets import (
     BUILTIN_PRESETS,
     DEFAULT_PRESET_ID,
@@ -78,9 +79,11 @@ __all__ = [
     "Grouping",
     "GroupingStrategy",
     "JsonViewSettingsStore",
+    "LEFT_SECTIONS",
     "MODE_ORDER",
     "MemoryPresetStore",
     "MemoryViewSettingsStore",
+    "PanelState",
     "Preset",
     "PresetBook",
     "PresetDocument",

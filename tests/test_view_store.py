@@ -16,6 +16,7 @@ from volna.display import (
     Grouping,
     JsonViewSettingsStore,
     MemoryViewSettingsStore,
+    PanelState,
     SettingsPaths,
     ViewMode,
     ViewSettings,
@@ -99,13 +100,15 @@ def test_round_trip_keeps_the_full_snapshot(tmp_path: Path) -> None:
         zoom=85,
     )
     columns = ColumnWidths(size=120, date=200)
+    panels = PanelState(left_open=False, left_section="devices", bottom_open=True)
     paths = _paths(tmp_path)
 
-    assert JsonViewSettingsStore(paths).save(settings, columns) is True
+    assert JsonViewSettingsStore(paths).save(settings, columns, panels) is True
 
     document = JsonViewSettingsStore(paths).load()
     assert document.view == settings
     assert document.columns == columns
+    assert document.panels == panels
     assert document.issues == ()
 
     text = paths.file.read_text(encoding="utf-8")
@@ -114,6 +117,11 @@ def test_round_trip_keeps_the_full_snapshot(tmp_path: Path) -> None:
         "schema_version": SCHEMA_VERSION,
         "view": settings.to_mapping(),
         "columns": {"size": 120, "date": 200},
+        "panels": {
+            "left_open": False,
+            "left_section": "devices",
+            "bottom_open": True,
+        },
     }
 
 
@@ -147,6 +155,40 @@ def test_a_file_without_columns_reads_the_design_defaults(tmp_path: Path) -> Non
 
     assert document.columns == ColumnWidths()
     assert (document.columns.size, document.columns.date) == (96, 168)
+
+
+def test_a_file_without_panels_opens_both_panels(tmp_path: Path) -> None:
+    """Panel visibility is newer than the first settings file: no migration."""
+    paths = _paths(tmp_path)
+    _write_document(
+        paths, {"schema_version": SCHEMA_VERSION, "view": {"sort_key": "name"}}
+    )
+
+    document = JsonViewSettingsStore(paths).load()
+
+    assert document.panels == PanelState()
+
+
+def test_unusable_panels_degrade_to_the_defaults(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+    _write_document(
+        paths,
+        {
+            "schema_version": SCHEMA_VERSION,
+            "view": {},
+            "panels": {
+                "left_open": "yes",
+                "left_section": "bookmarks",
+                "bottom_open": False,
+            },
+        },
+    )
+
+    panels = JsonViewSettingsStore(paths).load().panels
+
+    assert panels.left_open is True  # unusable type: the design default
+    assert panels.left_section == "places"  # unknown section: the default
+    assert panels.bottom_open is False
 
 
 def test_non_finite_numbers_never_crash_the_load(tmp_path: Path) -> None:
@@ -190,7 +232,10 @@ def test_save_creates_the_settings_directory(tmp_path: Path) -> None:
     paths = _paths(tmp_path)
     assert not paths.directory.exists()
 
-    assert JsonViewSettingsStore(paths).save(ViewSettings(), ColumnWidths()) is True
+    assert (
+        JsonViewSettingsStore(paths).save(ViewSettings(), ColumnWidths(), PanelState())
+        is True
+    )
 
     assert paths.directory.is_dir()
 
@@ -209,7 +254,7 @@ def test_corrupt_json_degrades_and_is_preserved_on_next_save(tmp_path: Path) -> 
     assert paths.file.read_bytes() == corrupt
 
     replacement = ViewSettings(sort_key=SortKey.NAME, zoom=80)
-    assert store.save(replacement, ColumnWidths()) is True
+    assert store.save(replacement, ColumnWidths(), PanelState()) is True
 
     backups = list(paths.directory.glob("settings.json.invalid-*"))
     assert len(backups) == 1
@@ -299,7 +344,10 @@ def test_broken_field_falls_back_while_others_survive(tmp_path: Path) -> None:
 def test_save_is_atomic_and_leaves_no_temporary_files(tmp_path: Path) -> None:
     paths = _paths(tmp_path)
 
-    assert JsonViewSettingsStore(paths).save(ViewSettings(), ColumnWidths()) is True
+    assert (
+        JsonViewSettingsStore(paths).save(ViewSettings(), ColumnWidths(), PanelState())
+        is True
+    )
 
     assert sorted(entry.name for entry in paths.directory.iterdir()) == [
         "settings.json"
@@ -319,12 +367,12 @@ def test_save_is_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 
     monkeypatch.setattr(tempfile, "mkstemp", counting_mkstemp)
 
-    assert store.save(settings, ColumnWidths()) is True
+    assert store.save(settings, ColumnWidths(), PanelState()) is True
     payload = paths.file.read_bytes()
     modified = paths.file.stat().st_mtime_ns
     time.sleep(0.02)
 
-    assert store.save(settings, ColumnWidths()) is True
+    assert store.save(settings, ColumnWidths(), PanelState()) is True
 
     assert paths.file.read_bytes() == payload
     assert paths.file.stat().st_mtime_ns == modified
@@ -335,14 +383,20 @@ def test_save_is_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 def test_read_only_directory_saves_nothing_but_still_loads(tmp_path: Path) -> None:
     paths = _paths(tmp_path)
     settings = ViewSettings(sort_key=SortKey.SIZE, zoom=70)
-    assert JsonViewSettingsStore(paths).save(settings, ColumnWidths()) is True
+    assert (
+        JsonViewSettingsStore(paths).save(settings, ColumnWidths(), PanelState())
+        is True
+    )
     before = paths.file.read_bytes()
     os.chmod(paths.directory, 0o500)
 
     try:
         assert JsonViewSettingsStore(paths).load().view == settings
         assert (
-            JsonViewSettingsStore(paths).save(ViewSettings(), ColumnWidths()) is False
+            JsonViewSettingsStore(paths).save(
+                ViewSettings(), ColumnWidths(), PanelState()
+            )
+            is False
         )
         assert paths.file.read_bytes() == before
     finally:
@@ -364,11 +418,14 @@ def test_memory_store_round_trip() -> None:
     store = MemoryViewSettingsStore(initial, issues=("note",))
 
     assert store.load().view == initial
+    assert store.load().panels == PanelState()
     assert store.load().issues == ("note",)
 
     replacement = ViewSettings(zoom=10)
-    assert store.save(replacement, ColumnWidths()) is True
+    panels = PanelState(left_open=False, left_section="history", bottom_open=True)
+    assert store.save(replacement, ColumnWidths(), panels) is True
     assert store.load().view == replacement
+    assert store.load().panels == panels
     assert store.load().issues == ("note",)
 
 
@@ -377,7 +434,10 @@ def test_create_store_without_paths_returns_memory_store() -> None:
 
     assert isinstance(store, MemoryViewSettingsStore)
     assert store.load().issues
-    assert store.save(ViewSettings(sort_key=SortKey.SIZE), ColumnWidths()) is True
+    assert (
+        store.save(ViewSettings(sort_key=SortKey.SIZE), ColumnWidths(), PanelState())
+        is True
+    )
     assert store.load().view == ViewSettings(sort_key=SortKey.SIZE)
 
 
@@ -387,7 +447,7 @@ def test_create_store_with_paths_returns_json_store(tmp_path: Path) -> None:
     store = create_store(paths)
 
     assert isinstance(store, JsonViewSettingsStore)
-    assert store.save(settings, ColumnWidths()) is True
+    assert store.save(settings, ColumnWidths(), PanelState()) is True
     assert JsonViewSettingsStore(paths).load().view == settings
 
 
@@ -406,7 +466,7 @@ def test_newer_schema_file_is_not_overwritten(tmp_path: Path) -> None:
     store = JsonViewSettingsStore(paths)
 
     assert store.load().issues
-    assert store.save(ViewSettings(), ColumnWidths()) is False
+    assert store.save(ViewSettings(), ColumnWidths(), PanelState()) is False
     assert paths.file.read_bytes() == before
 
 

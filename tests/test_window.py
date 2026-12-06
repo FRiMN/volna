@@ -997,6 +997,105 @@ def test_bottom_panel_collapses_to_its_header(gtk_display, tmp_path: Path) -> No
         _close(window)
 
 
+def test_panel_layout_survives_a_restart(gtk_display, tmp_path: Path) -> None:
+    """The next start reopens the panels and their section as left (D36, D36b)."""
+    from volna.display import JsonViewSettingsStore, SettingsPaths, ViewSettings
+    from volna.window import MainWindow
+
+    paths = SettingsPaths(
+        directory=tmp_path / "config", file=tmp_path / "config" / "settings.json"
+    )
+
+    first = MainWindow(
+        start_path=tmp_path,
+        initial_settings=ViewSettings(),
+        settings_store=JsonViewSettingsStore(paths),
+    )
+    try:
+        first.present()
+        _pump_seconds(0.3)
+        assert first._left_open
+        assert first._left_section == "places"
+        assert first._bottom_open
+
+        first._devices_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+        assert first._left_section == "devices"
+        assert _by_class(first, "volna-panel-title-label")[0].get_text() == "Устройства"
+
+        first._left_hide_button.emit("clicked")
+        first._bottom_toggle.emit("clicked")
+        _pump_seconds(0.3)
+        assert not first._left_open
+        assert not first._bottom_open
+
+        first._on_close_request()
+    finally:
+        first.destroy()
+
+    document = JsonViewSettingsStore(paths).load()
+    assert not document.panels.left_open
+    assert document.panels.left_section == "devices"
+    assert not document.panels.bottom_open
+
+    # What ``main.py`` does on the next start: the stored document feeds the
+    # window, which starts with the saved panel layout.
+    second = MainWindow(
+        start_path=tmp_path,
+        initial_settings=document.view or ViewSettings(),
+        settings_store=JsonViewSettingsStore(paths),
+        initial_columns=document.columns,
+        initial_panels=document.panels,
+    )
+    try:
+        second.present()
+        _pump_seconds(0.3)
+
+        assert second._left_section == "devices"
+        assert second._left_stack.get_visible_child_name() == "devices"
+        assert not _by_class(second, "volna-panel-left")[0].get_mapped()
+        assert not _by_class(second, "volna-bottom-content")[0].get_mapped()
+        assert (
+            _by_class(second, "volna-panel-title-label")[0].get_text() == "Устройства"
+        )
+        assert second._devices_rail_button.has_css_class("is-active")
+        assert (
+            second._devices_rail_button.get_tooltip_text()
+            == "Показать панель «Устройства»"
+        )
+        assert _device_rows(second), "the restored section did not load its content"
+        assert second._bottom_toggle.get_tooltip_text() == "Развернуть панель"
+    finally:
+        _close(second)
+
+
+def test_restored_files_section_reveals_the_active_directory(
+    gtk_display, tmp_path: Path
+) -> None:
+    """A restored «Файлы» section opens like a rail click would (D34, D36b)."""
+    from volna.display import MemoryViewSettingsStore, PanelState, ViewSettings
+    from volna.window import MainWindow
+
+    window = MainWindow(
+        start_path=tmp_path,
+        initial_settings=ViewSettings(),
+        settings_store=MemoryViewSettingsStore(),
+        initial_panels=PanelState(
+            left_open=True, left_section="files", bottom_open=True
+        ),
+    )
+    try:
+        window.present()
+        _pump_seconds(0.3)
+
+        assert window._left_stack.get_visible_child_name() == "files"
+        assert _by_class(window, "volna-panel-title-label")[0].get_text() == "Файлы"
+        assert window._files_focus_button.get_visible()
+        assert window._files_panel.selected_path() == tmp_path
+    finally:
+        _close(window)
+
+
 def test_path_edit_navigates_active_tab(gtk_display, tmp_path: Path) -> None:
     first = tmp_path / "first"
     second = tmp_path / "second"

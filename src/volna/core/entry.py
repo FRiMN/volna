@@ -39,6 +39,8 @@ class Entry:
     size: int | None = None
     mtime: float | None = None
     mode: int | None = None
+    # Set only for virtual trash entries: the path the item came from.
+    origin: str | None = None
     name_key: str = field(init=False)
 
     def __post_init__(self) -> None:

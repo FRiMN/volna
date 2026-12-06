@@ -68,6 +68,25 @@ def test_events_fire_in_order() -> None:
     assert values[-1] == "state"
 
 
+def test_all_entries_includes_hidden_rows() -> None:
+    model = DirModel(show_hidden=False)
+    generation = model.begin_scan("/d")
+    model.ingest(
+        Batch(
+            generation,
+            Phase.DIRENT,
+            [make("visible.txt"), make(".hidden.txt")],
+        )
+    )
+    model.finish_scan(generation)
+
+    assert [entry.name for entry in model.entries()] == ["visible.txt"]
+    assert {entry.name for entry in model.all_entries()} == {
+        "visible.txt",
+        ".hidden.txt",
+    }
+
+
 def test_scan_reads_real_directory(tmp_path) -> None:
     (tmp_path / "a.txt").write_text("hello")
     (tmp_path / "b.txt").write_text("")

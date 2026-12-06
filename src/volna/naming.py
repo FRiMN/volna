@@ -8,7 +8,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .trash import is_trash_location
+
 _HOME_TITLE = "Домашняя папка"
+_TRASH_TITLE = "Корзина"
 _DOWNLOAD_NAMES = ("Загрузки", "Downloads")
 
 _FOLDER_GLYPH = "folder-filled"
@@ -18,6 +21,8 @@ _EXECUTABLE_GLYPH = "file-exec"
 
 def tab_title(path: Path) -> str:
     """Tab label for a directory: friendly for known locations, basename otherwise."""
+    if is_trash_location(path):
+        return _TRASH_TITLE
     if path == Path.home():
         return _HOME_TITLE
     if path == Path("/"):
@@ -27,6 +32,8 @@ def tab_title(path: Path) -> str:
 
 def tab_icon(path: Path) -> str:
     """Icon name (from ``volna/icons``) representing the directory."""
+    if is_trash_location(path):
+        return "trash"
     if path == Path.home():
         return "home"
     if path.parent == Path.home() and path.name in _DOWNLOAD_NAMES:

@@ -99,6 +99,7 @@ class ColumnsView(ListingView):
         on_activate: Callable[[ListingItem], None],
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
+        on_context: Callable[[ListingItem, float, float], bool] | None = None,
     ) -> None:
         # The callback is stored contract-wide but unused here: «Столбцы» keep
         # static captions — collapsing groups is a «Подробности»/«Значки»
@@ -107,6 +108,7 @@ class ColumnsView(ListingView):
             on_activate=on_activate,
             on_group_action=on_group_action,
             on_column_widths=on_column_widths,
+            on_context=on_context,
         )
         self.store = Gio.ListStore.new(ColumnGroup)
         self._sections: tuple[Section, ...] = ()
@@ -134,6 +136,9 @@ class ColumnsView(ListingView):
         # into the window (measured on GTK 4.14) instead of scrolling it.
         self._scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         self._scroller.set_child(self._list)
+        # The columns have no group captions, but right clicks on their rows
+        # still go through the same item routing as the other modes.
+        self._install_group_clicks(self._scroller)
 
         # Both wheel axes pan the columns horizontally: the listing flows
         # left to right, so a plain vertical wheel (or SHIFT/tilt horizontal)
@@ -458,6 +463,7 @@ class ColumnsView(ListingView):
 
         row.append(picture)
         row.append(text)
+        row.volna_item = entry
 
         # Rows have no GTK-level activate signal inside a column; a double
         # click on the row opens it (design D5: activation by double click).

@@ -156,6 +156,9 @@ class _NameCell(Gtk.Box):
         on_header: Callable[[str, GroupHeader], None],
     ) -> None:
         """Fill the cell for ``row``, switching between the two layouts."""
+        # The view's right-click routing picks a descendant and walks up to the
+        # cell; a caption row carries no item, so the walk stops being useful.
+        self.volna_item = row if isinstance(row, ListingItem) else None
         if isinstance(row, GroupRow):
             self._show_group(row, on_group_action, on_header)
             return
@@ -212,11 +215,13 @@ class DetailsView(ListingView):
         on_activate: Callable[[ListingItem], None],
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
+        on_context: Callable[[ListingItem, float, float], bool] | None = None,
     ) -> None:
         super().__init__(
             on_activate=on_activate,
             on_group_action=on_group_action,
             on_column_widths=on_column_widths,
+            on_context=on_context,
         )
         self.store = Gio.ListStore.new(GObject.Object)
         selection = Gtk.NoSelection(model=self.store)
@@ -532,6 +537,7 @@ class _NumericCell(Gtk.Label):
     def bind(
         self, row: ListingItem | GroupRow, getter: Callable[[ListingItem], str]
     ) -> None:
+        self.volna_item = row if isinstance(row, ListingItem) else None
         if isinstance(row, GroupRow):
             # An empty cell that still joins the strip: same background and
             # height, and a right click target.

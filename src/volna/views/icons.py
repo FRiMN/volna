@@ -189,11 +189,13 @@ class IconsView(ListingView):
         on_activate: Callable[[ListingItem], None],
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
+        on_context: Callable[[ListingItem, float, float], bool] | None = None,
     ) -> None:
         super().__init__(
             on_activate=on_activate,
             on_group_action=on_group_action,
             on_column_widths=on_column_widths,
+            on_context=on_context,
         )
 
         self._grid_store = Gio.ListStore.new(ListingItem)
@@ -287,7 +289,9 @@ class IconsView(ListingView):
     def _bind_flat_tile(
         self, _factory: Gtk.SignalListItemFactory, item: Gtk.ListItem
     ) -> None:
-        _fill_tile(item.get_child(), item.get_item(), full_names=self._show_full_names)
+        tile = item.get_child()
+        tile.volna_item = item.get_item()
+        _fill_tile(tile, item.get_item(), full_names=self._show_full_names)
 
     # -- bands ----------------------------------------------------------------
 
@@ -397,6 +401,7 @@ class IconsView(ListingView):
 
     def _tile(self, entry: ListingItem) -> Gtk.Widget:
         tile = _make_tile()
+        tile.volna_item = entry
         _fill_tile(tile, entry, full_names=self._show_full_names)
 
         # A row holds several tiles, so the row-level ``activate`` cannot say

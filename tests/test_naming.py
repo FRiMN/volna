@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from volna.naming import content_icon, content_icon_label, tab_icon, tab_title
+from volna.trash import TRASH_LOCATION
 
 
 def test_home_location_has_friendly_name_and_icon() -> None:
@@ -28,6 +29,11 @@ def test_nested_directory_uses_its_basename(tmp_path: Path) -> None:
     path = tmp_path / "projects" / "volna"
     assert tab_title(path) == "volna"
     assert tab_icon(path) == "folder"
+
+
+def test_virtual_trash_is_named_and_glyphed() -> None:
+    assert tab_title(TRASH_LOCATION) == "Корзина"
+    assert tab_icon(TRASH_LOCATION) == "trash"
 
 
 def test_filesystem_root_is_named_by_its_path() -> None:

@@ -528,6 +528,27 @@ popover.volna-menu > contents {
   font-size: 0.8em;
 }
 
+/* The trash's bulk action sits in the editor header, next to the counters. */
+.volna-restore-all {
+  background: transparent;
+  background-image: none;
+  border: 1px solid #393b40;
+  border-radius: 4px;
+  box-shadow: none;
+  padding: 0 0.5714em;
+  min-height: 1.7143em;
+  color: #dfe1e5;
+  font-size: 0.8571em;
+}
+
+.volna-restore-all:hover {
+  background-color: #393b40;
+}
+
+.volna-restore-all:disabled {
+  color: #6f737a;
+}
+
 /* details table: name 14 primary, size/date mono 13 secondary (design rev. 6) */
 .volna-dt-name {
   color: #dfe1e5;

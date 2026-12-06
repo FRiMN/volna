@@ -16,54 +16,16 @@ from collections.abc import Callable, Sequence
 import gi
 
 gi.require_version("Gtk", "4.0")
-gi.require_version("Gdk", "4.0")
 
-from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+from gi.repository import GLib, Gtk  # noqa: E402
 
+from ..dialogs import (  # noqa: E402
+    dialog_button,
+    dialog_card,
+    escape_cancels,
+)
 from ..display.presets import MAX_NAME_LENGTH, PresetError, clean_name  # noqa: E402
 from ..size import px  # noqa: E402
-
-
-def _button(text: str, css: str) -> Gtk.Button:
-    button = Gtk.Button(label=text)
-    button.add_css_class("volna-preset-dialog-button")
-    button.add_css_class(css)
-    return button
-
-
-def _card(parent: Gtk.Window) -> tuple[Gtk.Window, Gtk.Box]:
-    """The dialog's own window and the card filling it."""
-    window = Gtk.Window()
-    window.set_transient_for(parent)
-    window.set_modal(True)
-    window.set_decorated(False)
-    window.set_resizable(False)
-    window.set_destroy_with_parent(True)
-    window.add_css_class("volna-preset-dialog-window")
-    window.set_visible(False)
-
-    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-    card.add_css_class("volna-preset-dialog")
-    window.set_child(card)
-    return window, card
-
-
-def _escape_cancels(widget: Gtk.Widget, on_cancel: Callable[[], None]) -> None:
-    keys = Gtk.EventControllerKey()
-
-    def pressed(
-        _controller: Gtk.EventControllerKey,
-        keyval: int,
-        _keycode: int,
-        _state: Gdk.ModifierType,
-    ) -> bool:
-        if keyval == Gdk.KEY_Escape:
-            on_cancel()
-            return True
-        return False
-
-    keys.connect("key-pressed", pressed)
-    widget.add_controller(keys)
 
 
 class _NameDialog:
@@ -88,7 +50,7 @@ class _NameDialog:
         self._error: str | None = None
         self._default_hint = default_hint
         self._original = ""
-        self._root, card = _card(parent)
+        self._root, card = dialog_card(parent)
 
         heading = Gtk.Label(label=title)
         heading.set_halign(Gtk.Align.START)
@@ -105,7 +67,7 @@ class _NameDialog:
         self._entry.set_max_length(MAX_NAME_LENGTH)
         self._entry.connect("changed", self._on_changed)
         self._entry.connect("activate", lambda _e: self._confirm())
-        _escape_cancels(self._entry, self.cancel)
+        escape_cancels(self._entry, self.cancel)
         card.append(self._entry)
 
         self._existing: Gtk.Box | None = None
@@ -142,16 +104,16 @@ class _NameDialog:
 
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         buttons.set_halign(Gtk.Align.END)
-        self._cancel_button = _button("Отмена", "is-cancel")
+        self._cancel_button = dialog_button("Отмена", "is-cancel")
         self._cancel_button.connect("clicked", lambda _b: self.cancel())
-        self._confirm_button = _button(confirm_label, "is-primary")
+        self._confirm_button = dialog_button(confirm_label, "is-primary")
         self._confirm_button.connect("clicked", lambda _b: self._confirm())
         buttons.append(self._cancel_button)
         buttons.append(self._confirm_button)
         card.append(buttons)
 
-        _escape_cancels(card, self.cancel)
-        _escape_cancels(self._root, self.cancel)
+        escape_cancels(card, self.cancel)
+        escape_cancels(self._root, self.cancel)
 
     # -- public surface ---------------------------------------------------
 
@@ -351,7 +313,7 @@ class DeleteDialog:
     def __init__(self, parent: Gtk.Window) -> None:
         self._on_confirm: Callable[[], None] | None = None
         self._on_done: Callable[[], None] | None = None
-        self._root, card = _card(parent)
+        self._root, card = dialog_card(parent)
 
         title = Gtk.Label(label="Удалить пресет?")
         title.set_halign(Gtk.Align.START)
@@ -367,16 +329,16 @@ class DeleteDialog:
 
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         buttons.set_halign(Gtk.Align.END)
-        self._cancel_button = _button("Отмена", "is-cancel")
+        self._cancel_button = dialog_button("Отмена", "is-cancel")
         self._cancel_button.connect("clicked", lambda _b: self.cancel())
-        self._delete_button = _button("Удалить", "is-danger")
+        self._delete_button = dialog_button("Удалить", "is-danger")
         self._delete_button.connect("clicked", lambda _b: self._confirm())
         buttons.append(self._cancel_button)
         buttons.append(self._delete_button)
         card.append(buttons)
 
-        _escape_cancels(card, self.cancel)
-        _escape_cancels(self._root, self.cancel)
+        escape_cancels(card, self.cancel)
+        escape_cancels(self._root, self.cancel)
 
         # Enter confirms (design 04 §2.3), while keyboard focus stays on «Отмена»
         # so Space and Esc back out: without a default widget Enter activated the

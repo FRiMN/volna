@@ -27,6 +27,7 @@ from gi.repository import Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 from .glyph import icon_path  # noqa: E402
 from .naming import tab_title  # noqa: E402
 from .size import px  # noqa: E402
+from .trash import is_trash_location  # noqa: E402
 from .tree import subdirectories  # noqa: E402
 
 
@@ -120,6 +121,8 @@ class FilesPanel:
         Returns ``False`` when the path is not on the filesystem root or a
         directory on the way is gone.
         """
+        if is_trash_location(path):
+            return False
         target = Path(os.path.abspath(path))
         if not target.is_absolute() or target.parts[0] != "/":
             return False

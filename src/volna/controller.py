@@ -7,9 +7,12 @@ batches land on the main loop; tests pass a queue-based dispatcher.
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from .core import DirModel, DirScanner, StatPool
+from .trash import TRASH_URI, is_trash_location
+from .trash_scan import TrashScanner
 
 Dispatch = Callable[..., Any]
 
@@ -23,18 +26,24 @@ class DirectoryController:
         *,
         dispatch: Dispatch,
         stat_pool: StatPool | None = None,
+        trash_uri: str = TRASH_URI,
     ) -> None:
         self._model = model
         self._dispatch = dispatch
         self._stat_pool = stat_pool or StatPool()
-        self._scanner: DirScanner | None = None
+        self._trash_uri = trash_uri
+        self._scanner: DirScanner | TrashScanner | None = None
 
     def open(self, path: str) -> int:
         if self._scanner is not None:
             self._scanner.cancel()
 
         generation = self._model.begin_scan(path)
-        scanner = DirScanner(stat_pool=self._stat_pool)
+        scanner: DirScanner | TrashScanner
+        if is_trash_location(Path(path)):
+            scanner = TrashScanner(uri=self._trash_uri)
+        else:
+            scanner = DirScanner(stat_pool=self._stat_pool)
         self._scanner = scanner
         scanner.start(
             path,

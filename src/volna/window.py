@@ -25,7 +25,8 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
 
@@ -60,6 +61,7 @@ from .geometry import edge_at as geometry_edge_at  # noqa: E402
 from .glyph import icon, icon_path  # noqa: E402
 from .launch import Launcher, LaunchKind  # noqa: E402
 from .launch import activate as launch_entry  # noqa: E402
+from .restore_dialog import RestoreDialog  # noqa: E402
 from .sections import (  # noqa: E402
     DevicesSection,
     FilesSection,
@@ -71,6 +73,15 @@ from .sections import (  # noqa: E402
 from .settings_window import SettingsWindow  # noqa: E402
 from .size import px  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
+from .trash import TRASH_LOCATION, TRASH_URI, is_trash_location  # noqa: E402
+from .trash_restore import (  # noqa: E402
+    RestoreOutcome,
+    RestoreResult,
+    RestoreTarget,
+    display_path,
+    original_path,
+    restore_targets,
+)
 from .view_panel import ViewPanel  # noqa: E402
 from .view_panel.preset_dialogs import (  # noqa: E402
     DeleteDialog,
@@ -79,6 +90,7 @@ from .view_panel.preset_dialogs import (  # noqa: E402
 )
 from .view_panel.presets import PresetsSection  # noqa: E402
 from .views.format import format_counters, format_size  # noqa: E402
+from .views.item import ListingItem  # noqa: E402
 
 _POINTER_CURSOR = Gdk.Cursor.new_from_name("pointer", None)
 
@@ -98,12 +110,37 @@ def _downloads_path() -> Path:
     return home / "Downloads"
 
 
-def _status_text(state: ScanState) -> str:
+def _status_text(state: ScanState, *, trash: bool = False) -> str:
     if state is ScanState.SCANNING:
         return "Сканирование…"
     if state is ScanState.ERROR:
-        return "Не удалось прочитать каталог"
+        return (
+            "Не удалось прочитать корзину" if trash else "Не удалось прочитать каталог"
+        )
     return "Готово."
+
+
+def _restore_summary(results: Sequence[RestoreResult]) -> str:
+    if not results:
+        return "Нечего восстанавливать"
+
+    restored = sum(1 for result in results if result.restored)
+    if len(results) == 1:
+        result = results[0]
+        name = display_path(result.target.name)
+        if result.outcome is RestoreOutcome.RESTORED:
+            return f"Восстановлено: {name}"
+        if result.outcome is RestoreOutcome.EXISTS:
+            return f"Уже существует: {name}"
+        if result.outcome is RestoreOutcome.INVALID_ORIGIN:
+            return f"Некорректный исходный путь: {name}"
+        return f"Не удалось восстановить: {name}"
+
+    if restored == len(results):
+        return f"Восстановлено: {restored}"
+    if restored:
+        return f"Восстановлено: {restored} из {len(results)}"
+    return f"Не удалось восстановить: {len(results)}"
 
 
 def label(
@@ -403,6 +440,9 @@ class MainWindow(Gtk.ApplicationWindow):
         startup_issues: tuple[str, ...] = (),
         preset_store: PresetStore | None = None,
         launcher: Launcher | None = None,
+        restorer: Callable[[Sequence[RestoreTarget]], Sequence[RestoreResult]]
+        | None = None,
+        trash_uri: str = TRASH_URI,
         **kwargs: object,
     ) -> None:
         super().__init__(**kwargs)
@@ -439,6 +479,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self._settings_store = settings_store
         self._startup_issues = startup_issues
         self._launcher = launcher or launch_entry
+        self._restorer = restorer or restore_targets
+        self._trash_uri = trash_uri
+        self._restoring = False
+        self._closing = False
+        self._restore_note: str | None = None
         self._preset_store = preset_store or MemoryPresetStore()
         preset_document = self._preset_store.load()
         self._startup_issues = startup_issues + preset_document.issues
@@ -449,6 +494,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._save_dialog = SaveDialog(self)
         self._rename_dialog = RenameDialog(self)
         self._delete_dialog = DeleteDialog(self)
+        self._restore_dialog = RestoreDialog(self)
         self._settings_window: SettingsWindow | None = None
         self._view_panel = self._create_view_panel()
 
@@ -837,7 +883,7 @@ class MainWindow(Gtk.ApplicationWindow):
         if display is None:
             return
 
-        display.get_clipboard().set(str(tab.path))
+        display.get_clipboard().set(tab.location_label)
         self._show_status_note("Путь скопирован")
 
     def _nav_known_paths(self) -> list[Path]:
@@ -851,7 +897,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         paths: list[Path] = []
         for path in candidates:
-            if path in paths or not path.is_dir():
+            if is_trash_location(path) or path in paths or not path.is_dir():
                 continue
             paths.append(path)
         return paths
@@ -869,7 +915,7 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         self._set_path_invalid(False)
         self._close_path_menu()
-        self._path_entry.set_text(str(tab.path))
+        self._path_entry.set_text(tab.location_label)
         self._path_stack.set_visible_child_name("edit")
         if self.get_visible():
             GLib.idle_add(self._focus_path_entry)
@@ -882,7 +928,7 @@ class MainWindow(Gtk.ApplicationWindow):
     def _cancel_path_edit(self) -> None:
         self._path_stack.set_visible_child_name("display")
         if self._active_tab is not None:
-            self._path_label.set_text(str(self._active_tab.path))
+            self._path_label.set_text(self._active_tab.location_label)
 
     def _on_path_key_pressed(
         self,
@@ -911,6 +957,8 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _parse_path(self, text: str) -> Path | None:
         value = text.strip()
+        if value.rstrip("/") == "trash:":
+            return TRASH_LOCATION
         if not value:
             path = Path("/")
         else:
@@ -920,9 +968,11 @@ class MainWindow(Gtk.ApplicationWindow):
                 return None
 
         if not path.is_absolute():
-            base = (
-                self._active_tab.path if self._active_tab is not None else Path.home()
-            )
+            base = Path.home()
+            if self._active_tab is not None and not is_trash_location(
+                self._active_tab.path
+            ):
+                base = self._active_tab.path
             path = base / path
         path = Path(os.path.normpath(path))
 
@@ -934,7 +984,7 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         self._set_path_invalid(False)
         if not tab.navigate(path):
-            self._path_label.set_text(str(tab.path))
+            self._path_label.set_text(tab.location_label)
 
     def _go_back(self) -> None:
         if self._active_tab is not None:
@@ -965,7 +1015,7 @@ class MainWindow(Gtk.ApplicationWindow):
         if self._path_stack.get_visible_child_name() == "edit":
             self._cancel_path_edit()
         self._set_path_invalid(False)
-        self._path_label.set_text(str(tab.path))
+        self._path_label.set_text(tab.location_label)
         self._refresh_tab_widget(tab)
         self._update_nav_buttons()
         self._update_active_status()
@@ -978,6 +1028,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self._back_button.set_sensitive(tab is not None and tab.can_go_back)
         self._fwd_button.set_sensitive(tab is not None and tab.can_go_forward)
         self._up_button.set_sensitive(tab is not None and tab.can_go_up)
+        self._files_focus_button.set_sensitive(
+            tab is not None and not is_trash_location(tab.path)
+        )
 
     def _refresh_tab_widget(self, tab: DirectoryTab) -> None:
         title = self._tab_title_labels.get(tab)
@@ -991,7 +1044,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         widget = self._tab_widgets.get(tab)
         if widget is not None:
-            widget.set_tooltip_text(str(tab.path))
+            widget.set_tooltip_text(tab.location_label)
 
     def _show_status_note(self, text: str) -> None:
         self._status_label.set_text(text)
@@ -1355,7 +1408,7 @@ class MainWindow(Gtk.ApplicationWindow):
     def _tab_widget(self, tab: DirectoryTab) -> Gtk.Box:
         widget = hbox(px(6))
         widget.add_css_class("volna-tab")
-        widget.set_tooltip_text(str(tab.path))
+        widget.set_tooltip_text(tab.location_label)
 
         tab_icon = icon(tab.icon_name, px(16))
         self._tab_icons[tab] = tab_icon
@@ -1452,6 +1505,19 @@ class MainWindow(Gtk.ApplicationWindow):
         self._counts_label.set_margin_start(px(12))
         editor_header.append(self._counts_label)
 
+        self._restore_all_button = Gtk.Button(label="Восстановить всё")
+        self._restore_all_button.add_css_class("volna-restore-all")
+        self._restore_all_button.set_valign(Gtk.Align.CENTER)
+        self._restore_all_button.set_margin_end(px(8))
+        self._restore_all_button.set_tooltip_text("Восстановить все объекты из корзины")
+        self._restore_all_button.update_property(
+            [Gtk.AccessibleProperty.LABEL],
+            ["Восстановить все объекты из корзины"],
+        )
+        self._restore_all_button.set_visible(False)
+        self._restore_all_button.connect("clicked", lambda _button: self._restore_all())
+        editor_header.append(self._restore_all_button)
+
         self._stack = Gtk.Stack()
         self._stack.set_vexpand(True)
         self._stack.set_hexpand(True)
@@ -1486,6 +1552,12 @@ class MainWindow(Gtk.ApplicationWindow):
         if not open_:
             # Focus was on a control in the header that is going away.
             self._rail_buttons[self._left_section].grab_focus()
+
+    def _on_trash_clicked(self) -> None:
+        """Open the virtual trash location in the active tab."""
+        if self._active_tab is None:
+            return
+        self._navigate_active_tab(TRASH_LOCATION)
 
     def _on_rail_clicked(self, section: str) -> None:
         """A rail button: show its section, or hide the panel already showing it."""
@@ -1534,7 +1606,7 @@ class MainWindow(Gtk.ApplicationWindow):
     def _focus_active_directory(self, *, focus: bool = True) -> None:
         """Reveal the active tab's directory in the files tree (D34)."""
         tab = self._active_tab
-        if tab is None:
+        if tab is None or is_trash_location(tab.path):
             return
 
         self._files_section.reveal(tab.path, focus=focus)
@@ -1595,8 +1667,8 @@ class MainWindow(Gtk.ApplicationWindow):
         rail.set_vexpand(True)
 
         # («glyph», left panel section or None, tooltip). «Места», «Файлы»,
-        # «История», «Устройства» and «Сеть» own sections today; the rest stay
-        # placeholders until their panels exist.
+        # «История», «Устройства» and «Сеть» own sections today; «Закладки»
+        # stays a placeholder until its panel exists.
         items = [
             ("home", "places", "Места"),
             ("folder", "files", "Файлы"),
@@ -1605,7 +1677,6 @@ class MainWindow(Gtk.ApplicationWindow):
             ("drive", "devices", "Устройства"),
             ("network", "network", "Сеть"),
             ("separator", None, ""),
-            ("trash", None, "Корзина"),
         ]
 
         for name, section, tooltip in items:
@@ -1639,6 +1710,19 @@ class MainWindow(Gtk.ApplicationWindow):
                 extra_class="volna-rail-btn",
             )
             rail.append(stub)
+
+        # «Корзина» is a place, not a panel section: it navigates the active
+        # tab instead of switching the left stack, so it is not in
+        # ``_rail_buttons`` and never gets ``is-active``.
+        self._trash_rail_button = icon_button(
+            "trash",
+            "Открыть корзину",
+            self._on_trash_clicked,
+            size=px(32),
+            icon_size=px(20),
+            extra_class="volna-rail-btn",
+        )
+        rail.append(self._trash_rail_button)
 
         # Keep the named buttons the tests and the panel header reach for.
         self._places_rail_button = self._rail_buttons["places"]
@@ -1753,6 +1837,8 @@ class MainWindow(Gtk.ApplicationWindow):
             column_widths=self._column_widths,
             on_column_widths=self._on_column_widths,
             on_file_activated=self._on_file_activated,
+            on_restore=self._request_restore,
+            trash_uri=self._trash_uri,
         )
         initial = not self._tabs
         self._tabs.append(tab)
@@ -1774,7 +1860,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._stack.set_visible_child(tab.widget)
         if self._path_stack.get_visible_child_name() == "edit":
             self._cancel_path_edit()
-        self._path_label.set_text(str(tab.path))
+        self._path_label.set_text(tab.location_label)
         for current, widget in self._tab_widgets.items():
             if current is tab:
                 widget.add_css_class("is-active")
@@ -1862,6 +1948,20 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         self._counts_label.set_text(format_counters(tab.model.counters()))
         self._update_status_device()
+        self._sync_restore_button()
+
+        if self._restoring:
+            self._status_label.set_text("Восстановление…")
+            return
+
+        if (
+            tab.model.state in (ScanState.READY, ScanState.ERROR)
+            and self._restore_note is not None
+        ):
+            note = self._restore_note
+            self._restore_note = None
+            self._show_status_note(note)
+            return
 
         if tab.model.state is ScanState.READY and self._startup_issues:
             note = self._startup_issues[0]
@@ -1869,7 +1969,174 @@ class MainWindow(Gtk.ApplicationWindow):
             self._show_status_note(note)
             return
 
-        self._status_label.set_text(_status_text(tab.model.state))
+        self._status_label.set_text(
+            _status_text(tab.model.state, trash=is_trash_location(tab.path))
+        )
+
+    def _sync_restore_button(self) -> None:
+        """Show «Восстановить всё» only while the active tab is the trash."""
+        tab = self._active_tab
+        trash = tab is not None and is_trash_location(tab.path)
+        self._restore_all_button.set_visible(trash)
+        if tab is None or not trash:
+            return
+
+        self._restore_all_button.set_sensitive(
+            not self._restoring
+            and tab.model.state is ScanState.READY
+            and bool(tab.model.all_entries())
+        )
+
+    def _restore_all(self) -> None:
+        """The editor-header action: every item in the trash, hidden included."""
+        tab = self._active_tab
+        if tab is None or not is_trash_location(tab.path) or self._restoring:
+            return
+        if tab.model.state is not ScanState.READY:
+            return
+
+        entries = tab.model.all_entries()
+        if not entries:
+            return
+
+        targets = tuple(
+            RestoreTarget(
+                uri=entry.path,
+                name=entry.name,
+                origin=entry.origin,
+                is_dir=entry.is_dir,
+            )
+            for entry in entries
+        )
+        hidden = len(entries) - len(tab.model.entries())
+        self._confirm_restore(targets, hidden=hidden, bulk=True)
+
+    def _request_restore(self, items: Sequence[ListingItem]) -> None:
+        """A tab's item context menu asks for a restore; confirm first."""
+        if self._restoring or not items:
+            return
+
+        targets = tuple(
+            RestoreTarget(
+                uri=item.path,
+                name=item.name,
+                origin=item.origin,
+                is_dir=item.is_dir,
+            )
+            for item in items
+        )
+        self._confirm_restore(targets)
+
+    def _confirm_restore(
+        self,
+        targets: Sequence[RestoreTarget],
+        *,
+        hidden: int = 0,
+        bulk: bool = False,
+    ) -> None:
+        if self._restoring or not targets:
+            return
+
+        valid = sum(1 for target in targets if original_path(target.origin) is not None)
+        invalid = len(targets) - valid
+
+        if not bulk and len(targets) == 1:
+            target = targets[0]
+            title = "Восстановить папку?" if target.is_dir else "Восстановить файл?"
+            kind = "Папка" if target.is_dir else "Файл"
+            origin = original_path(target.origin)
+            if origin is None:
+                text = (
+                    "Исходный путь неизвестен или некорректен. "
+                    "Восстановить объект нельзя."
+                )
+                enabled = False
+            else:
+                text = (
+                    f"{kind} «{display_path(target.name)}» вернётся в:\n"
+                    f"{display_path(str(origin))}\n\n"
+                    "Существующий объект не будет перезаписан."
+                )
+                enabled = True
+            confirm_label = "Восстановить"
+        else:
+            title = "Восстановить всё?"
+            text = (
+                f"Будет восстановлено объектов: {len(targets)}.\n"
+                "Существующие объекты не будут перезаписаны."
+            )
+            if hidden:
+                text += f"\nВ том числе скрытых: {hidden}."
+            if invalid:
+                text += (
+                    f"\nБез корректного исходного пути: {invalid} — "
+                    "они останутся в корзине."
+                )
+            enabled = valid > 0
+            confirm_label = "Восстановить всё"
+
+        self._restore_dialog.open(
+            title=title,
+            text=text,
+            confirm_label=confirm_label,
+            enabled=enabled,
+            on_confirm=partial(self._start_restore, targets),
+        )
+
+    def _start_restore(self, targets: Sequence[RestoreTarget]) -> None:
+        if self._restoring:
+            return
+
+        self._restoring = True
+        self._update_active_status()
+        source_tab = self._active_tab
+        threading.Thread(
+            target=self._run_restore,
+            args=(tuple(targets), source_tab),
+            name="volna-restore",
+            daemon=True,
+        ).start()
+
+    def _run_restore(
+        self,
+        targets: tuple[RestoreTarget, ...],
+        source_tab: DirectoryTab | None,
+    ) -> None:
+        try:
+            results = tuple(self._restorer(targets))
+        except Exception as exc:  # noqa: BLE001 — becomes a failed result
+            _LOG.exception("restore failed")
+            results = tuple(
+                RestoreResult(target, RestoreOutcome.FAILED, str(exc))
+                for target in targets
+            )
+        GLib.idle_add(self._on_restore_done, results, source_tab)
+
+    def _on_restore_done(
+        self,
+        results: Sequence[RestoreResult],
+        source_tab: DirectoryTab | None,
+    ) -> bool:
+        if self._closing:
+            return False
+
+        self._restoring = False
+        if source_tab is not None and is_trash_location(source_tab.path):
+            source_tab.reload()
+
+        for result in results:
+            if result.restored:
+                continue
+            _LOG.warning(
+                "restore %r -> %r failed: %r",
+                result.target.name,
+                result.target.origin,
+                result.error,
+            )
+
+        self._restore_note = _restore_summary(results)
+        self._update_active_status()
+        return False
 
     def _update_status_device(self) -> None:
         """Show the active directory's filesystem: free space and device node."""
@@ -1878,6 +2145,14 @@ class MainWindow(Gtk.ApplicationWindow):
             return
 
         path = tab.path
+        if is_trash_location(path):
+            self._status_mount_path = None
+            self._status_mount = None
+            self._status_free.set_visible(False)
+            self._status_device.set_visible(False)
+            self._status_sep.set_visible(False)
+            return
+
         if path != self._status_mount_path:
             self._status_mount_path = path
             self._status_mount = mount_for(path)
@@ -1896,6 +2171,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._status_sep.set_visible(bool(device) and free is not None)
 
     def _on_close_request(self, *_args: object) -> bool:
+        self._closing = True
         for section in self._sections.values():
             section.close()
 
@@ -1903,6 +2179,7 @@ class MainWindow(Gtk.ApplicationWindow):
             GLib.source_remove(self._note_timeout)
             self._note_timeout = None
 
+        self._restore_dialog.close()
         self._view_panel.close()
         self._save_settings()
 

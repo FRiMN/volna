@@ -94,6 +94,10 @@ module = [
     "volna.files_panel",
     "volna.history_panel",
     "volna.settings_window",
+    "volna.trash_scan",
+    "volna.trash_restore",
+    "volna.dialogs",
+    "volna.restore_dialog",
     "volna.views.*",
     "volna.view_panel.*",
 ]

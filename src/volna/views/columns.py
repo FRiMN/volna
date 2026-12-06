@@ -35,12 +35,6 @@ BOOTSTRAP_ROWS_PER_COLUMN = 6
 # Gap between two rows inside a column (the column box's spacing).
 _ROW_GAP = px(2)
 
-# Vertical padding of a column box (`.volna-col` in theme.css). The ListView
-# measures the column's minimum height with it, so it must not count as room
-# for another row: otherwise the last row overflows the band by the padding
-# and the window grows a vertical scrollbar.
-_COLUMN_PADDING = px(4)
-
 # Name budget for the column's natural width: ~28 chars at the wide preset
 # keep the column within the design's 190..300 base px (GTK CSS has no
 # max-width, see theme.css).
@@ -214,11 +208,43 @@ class ColumnsView(ListingView):
         header_height = (
             self._measured_height("volna-col-head") + _ROW_GAP if grouped else 0
         )
-        available = height - header_height - 2 * _COLUMN_PADDING
+        available = height - header_height - self._column_overhead()
         if available <= 0:
             return 1
 
         return max(1, available // (row_height + _ROW_GAP))
+
+    def _column_overhead(self) -> int:
+        """Height the ListView reserves around a column's rows.
+
+        The ListView measures an item as the column plus its item wrapper:
+        the wrapper contributes the GTK theme's padding, the column its own
+        from theme.css. Both scale with the desktop font, so the value is
+        measured from a laid-out column instead of copied from the stylesheet.
+        """
+        column = _find_by_class(self._list, "volna-col")
+        if column is None:
+            return 0
+
+        wrapper = column.get_parent()
+        if wrapper is None:
+            return 0
+
+        width = column.get_width() or self._scroller.get_width()
+        children: list[Gtk.Widget] = []
+        child = column.get_first_child()
+        while child is not None:
+            children.append(child)
+            child = child.get_next_sibling()
+        if not children:
+            return 0
+
+        content = sum(
+            child.measure(Gtk.Orientation.VERTICAL, width).minimum for child in children
+        ) + _ROW_GAP * (len(children) - 1)
+        wrapper_width = wrapper.get_width() or width
+        reserved = wrapper.measure(Gtk.Orientation.VERTICAL, wrapper_width).minimum
+        return max(0, reserved - content)
 
     def _measured_height(self, css_class: str) -> int:
         """The minimum height the ``ListView`` reserves for a row of a class.

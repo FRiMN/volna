@@ -1,6 +1,6 @@
 """Widths of the «Подробности» size and date columns (design/spec/04 §6.2).
 
-Global, not per tab (design/spec/07-decisions.md D30): one layout for every
+Global, not per tab (design/decisions/view/column-widths.md): one layout for every
 tab, and presets do not carry the widths. Values are compact-grid px; a view
 scales them with :func:`volna.size.px`. The widths live in the top-level
 ``columns`` object of ``settings.json``, so a file written before the feature

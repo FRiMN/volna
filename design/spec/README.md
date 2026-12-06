@@ -17,7 +17,7 @@ Implementation-grade спека для направления **C — Dolphin ×
 | [04-components.md](04-components.md) | тулбар, путь, «Вид», рейлы, табы, дерево, три режима, инспектор, нижняя панель, статус-бар |
 | [05-interactions.md](05-interactions.md) | модель состояния, все поведения, горячие клавиши, deep-links, граничные случаи |
 | [06-implementation.md](06-implementation.md) | контракт артефакта, DOM/id/классы, данные, QA-процесс, ограничения |
-| [07-decisions.md](07-decisions.md) | журнал решений и отклонённых вариантов (почему так, а не иначе) |
+| [07-decisions.md](07-decisions.md) | формат журнала решений; записи — в [design/decisions/](../decisions/) |
 | [08-acceptance.md](08-acceptance.md) | чек-листы приёмки по областям и по режимам просмотра |
 | [tokens.json](tokens.json) | машинно-читаемые токены для генерации CSS/тем |
 

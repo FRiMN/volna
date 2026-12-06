@@ -2,7 +2,7 @@
 
 A truncated name keeps its head and its tail — the extension, version or date
 that tells sibling files apart — so the ellipsis sits in the middle, not at the
-end (design/spec/07-decisions.md D29). The full name is reachable through the
+end (design/decisions/view/name-ellipsis.md). The full name is reachable through the
 tooltip, but only while the name is really truncated: the "show full names"
 setting does not forbid a cap (a «Значки» name can still exceed four lines), and
 the user should not see a tooltip for a name that is fully visible.

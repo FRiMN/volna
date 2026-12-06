@@ -6,7 +6,7 @@ expanded, never recursively; a node caches its children for the session, and a
 reveal re-reads an already expanded level only when the wanted child is missing
 (the directory may have been created after the level was first read).
 
-The section does not follow tab switches (design/spec/07-decisions.md D34):
+The section does not follow tab switches (design/decisions/panels/files-tree.md):
 the window asks for a reveal when the section opens and when the focus button
 is pressed. Clicking a row (or Enter on it) opens that directory in the active
 tab; expanding a row with the arrow does not navigate.

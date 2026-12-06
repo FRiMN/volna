@@ -91,7 +91,7 @@ class ViewSettings:
     reverse: bool = True  # True = descending, matching the design default
     folders_first: bool = True
     show_hidden: bool = False
-    # «Показывать имена целиком» (design/spec/07-decisions.md D29). The flag
+    # «Показывать имена целиком» (design/decisions/view/name-ellipsis.md). The flag
     # only affects «Столбцы» and «Значки»; the details table always truncates.
     show_full_names: bool = False
     compact: bool = False

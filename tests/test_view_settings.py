@@ -206,7 +206,7 @@ def test_bool_fields_accept_json_booleans_and_int_flags() -> None:
 
 def test_old_configuration_without_show_full_names_reads_as_cut() -> None:
     # Stored before the field existed: the missing key is the «резать» default,
-    # not a corrupt document (design/spec/07-decisions.md D29).
+    # not a corrupt document (design/decisions/view/name-ellipsis.md).
     old = ViewSettings().to_mapping()
     del old["show_full_names"]
 

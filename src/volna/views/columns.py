@@ -377,7 +377,7 @@ class ColumnsView(ListingView):
         # would leave the name with only the CSS minimum. With the request the
         # column gets the budget and the name wraps inside it: two lines in
         # «резать» mode, four in «показывать имена целиком»; anything longer is
-        # ellipsized in the middle (design/spec/07-decisions.md D29).
+        # ellipsized in the middle (design/decisions/view/name-ellipsis.md).
         name.set_width_chars(_MAX_NAME_CHARS)
         name.set_max_width_chars(_MAX_NAME_CHARS)
         name.set_wrap(True)

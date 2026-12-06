@@ -1,4 +1,4 @@
-"""Pure tests for the window panel layout (07-decisions D36, D36b)."""
+"""Pure tests for the window panel layout (design/decisions/panels/panel-visibility.md, design/decisions/panels/active-section.md)."""
 
 import json
 

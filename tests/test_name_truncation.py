@@ -1,6 +1,6 @@
 """Name truncation: middle ellipsis, real-clipping tooltips and full names.
 
-The design (design/spec/07-decisions.md D29) keeps the tail of a clipped name
+The design (design/decisions/view/name-ellipsis.md) keeps the tail of a clipped name
 visible, puts the full name in a tooltip only while the name is really clipped,
 and lets «Показывать имена целиком» lift the truncation in «Столбцы» and
 «Значки». «Подробности» always truncate to the column width.

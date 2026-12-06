@@ -43,3 +43,11 @@ def test_listing_folders_use_the_saturated_glyph() -> None:
 def test_listing_glyph_carries_an_accessible_name() -> None:
     assert content_icon_label(True) == "Папка"
     assert content_icon_label(False) == "Файл"
+
+
+def test_executable_file_differs_by_shape_not_colour() -> None:
+    assert content_icon(False, True) == "file-exec"
+    # A directory stays a folder even if its execute bits are set: those bits
+    # only let one enter it, and the entry is not a program.
+    assert content_icon(True, True) == "folder-filled"
+    assert content_icon_label(False, True) == "Исполняемый файл"

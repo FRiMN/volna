@@ -3,7 +3,7 @@
 No GTK imports here, so the whole package is testable without a display.
 """
 
-from .entry import Entry, Kind
+from .entry import Entry, Kind, is_executable_mode
 from .model import Counters, DirModel, Event, ScanState, counters_of
 from .order import SortKey, sort_entries
 from .scanner import (
@@ -35,5 +35,6 @@ __all__ = [
     "iter_batches",
     "iter_dirents",
     "iter_stats",
+    "is_executable_mode",
     "sort_entries",
 ]

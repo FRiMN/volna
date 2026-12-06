@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
+import stat
 from dataclasses import dataclass, field
 from enum import Enum
+
+
+def is_executable_mode(mode: int) -> bool:
+    """Whether ``st_mode`` is a regular file with at least one execute bit.
+
+    Any of the three execute bits is enough (the ``ls -F`` convention): the
+    kernel still decides at launch time, and a file that only its owner may run
+    is marked too. Directories are never executable entries here.
+    """
+    return stat.S_ISREG(mode) and bool(mode & 0o111)
 
 
 class Kind(Enum):
@@ -27,6 +38,7 @@ class Entry:
     kind: Kind
     size: int | None = None
     mtime: float | None = None
+    mode: int | None = None
     name_key: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -40,3 +52,8 @@ class Entry:
     def is_hidden(self) -> bool:
         """Whether the name follows the hidden-entry (dotfile) convention."""
         return self.name.startswith(".")
+
+    @property
+    def is_executable(self) -> bool:
+        """Whether the stat phase found a regular file with an execute bit."""
+        return self.mode is not None and is_executable_mode(self.mode)

@@ -42,7 +42,7 @@ _MAX_COLUMNS = 64
 # width that fits, clamped to the design range (grouping.md D6).
 _TILE_MIN = px(150)
 _TILE_MAX = px(178)
-# «Показывать имена целиком» (design/spec/07-decisions.md D29): the tile grows
+# «Показывать имена целиком» (design/decisions/view/name-ellipsis.md): the tile grows
 # in width first, to this ceiling, and only then in height (the name gets four
 # lines instead of two). The grid stays equal-width, so the packing step uses
 # the ceiling too: a full-names band holds fewer, wider tiles.
@@ -251,7 +251,7 @@ class IconsView(ListingView):
 
         # «Показывать имена целиком» needs the width-driven bands: the flat
         # ``GtkGridView`` stretches its tiles to whatever the band gives, and a
-        # 240 px ceiling cannot be expressed there (design/spec D29).
+        # 240 px ceiling cannot be expressed there (design/decisions/view/name-ellipsis.md).
         if self._show_full_names or any(
             section.header is not None for section in sections
         ):
@@ -582,7 +582,7 @@ def _columns_for(width: int, *, full_names: bool = False) -> int:
 
     In «показывать имена целиком» mode the packing step is the 240 px ceiling,
     so the tiles are laid out wider before the name is allowed more lines
-    (design/spec/07-decisions.md D29).
+    (design/decisions/view/name-ellipsis.md).
     """
     if width <= 0:
         return 1

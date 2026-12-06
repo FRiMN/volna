@@ -15,7 +15,7 @@ UI scale, so the numbers below are the compact ones:
     left panel = 280 open, 0 hidden
 
 Both panels open by default; their layout, including the left section, is
-restored from the last run (design/spec/07-decisions.md D36, D36b).
+restored from the last run (design/decisions/panels/panel-visibility.md, design/decisions/panels/active-section.md).
 
 On a 125 % desktop the same numbers render as the design's «wide» preset
 (50 / 350 / 225 / 1125) without a second stylesheet.

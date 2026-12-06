@@ -1,4 +1,4 @@
-"""Pure tests for the global «Подробности» column widths (07-decisions D30)."""
+"""Pure tests for the global «Подробности» column widths (design/decisions/view/column-widths.md)."""
 
 import json
 

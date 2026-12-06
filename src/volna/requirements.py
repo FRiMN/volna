@@ -5,7 +5,7 @@ typelib namespace is always ``Gtk 4.0``, regardless of the library's minor
 version, so ``gi.require_version("Gtk", "4.12")`` fails even on GTK 4.14. The
 minimum is checked from ``Gtk.get_major_version()``/``get_minor_version()`` in
 the composition root (``main.py``) and recorded in
-``design/spec/07-decisions.md`` D35.
+``design/decisions/platform/gtk-floor.md``.
 """
 
 from __future__ import annotations

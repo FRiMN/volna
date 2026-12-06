@@ -74,17 +74,17 @@ def test_grouped_sections_become_one_column_each(gtk_display) -> None:
 def test_a_long_group_continues_in_the_next_column(gtk_display) -> None:
     """Before the band is laid out, the mockup's six rows per column apply."""
     columns = view()
-    from volna.views.columns import DEFAULT_ROWS_PER_COLUMN
+    from volna.views.columns import BOOTSTRAP_ROWS_PER_COLUMN
 
-    entries = tuple(item(f"f{index}") for index in range(DEFAULT_ROWS_PER_COLUMN + 3))
+    entries = tuple(item(f"f{index}") for index in range(BOOTSTRAP_ROWS_PER_COLUMN + 3))
 
     columns.render((section(entries, header="Сегодня"),))
 
     assert columns.store.get_n_items() == 2
     first, second = _columns(columns)
     assert first.header == "Сегодня"
-    assert first.count == DEFAULT_ROWS_PER_COLUMN + 3
-    assert len(first.items) == DEFAULT_ROWS_PER_COLUMN
+    assert first.count == BOOTSTRAP_ROWS_PER_COLUMN + 3
+    assert len(first.items) == BOOTSTRAP_ROWS_PER_COLUMN
     assert second.header is None
     assert second.count is None
     assert second.continued is True
@@ -100,7 +100,7 @@ def test_a_short_band_moves_overflow_rows_to_the_right(
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gtk
 
-    from volna.views.columns import DEFAULT_ROWS_PER_COLUMN
+    from volna.views.columns import BOOTSTRAP_ROWS_PER_COLUMN
 
     columns = view()
     entries = tuple(item(f"f{index:02d}") for index in range(20))
@@ -114,7 +114,7 @@ def test_a_short_band_moves_overflow_rows_to_the_right(
     try:
         assert _pump_until(
             lambda: (
-                0 < columns._rows_per_column < DEFAULT_ROWS_PER_COLUMN
+                0 < columns._rows_per_column < BOOTSTRAP_ROWS_PER_COLUMN
                 and columns.store.get_n_items() > 1
             )
         ), (columns._rows_per_column, columns.store.get_n_items())
@@ -144,7 +144,7 @@ def test_a_tall_band_fills_the_columns(gtk_display, project_theme) -> None:
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gtk
 
-    from volna.views.columns import DEFAULT_ROWS_PER_COLUMN
+    from volna.views.columns import BOOTSTRAP_ROWS_PER_COLUMN
 
     columns = view()
     entries = tuple(item(f"f{index:02d}") for index in range(40))
@@ -157,7 +157,7 @@ def test_a_tall_band_fills_the_columns(gtk_display, project_theme) -> None:
 
     try:
         assert _pump_until(
-            lambda: columns._rows_per_column > DEFAULT_ROWS_PER_COLUMN
+            lambda: columns._rows_per_column > BOOTSTRAP_ROWS_PER_COLUMN
         ), columns._rows_per_column
 
         chunks = _columns(columns)
@@ -196,7 +196,7 @@ def test_a_taller_band_rechunks_the_columns(gtk_display, project_theme) -> None:
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gtk
 
-    from volna.views.columns import DEFAULT_ROWS_PER_COLUMN
+    from volna.views.columns import BOOTSTRAP_ROWS_PER_COLUMN
 
     columns = view()
     entries = tuple(item(f"f{index:02d}") for index in range(40))
@@ -215,14 +215,14 @@ def test_a_taller_band_rechunks_the_columns(gtk_display, project_theme) -> None:
 
     try:
         assert _pump_until(
-            lambda: 0 < columns._rows_per_column < DEFAULT_ROWS_PER_COLUMN
+            lambda: 0 < columns._rows_per_column < BOOTSTRAP_ROWS_PER_COLUMN
         ), columns._rows_per_column
         short = columns._rows_per_column
 
         filler.set_visible(False)
 
         assert _pump_until(
-            lambda: columns._rows_per_column > DEFAULT_ROWS_PER_COLUMN
+            lambda: columns._rows_per_column > BOOTSTRAP_ROWS_PER_COLUMN
         ), (short, columns._rows_per_column)
         assert len(_columns(columns)[0].items) == columns._rows_per_column
     finally:
@@ -230,16 +230,16 @@ def test_a_taller_band_rechunks_the_columns(gtk_display, project_theme) -> None:
 
 
 def test_flat_listing_keeps_headerless_columns(gtk_display) -> None:
-    from volna.views.columns import DEFAULT_ROWS_PER_COLUMN
+    from volna.views.columns import BOOTSTRAP_ROWS_PER_COLUMN
 
     columns = view()
-    entries = tuple(item(f"f{index}") for index in range(DEFAULT_ROWS_PER_COLUMN + 1))
+    entries = tuple(item(f"f{index}") for index in range(BOOTSTRAP_ROWS_PER_COLUMN + 1))
 
     columns.render((section(entries),))
 
     assert columns.store.get_n_items() == 2
     assert [len(column.items) for column in _columns(columns)] == [
-        DEFAULT_ROWS_PER_COLUMN,
+        BOOTSTRAP_ROWS_PER_COLUMN,
         1,
     ]
     assert all(column.header is None for column in _columns(columns))

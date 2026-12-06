@@ -24,13 +24,13 @@ from .group_header import header_box  # noqa: E402
 from .item import ListingItem  # noqa: E402
 from .name_label import NameLabel  # noqa: E402
 
-# Rows per column before the band is laid out: the mockup's perColumn = 6.
-# Once the band has a height, the count is height-driven and fills it, so an
-# element that would fall below the visible band continues in the next column
-# to the right instead of producing a vertical scrollbar (owner decision
-# 2026-11-23, design/grouping.md D7). A fixed six-row cap was removed on
-# 2026-12-07: it left free space below every column and hid panel resizes.
-DEFAULT_ROWS_PER_COLUMN = 6
+# Rows per column until the first row is allocated and can be measured.
+# The store must contain a column before the ListView lays out a row, and an
+# empty view has nothing to measure; this provisional chunking is replaced by
+# the measured, height-driven count on the next capacity check. Six is the
+# mockup's perColumn (design/grouping.md D7): it keeps the provisional store
+# small and the first frame plausible. It is not an estimate of the viewport.
+BOOTSTRAP_ROWS_PER_COLUMN = 6
 
 # Gap between two rows inside a column (the column box's spacing).
 _ROW_GAP = px(2)
@@ -107,7 +107,7 @@ class ColumnsView(ListingView):
         )
         self.store = Gio.ListStore.new(ColumnGroup)
         self._sections: tuple[Section, ...] = ()
-        self._rows_per_column = DEFAULT_ROWS_PER_COLUMN
+        self._rows_per_column = BOOTSTRAP_ROWS_PER_COLUMN
         self._capacity_scheduled = False
         self._capacity_attempts = 0
 
@@ -198,7 +198,7 @@ class ColumnsView(ListingView):
         """
         row_height = self._measured_height("volna-col-item")
         if row_height <= 0:
-            return DEFAULT_ROWS_PER_COLUMN
+            return BOOTSTRAP_ROWS_PER_COLUMN
 
         # The vertical adjustment's page size is the band actually visible to
         # the user (it already excludes a horizontal scrollbar); the widget
@@ -208,7 +208,7 @@ class ColumnsView(ListingView):
         if height <= 0:
             height = self._scroller.get_height()
         if height <= 0:
-            return DEFAULT_ROWS_PER_COLUMN
+            return BOOTSTRAP_ROWS_PER_COLUMN
 
         grouped = any(section.header is not None for section in self._sections)
         header_height = (

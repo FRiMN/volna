@@ -100,7 +100,7 @@ def test_round_trip_keeps_the_full_snapshot(tmp_path: Path) -> None:
         zoom=85,
     )
     columns = ColumnWidths(size=120, date=200)
-    panels = PanelState(left_open=False, bottom_open=True)
+    panels = PanelState(left_open=False, left_section="devices", bottom_open=True)
     paths = _paths(tmp_path)
 
     assert JsonViewSettingsStore(paths).save(settings, columns, panels) is True
@@ -117,7 +117,11 @@ def test_round_trip_keeps_the_full_snapshot(tmp_path: Path) -> None:
         "schema_version": SCHEMA_VERSION,
         "view": settings.to_mapping(),
         "columns": {"size": 120, "date": 200},
-        "panels": {"left_open": False, "bottom_open": True},
+        "panels": {
+            "left_open": False,
+            "left_section": "devices",
+            "bottom_open": True,
+        },
     }
 
 
@@ -172,13 +176,18 @@ def test_unusable_panels_degrade_to_the_defaults(tmp_path: Path) -> None:
         {
             "schema_version": SCHEMA_VERSION,
             "view": {},
-            "panels": {"left_open": "yes", "bottom_open": False},
+            "panels": {
+                "left_open": "yes",
+                "left_section": "bookmarks",
+                "bottom_open": False,
+            },
         },
     )
 
     panels = JsonViewSettingsStore(paths).load().panels
 
     assert panels.left_open is True  # unusable type: the design default
+    assert panels.left_section == "places"  # unknown section: the default
     assert panels.bottom_open is False
 
 
@@ -413,7 +422,7 @@ def test_memory_store_round_trip() -> None:
     assert store.load().issues == ("note",)
 
     replacement = ViewSettings(zoom=10)
-    panels = PanelState(left_open=False, bottom_open=True)
+    panels = PanelState(left_open=False, left_section="history", bottom_open=True)
     assert store.save(replacement, ColumnWidths(), panels) is True
     assert store.load().view == replacement
     assert store.load().panels == panels

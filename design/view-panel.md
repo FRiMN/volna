@@ -24,7 +24,7 @@
 | Триггер и поповер | «Вид» в тулбаре (слева от пути); поповер с секциями «Сортировка» и «Параметры», клавиатура, фокус, закрытие |
 | Настройки | `ViewSettings` — неизменяемый снапшот из 8 полей; в V1 действуют 5: ключ и направление сортировки, «папки перед файлами», скрытые, плотность |
 | Владение | настройки принадлежат вкладке; панель читает/меняет активную вкладку; новая вкладка наследует снимок |
-| Хранение | JSON в XDG config: **последний вид** активной вкладки, ширины колонок и видимость панелей окна на момент выхода; атомарная запись, деградация без падения |
+| Хранение | JSON в XDG config: **последний вид** активной вкладки, ширины колонок, видимость панелей и раздел левой панели на момент выхода; атомарная запись, деградация без падения |
 | Поведение | сортировка/скрытые/плотность без рескана и без фейкового «Сканирование…»; dotfiles скрыты по умолчанию |
 | Качество | системные тесты (UI и перезапуск), юнит-тесты домена и хранилища, доступность нативных контролов |
 
@@ -256,7 +256,7 @@ class SettingsPaths:
 class SettingsDocument:
     view: ViewSettings | None = None
     columns: ColumnWidths = field(default_factory=ColumnWidths)   # D30
-    panels: PanelState = field(default_factory=PanelState)        # D36
+    panels: PanelState = field(default_factory=PanelState)        # D36, D36b
     issues: tuple[str, ...] = ()   # диагностика чтения; не сериализуется
 
 class ViewSettingsStore(Protocol):
@@ -286,7 +286,7 @@ def create_store(paths: SettingsPaths | None) -> ViewSettingsStore: ...
     "zoom": 50
   },
   "columns": {"size": 96, "date": 168},
-  "panels": {"left_open": true, "bottom_open": true}
+  "panels": {"left_open": true, "left_section": "places", "bottom_open": true}
 }
 ```
 
@@ -341,7 +341,7 @@ def _save_settings(self) -> None: ...                       # store.save(active.
 
 `SettingsPaths.default(environ)` → `$XDG_CONFIG_HOME/volna/settings.json`, иначе `~/.config/volna/settings.json`; `None`, если нет ни XDG, ни HOME → `MemoryViewSettingsStore`.
 
-- В файле — `view`, `columns` (D30), `panels` (D36) и `schema_version`; будущие поля (`presets`, per-directory и т. п.) добавляются в схему без ломки: неизвестные ключи игнорируются. Файл без `panels` читается как «обе панели открыты».
+- В файле — `view`, `columns` (D30), `panels` (D36, D36b) и `schema_version`; будущие поля (`presets`, per-directory и т. п.) добавляются в схему без ломки: неизвестные ключи игнорируются. Файл без `panels` читается как «обе панели открыты, левая на «Местах»»; неизвестный раздел — тоже «Места».
 - `schema_version > 1`: файл читаем в режиме «только чтение» — дефолты, файл не перезаписываем.
 
 ### 5.2 Атомарная запись

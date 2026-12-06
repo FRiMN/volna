@@ -1,9 +1,9 @@
 """Last-view persistence: one versioned JSON document in the XDG config dir.
 
 The file holds the display snapshot of the tab that was active when the app
-closed, the shared column widths (D30) and the panel layout (D36). It is user
-data, so every failure degrades to defaults instead of raising: the app must
-always start (AGENTS §14, §32).
+closed, the shared column widths (D30) and the panel layout (D36, D36b). It is
+user data, so every failure degrades to defaults instead of raising: the app
+must always start (AGENTS §14, §32).
 """
 
 from __future__ import annotations
@@ -57,7 +57,8 @@ class SettingsDocument:
     # Global table layout, outside the per-tab view snapshot (D30). A file
     # without the key reads as the design defaults.
     columns: ColumnWidths = field(default_factory=ColumnWidths)
-    # Window panel visibility, also outside the per-tab snapshot (D36).
+    # Window panel layout (visibility and the left section), also outside the
+    # per-tab snapshot (D36, D36b).
     panels: PanelState = field(default_factory=PanelState)
     issues: tuple[str, ...] = ()
 

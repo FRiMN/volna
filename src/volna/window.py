@@ -14,8 +14,8 @@ UI scale, so the numbers below are the compact ones:
     workspace = left panel + flex editor (the design's 300 right panel is hidden)
     left panel = 280 open, 0 hidden
 
-Both panels open by default; their visibility is restored from the last run
-(design/spec/07-decisions.md D36).
+Both panels open by default; their layout, including the left section, is
+restored from the last run (design/spec/07-decisions.md D36, D36b).
 
 On a 125 % desktop the same numbers render as the design's «wide» preset
 (50 / 350 / 225 / 1125) without a second stylesheet.
@@ -44,6 +44,7 @@ from .display import (  # noqa: E402
     BUILTIN_PRESETS,
     DEFAULT_CAPABILITIES,
     DEFAULT_PRESET_ID,
+    LEFT_SECTIONS,
     ColumnWidths,
     MemoryPresetStore,
     PanelState,
@@ -80,15 +81,6 @@ _POINTER_CURSOR = Gdk.Cursor.new_from_name("pointer", None)
 # Header areas without a control: Gtk.WindowHandle may open the window menu
 # there (issue #20). Every other header widget is a control and must not.
 _TITLEBAR_FREE = "volna-titlebar-free"
-
-# Left panel sections: the rail switches between them and the panel header
-# names the visible one (design/spec 05 §1, §14).
-_LEFT_SECTIONS = {
-    "places": "Места",
-    "files": "Файлы",
-    "history": "История",
-    "devices": "Устройства",
-}
 
 _LOG = logging.getLogger("volna.window")
 
@@ -425,13 +417,12 @@ class MainWindow(Gtk.ApplicationWindow):
         self._active_tab: DirectoryTab | None = None
         self._note_timeout: int | None = None
         self._capabilities = capabilities
-        # Panel visibility is window state, not a view setting: it comes from
-        # the last run with the last view (D36). A file without the key opens
-        # both panels (design/spec 05 §14), and a panel's section stays session
-        # state (D31, D32): the left panel shows «Места» until a rail button
-        # picks another section.
+        # Panel layout is window state, not a view setting: it comes from the
+        # last run with the last view (D36, D36b). A file without the key opens
+        # both panels on «Места» (design/spec 05 §14). The history entries stay
+        # session state (D31): the section is restored, not its contents.
         panels = initial_panels or PanelState()
-        self._left_section = "places"
+        self._left_section = panels.left_section
         self._left_open = panels.left_open
         self._rail_buttons: dict[str, Gtk.Button] = {}
         self._bottom_open = panels.bottom_open
@@ -461,6 +452,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self.set_child(self._content())
         self.connect("close-request", self._on_close_request)
         self._open_tab(Path(start_path) if start_path is not None else Path.home())
+        if self._left_open and self._left_section == "files":
+            # A restored layout on «Файлы» opens the section, and opening it
+            # reveals the active directory (D34).
+            self._focus_active_directory(focus=False)
 
     # -- chrome -------------------------------------------------------
 
@@ -1298,7 +1293,8 @@ class MainWindow(Gtk.ApplicationWindow):
 
         title = hbox(px(6))
         title.append(icon("down", px(16), dim=True))
-        self._left_title_label = label("Места", "volna-panel-title-label")
+        title_text = LEFT_SECTIONS[self._left_section]
+        self._left_title_label = label(title_text, "volna-panel-title-label")
         title.append(self._left_title_label)
 
         self._left_title_button = Gtk.Button()
@@ -1306,7 +1302,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._left_title_button.set_halign(Gtk.Align.START)
         self._left_title_button.set_tooltip_text("Свернуть панель")
         self._left_title_button.update_property(
-            [Gtk.AccessibleProperty.LABEL], ["Свернуть панель «Места»"]
+            [Gtk.AccessibleProperty.LABEL], [f"Свернуть панель «{title_text}»"]
         )
         self._left_title_button.set_child(title)
         self._left_title_button.connect(
@@ -1423,6 +1419,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._left_stack.add_named(self._files_panel.widget, "files")
         self._left_stack.add_named(self._history_panel.widget, "history")
         self._left_stack.add_named(self._devices_panel.widget, "devices")
+        self._left_stack.set_visible_child_name(self._left_section)
         left_panel.append(self._left_stack)
 
         self._left_panel = left_panel
@@ -1496,7 +1493,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._left_section = section
         self._left_stack.set_visible_child_name(section)
-        title = _LEFT_SECTIONS[section]
+        title = LEFT_SECTIONS[section]
         self._left_title_label.set_text(title)
         self._left_title_button.update_property(
             [Gtk.AccessibleProperty.LABEL], [f"Свернуть панель «{title}»"]
@@ -1523,7 +1520,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 button.remove_css_class("is-active")
 
     def _rail_tooltip(self, section: str) -> str:
-        title = _LEFT_SECTIONS[section]
+        title = LEFT_SECTIONS[section]
         if section != self._left_section:
             return f"Открыть панель «{title}»"
 
@@ -1594,8 +1591,12 @@ class MainWindow(Gtk.ApplicationWindow):
         return "max", "Развернуть панель"
 
     def _panel_state(self) -> PanelState:
-        """The panel layout the store writes with the last view (D36)."""
-        return PanelState(left_open=self._left_open, bottom_open=self._bottom_open)
+        """The panel layout the store writes with the last view (D36, D36b)."""
+        return PanelState(
+            left_open=self._left_open,
+            left_section=self._left_section,
+            bottom_open=self._bottom_open,
+        )
 
     def _rail(self) -> Gtk.Box:
         rail = vbox(0)

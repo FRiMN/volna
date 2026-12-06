@@ -24,14 +24,22 @@ from .group_header import header_box  # noqa: E402
 from .item import ListingItem  # noqa: E402
 from .name_label import NameLabel  # noqa: E402
 
-# Upper bound of rows per column from the mockup (perColumn = 6). The actual
-# count is height-driven: an element that would fall below the visible band
-# continues in the next column to the right instead of producing a vertical
-# scrollbar (owner decision 2026-11-23, design/grouping.md D7).
-ROWS_PER_COLUMN = 6
+# Rows per column before the band is laid out: the mockup's perColumn = 6.
+# Once the band has a height, the count is height-driven and fills it, so an
+# element that would fall below the visible band continues in the next column
+# to the right instead of producing a vertical scrollbar (owner decision
+# 2026-11-23, design/grouping.md D7). A fixed six-row cap was removed on
+# 2026-12-07: it left free space below every column and hid panel resizes.
+DEFAULT_ROWS_PER_COLUMN = 6
 
 # Gap between two rows inside a column (the column box's spacing).
 _ROW_GAP = px(2)
+
+# Vertical padding of a column box (`.volna-col` in theme.css). The ListView
+# measures the column's minimum height with it, so it must not count as room
+# for another row: otherwise the last row overflows the band by the padding
+# and the window grows a vertical scrollbar.
+_COLUMN_PADDING = px(4)
 
 # Name budget for the column's natural width: ~28 chars at the wide preset
 # keep the column within the design's 190..300 base px (GTK CSS has no
@@ -99,7 +107,7 @@ class ColumnsView(ListingView):
         )
         self.store = Gio.ListStore.new(ColumnGroup)
         self._sections: tuple[Section, ...] = ()
-        self._rows_per_column = ROWS_PER_COLUMN
+        self._rows_per_column = DEFAULT_ROWS_PER_COLUMN
         self._capacity_scheduled = False
         self._capacity_attempts = 0
 
@@ -181,14 +189,16 @@ class ColumnsView(ListingView):
         return groups
 
     def _capacity(self) -> int:
-        """Rows that fit the band, capped by the mockup's six.
+        """Rows that fill the band.
 
         One row is measured after layout: multi-line names change its height,
         and the row is the unit that must not fall below the visible band.
+        The count is not capped: a short column would leave the band's bottom
+        empty, and a panel toggle or resize must re-chunk the listing.
         """
         row_height = self._measured_height("volna-col-item")
         if row_height <= 0:
-            return ROWS_PER_COLUMN
+            return DEFAULT_ROWS_PER_COLUMN
 
         # The vertical adjustment's page size is the band actually visible to
         # the user (it already excludes a horizontal scrollbar); the widget
@@ -198,18 +208,17 @@ class ColumnsView(ListingView):
         if height <= 0:
             height = self._scroller.get_height()
         if height <= 0:
-            return ROWS_PER_COLUMN
+            return DEFAULT_ROWS_PER_COLUMN
 
         grouped = any(section.header is not None for section in self._sections)
         header_height = (
             self._measured_height("volna-col-head") + _ROW_GAP if grouped else 0
         )
-        available = height - header_height
+        available = height - header_height - 2 * _COLUMN_PADDING
         if available <= 0:
             return 1
 
-        capacity = available // (row_height + _ROW_GAP)
-        return max(1, min(ROWS_PER_COLUMN, capacity))
+        return max(1, available // (row_height + _ROW_GAP))
 
     def _measured_height(self, css_class: str) -> int:
         """The minimum height the ``ListView`` reserves for a row of a class.

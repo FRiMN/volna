@@ -841,9 +841,6 @@ class MainWindow(Gtk.ApplicationWindow):
         y: float,
     ) -> None:
         del n_press
-        if self._active_tab is None:
-            return
-
         # Claim the press: Gtk.WindowHandle would otherwise turn it into the
         # titlebar menu (#20) — the path field is a header control.
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
@@ -1531,9 +1528,12 @@ class MainWindow(Gtk.ApplicationWindow):
             self._rail_buttons[self._left_section].grab_focus()
 
     def _on_trash_clicked(self) -> None:
-        """Open the virtual trash location in the active tab."""
-        if self._active_tab is None:
-            return
+        """Open the virtual trash location in the active tab.
+
+        A window always has an active tab after construction: ``__init__``
+        opens the first one and ``_close_tab`` refuses to close the last one;
+        ``_navigate_active_tab`` is the shared guard for the rest.
+        """
         self._navigate_active_tab(TRASH_LOCATION)
 
     def _on_rail_clicked(self, section: str) -> None:

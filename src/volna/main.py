@@ -24,6 +24,7 @@ from .display import (  # noqa: E402
     create_store,
 )
 from .requirements import gtk_requirement, gtk_version_supported  # noqa: E402
+from .trash.scan import has_trash_items  # noqa: E402
 
 if TYPE_CHECKING:
     from .window import MainWindow
@@ -94,6 +95,7 @@ class VolnaApplication(Gtk.Application):
             settings_store=self._settings_store,
             startup_issues=self._startup_issues,
             preset_store=self._preset_store,
+            trash_probe=has_trash_items,
         )
         self.window.present()
         if self.screenshot:

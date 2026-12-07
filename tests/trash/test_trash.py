@@ -33,7 +33,7 @@ from volna.trash.restore import (  # noqa: E402
     restore_target,
     restore_targets,
 )
-from volna.trash.scan import TrashScanner, _deletion_time  # noqa: E402
+from volna.trash.scan import TrashScanner, _deletion_time, has_trash_items  # noqa: E402
 
 
 def test_trash_location_is_virtual() -> None:
@@ -89,6 +89,21 @@ def test_trash_scanner_reports_a_missing_location(tmp_path: Path) -> None:
     scanner = TrashScanner(uri=(tmp_path / "missing").as_uri())
     with pytest.raises(ScanError):
         scanner.scan("trash:", 1, lambda _batch: None)
+
+
+def test_has_trash_items_sees_a_child(tmp_path: Path) -> None:
+    (tmp_path / "deleted.txt").write_text("x")
+
+    assert has_trash_items(tmp_path.as_uri())
+
+
+def test_has_trash_items_is_false_for_an_empty_root(tmp_path: Path) -> None:
+    assert not has_trash_items(tmp_path.as_uri())
+
+
+def test_has_trash_items_reports_a_missing_root(tmp_path: Path) -> None:
+    with pytest.raises(ScanError):
+        has_trash_items((tmp_path / "missing").as_uri())
 
 
 def test_deletion_time_uses_trash_metadata() -> None:

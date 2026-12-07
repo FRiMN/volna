@@ -159,6 +159,37 @@ class TrashScanner:
         return thread is not None and thread.is_alive()
 
 
+def has_trash_items(uri: str = TRASH_URI) -> bool:
+    """Whether the trash has at least one child.
+
+    A cheap probe for the rail icon: it stops after the first entry instead of
+    reading the whole listing. The same ``trash:///`` backend and error type as
+    :class:`TrashScanner` are used, so a missing GVfs mount is reported the same
+    way.
+    """
+    root = Gio.File.new_for_uri(uri)
+    try:
+        enumerator = root.enumerate_children(
+            Gio.FILE_ATTRIBUTE_STANDARD_NAME,
+            Gio.FileQueryInfoFlags.NONE,
+            None,
+        )
+    except GLib.Error as exc:
+        raise ScanError(uri, exc.message) from exc
+
+    try:
+        try:
+            info = enumerator.next_file(None)
+        except GLib.Error as exc:
+            raise ScanError(uri, exc.message) from exc
+        return info is not None
+    finally:
+        try:
+            enumerator.close(None)
+        except GLib.Error:
+            _LOG.debug("closing the trash probe failed", exc_info=True)
+
+
 def _entry_from_info(info: Gio.FileInfo, uri: str) -> Entry:
     kind = _kind(info)
     size = None if kind is Kind.DIR else info.get_size()

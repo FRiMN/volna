@@ -427,6 +427,7 @@ class MainWindow(Gtk.ApplicationWindow):
         restorer: Callable[[Sequence[RestoreTarget]], Sequence[RestoreResult]]
         | None = None,
         emptier: Callable[[str], Sequence[EmptyResult]] | None = None,
+        trash_probe: Callable[[str], bool] | None = None,
         trash_uri: str = TRASH_URI,
         **kwargs: object,
     ) -> None:
@@ -466,8 +467,14 @@ class MainWindow(Gtk.ApplicationWindow):
         self._launcher = launcher or launch_entry
         self._restorer = restorer or restore_targets
         self._emptier = emptier or empty_trash
+        self._trash_probe = trash_probe
         self._trash_uri = trash_uri
         self._trash_job: _TrashJob | None = None
+        self._trash_has_items: bool | None = None
+        self._trash_probe_running = False
+        self._trash_probe_pending = False
+        self._trash_probe_generation = 0
+        self._trash_icon_name = "trash"
         self._closing = False
         self._trash_note: str | None = None
         self._preset_store = preset_store or MemoryPresetStore()
@@ -489,6 +496,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.set_child(self._content())
         self.connect("close-request", self._on_close_request)
         self._open_tab(Path(start_path) if start_path is not None else Path.home())
+        self._start_trash_probe()
 
     # -- chrome -------------------------------------------------------
 
@@ -1612,6 +1620,84 @@ class MainWindow(Gtk.ApplicationWindow):
         if not self._trash_menu.get_visible():
             self._trash_menu.popup()
 
+    def _start_trash_probe(self) -> None:
+        """Refresh the rail icon from ``trash:///`` without blocking the UI."""
+        probe = self._trash_probe
+        if probe is None or self._closing:
+            return
+
+        self._trash_probe_generation += 1
+        generation = self._trash_probe_generation
+        if self._trash_probe_running:
+            # The running probe may have read the trash before the action that
+            # asked for this refresh; start again when it finishes.
+            self._trash_probe_pending = True
+            return
+
+        self._trash_probe_running = True
+        threading.Thread(
+            target=self._run_trash_probe,
+            args=(probe, generation),
+            name="volna-trash-presence",
+            daemon=True,
+        ).start()
+
+    def _run_trash_probe(
+        self,
+        probe: Callable[[str], bool],
+        generation: int,
+    ) -> None:
+        try:
+            has_items: bool | None = probe(self._trash_uri)
+        except Exception:  # noqa: BLE001 — the icon keeps its last known state
+            _LOG.debug("trash presence check failed", exc_info=True)
+            has_items = None
+
+        GLib.idle_add(self._on_trash_presence, has_items, generation)
+
+    def _on_trash_presence(
+        self,
+        has_items: bool | None,
+        generation: int,
+    ) -> bool:
+        self._trash_probe_running = False
+        if (
+            not self._closing
+            and generation == self._trash_probe_generation
+            and has_items is not None
+        ):
+            # A ready trash tab is fresher than a probe started before it
+            # opened.
+            tab = self._active_tab
+            if not (
+                tab is not None
+                and is_trash_location(tab.path)
+                and tab.model.state is ScanState.READY
+            ):
+                self._set_trash_has_items(has_items)
+
+        if self._trash_probe_pending:
+            self._trash_probe_pending = False
+            self._start_trash_probe()
+        return False
+
+    def _set_trash_has_items(self, has_items: bool) -> None:
+        if self._trash_has_items is has_items:
+            return
+
+        self._trash_has_items = has_items
+        self._sync_trash_icon()
+
+    def _sync_trash_icon(self) -> None:
+        """Use the filled glyph when the trash has at least one object."""
+        name = "trash-full" if self._trash_has_items is True else "trash"
+        if name == self._trash_icon_name:
+            return
+
+        self._trash_icon_name = name
+        self._trash_icon.set_from_file(str(icon_path(name, px(20))))
+        self._trash_icon.set_pixel_size(px(20))
+
     def _on_rail_clicked(self, section: str) -> None:
         """A rail button: show its section, or hide the panel already showing it."""
         if section == self._left_section and self._left_open:
@@ -1776,6 +1862,9 @@ class MainWindow(Gtk.ApplicationWindow):
             extra_class="volna-rail-btn",
         )
         rail.append(self._trash_rail_button)
+        trash_icon = self._trash_rail_button.get_child()
+        assert isinstance(trash_icon, Gtk.Image)
+        self._trash_icon = trash_icon
         self._build_trash_menu()
 
         # A right click on «Корзина» is the place for the trash actions; the
@@ -2011,6 +2100,8 @@ class MainWindow(Gtk.ApplicationWindow):
         self._counts_label.set_text(format_counters(tab.model.counters()))
         self._update_status_device()
         self._sync_trash_buttons()
+        if is_trash_location(tab.path) and tab.model.state is ScanState.READY:
+            self._set_trash_has_items(bool(tab.model.all_entries()))
 
         if self._trash_job is _TrashJob.RESTORE:
             self._status_label.set_text("Восстановление…")
@@ -2181,6 +2272,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._trash_note = restore_summary(results)
         self._update_active_status()
+        self._start_trash_probe()
         return False
 
     def _empty_all(self) -> None:
@@ -2255,6 +2347,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._trash_note = note
         self._update_active_status()
+        self._start_trash_probe()
         return False
 
     def _update_status_device(self) -> None:

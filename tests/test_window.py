@@ -93,6 +93,7 @@ def _main_window(
     trash_uri=None,
     restorer=None,
     emptier=None,
+    trash_probe=None,
 ):
     from volna.display import MemoryViewSettingsStore, ViewSettings
     from volna.launch import LaunchKind, LaunchResult
@@ -108,6 +109,8 @@ def _main_window(
         extra["restorer"] = restorer
     if emptier is not None:
         extra["emptier"] = emptier
+    if trash_probe is not None:
+        extra["trash_probe"] = trash_probe
 
     return MainWindow(
         start_path=path,
@@ -129,6 +132,12 @@ def _close(window: object) -> None:
 
 def _status_text(window: object) -> str:
     return _by_class(window, "volna-status")[0].get_text()
+
+
+def _trash_icon_name(window: object) -> str:
+    file = window._trash_icon.get_property("file")
+    assert file is not None
+    return Path(file if isinstance(file, str) else file.get_path()).name
 
 
 def test_window_starts_with_one_tab(gtk_display, tmp_path: Path) -> None:
@@ -2608,6 +2617,27 @@ def _remove_trash_contents(trash: Path) -> tuple:
     return results
 
 
+def test_trash_rail_icon_probes_on_startup(gtk_display, tmp_path: Path) -> None:
+    start = tmp_path / "start"
+    start.mkdir()
+    trash = tmp_path / "trash"
+    trash.mkdir()
+    (trash / "deleted.txt").write_text("x")
+    calls = []
+
+    def probe(uri):
+        calls.append(uri)
+        return True
+
+    window = _main_window(start, trash_uri=trash.as_uri(), trash_probe=probe)
+    try:
+        window.present()
+        assert _pump_until(lambda: _trash_icon_name(window) == "trash-full.svg")
+        assert calls == [trash.as_uri()]
+    finally:
+        _close(window)
+
+
 def test_empty_trash_confirms_and_removes_every_item(
     gtk_display, tmp_path: Path
 ) -> None:
@@ -2634,6 +2664,7 @@ def test_empty_trash_confirms_and_removes_every_item(
         tab = window._active_tab
         assert tab is not None
         assert _pump_until(lambda: tab.model.state is ScanState.READY)
+        assert _trash_icon_name(window) == "trash-full.svg"
 
         window._empty_trash_button.emit("clicked")
         assert window._empty_dialog.is_open
@@ -2652,6 +2683,7 @@ def test_empty_trash_confirms_and_removes_every_item(
         )
         assert not window._empty_dialog.is_open
         assert not window._empty_trash_button.get_sensitive()
+        assert _pump_until(lambda: _trash_icon_name(window) == "trash.svg")
     finally:
         _close(window)
 

@@ -87,6 +87,11 @@ from .views.format import format_counters, format_size  # noqa: E402
 
 _POINTER_CURSOR = Gdk.Cursor.new_from_name("pointer", None)
 
+# Sections whose contents follow the active tab. «Файлы» and «Сеть» do not:
+# the tree reveals a directory only on an explicit request, and the network
+# list does not depend on the current directory.
+_TAB_SECTIONS = frozenset({"history", "devices"})
+
 # Header areas without a control: Gtk.WindowHandle may open the window menu
 # there (issue #20). Every other header widget is a control and must not.
 _TITLEBAR_FREE = "volna-titlebar-free"
@@ -471,14 +476,6 @@ class MainWindow(Gtk.ApplicationWindow):
         self.set_child(self._content())
         self.connect("close-request", self._on_close_request)
         self._open_tab(Path(start_path) if start_path is not None else Path.home())
-        if self._left_open and self._left_section == "files":
-            # A restored layout on «Файлы» opens the section, and opening it
-            # reveals the active directory (D34).
-            self._focus_active_directory(focus=False)
-        elif self._left_section == "network":
-            # A restored «Сеть» reads GVfs once at startup; tab switches do
-            # not change the list, so _activate does not read it again.
-            self._refresh_network()
 
     # -- chrome -------------------------------------------------------
 
@@ -992,10 +989,8 @@ class MainWindow(Gtk.ApplicationWindow):
         self._refresh_tab_widget(tab)
         self._update_nav_buttons()
         self._update_active_status()
-        if self._left_section == "history":
-            self._refresh_history()
-        elif self._left_section == "devices":
-            self._refresh_devices()
+        if self._left_section in _TAB_SECTIONS:
+            self._refresh_section(self._left_section)
 
     def _update_nav_buttons(self) -> None:
         tab = self._active_tab
@@ -1889,6 +1884,7 @@ class MainWindow(Gtk.ApplicationWindow):
             on_column_widths=self._on_column_widths,
             on_file_activated=self._on_file_activated,
         )
+        initial = not self._tabs
         self._tabs.append(tab)
         self._stack.add_child(tab.widget)
 
@@ -1896,11 +1892,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self._tab_widgets[tab] = widget
         self._tab_strip.append(widget)
 
-        self._activate(tab)
+        self._activate(tab, initial=initial)
         self._refresh_tab_controls()
         return tab
 
-    def _activate(self, tab: DirectoryTab) -> None:
+    def _activate(self, tab: DirectoryTab, *, initial: bool = False) -> None:
         if tab not in self._tab_widgets:
             return
 
@@ -1919,10 +1915,12 @@ class MainWindow(Gtk.ApplicationWindow):
         self._update_active_status()
         self._update_nav_buttons()
         self._view_panel.sync()
-        if self._left_section == "history":
-            self._refresh_history()
-        elif self._left_section == "devices":
-            self._refresh_devices()
+        if initial:
+            # The restored section is filled through the same dispatcher the
+            # rail uses; init does not need to know what each section reads.
+            self._refresh_section(self._left_section)
+        elif self._left_section in _TAB_SECTIONS:
+            self._refresh_section(self._left_section)
         self._reveal_tab(tab)
 
     def _reveal_tab(self, tab: DirectoryTab) -> None:

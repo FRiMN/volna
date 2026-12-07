@@ -18,6 +18,7 @@ from volna.trash.empty import (  # noqa: E402
     EmptyOutcome,
     EmptyResult,
     EmptyTarget,
+    _delete_tree,
     empty_summary,
     empty_target,
     empty_targets,
@@ -120,6 +121,23 @@ def test_empty_targets_continues_after_a_failure(tmp_path: Path) -> None:
 def test_empty_trash_reports_an_unreadable_root(tmp_path: Path) -> None:
     with pytest.raises(EmptyError):
         empty_trash((tmp_path / "missing").as_uri())
+
+
+def test_delete_tree_deletes_a_top_level_item_whole() -> None:
+    class TopLevel:
+        deleted = False
+
+        def delete(self, cancellable=None):
+            self.deleted = True
+
+        def enumerate_children(self, *args):
+            raise AssertionError("a top-level item must not be entered")
+
+    item = TopLevel()
+
+    _delete_tree(item)
+
+    assert item.deleted
 
 
 def test_empty_summary_counts() -> None:

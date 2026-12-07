@@ -1,9 +1,11 @@
 """Permanently delete everything in ``trash:///``.
 
-``Gio.File.delete`` removes a child of the trash root permanently; there is no
-"empty trash" call in GIO, so this module enumerates the root and deletes each
-child. One failure does not stop the rest: the failed object stays in the trash
-and is reported, like a failed restore.
+``Gio.File.delete`` removes a top-level child of the trash root permanently;
+there is no "empty trash" call in GIO, so this module enumerates the root and
+deletes each child. GVfs rejects modifications inside a trashed directory
+(“Items in the trash may not be modified”), so an item is deleted whole, not
+child by child. One failure does not stop the rest: the failed object stays in
+the trash and is reported, like a failed restore.
 
 Only direct children of the configured trash root are accepted. The URI comes
 from GIO, but a bad value must never turn "empty the trash" into a delete of an
@@ -125,28 +127,27 @@ def empty_target(target: EmptyTarget, *, root_uri: str = TRASH_URI) -> EmptyResu
 
 
 def _delete_tree(file: Gio.File) -> None:
-    """Delete ``file`` recursively without following a final symlink.
+    """Delete ``file`` without following a final symlink.
 
-    ``Gio.File.delete`` removes an empty directory, not a full one, so the
-    children are removed first. The trash backend exposes a trashed directory
-    as a normal directory, which is what makes the same walk work there.
+    The first attempt is a plain ``Gio.File.delete``. The GVfs trash backend
+    accepts it only for a **top-level** item and removes the whole item, even a
+    non-empty directory; trying to delete its children is exactly what the
+    backend rejects with “Items in the trash may not be modified”. A local
+    backend (the test root) returns ``NOT_EMPTY`` for a directory instead, so
+    only that error falls back to deleting the children first.
     """
     try:
-        info = file.query_info(
-            Gio.FILE_ATTRIBUTE_STANDARD_TYPE,
-            Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
-            None,
-        )
+        file.delete(None)
+        return
     except GLib.Error as exc:
         if _is_not_found(exc):
             return
-        raise
+        if not _is_not_empty(exc):
+            raise
 
-    if info.get_file_type() is Gio.FileType.DIRECTORY:
-        children = _children(file)
-        for child in children:
-            _delete_tree(child)
-
+    children = _children(file)
+    for child in children:
+        _delete_tree(child)
     try:
         file.delete(None)
     except GLib.Error as exc:
@@ -186,6 +187,10 @@ def _children(file: Gio.File) -> tuple[Gio.File, ...]:
 
 def _is_not_found(exc: GLib.Error) -> bool:
     return bool(exc.matches(Gio.io_error_quark(), Gio.IOErrorEnum.NOT_FOUND))
+
+
+def _is_not_empty(exc: GLib.Error) -> bool:
+    return bool(exc.matches(Gio.io_error_quark(), Gio.IOErrorEnum.NOT_EMPTY))
 
 
 def empty_summary(results: Sequence[EmptyResult]) -> str:

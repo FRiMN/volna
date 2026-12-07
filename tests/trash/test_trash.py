@@ -23,15 +23,17 @@ from volna.trash import (  # noqa: E402
     TRASH_URI,
     is_trash_location,
 )
-from volna.trash_restore import (  # noqa: E402
+from volna.trash.restore import (  # noqa: E402
     RestoreOutcome,
+    RestoreResult,
     RestoreTarget,
     display_path,
     original_path,
+    restore_summary,
     restore_target,
     restore_targets,
 )
-from volna.trash_scan import TrashScanner, _deletion_time  # noqa: E402
+from volna.trash.scan import TrashScanner, _deletion_time  # noqa: E402
 
 
 def test_trash_location_is_virtual() -> None:
@@ -182,3 +184,35 @@ def test_restore_targets_continues_after_a_failure(tmp_path: Path) -> None:
         RestoreOutcome.EXISTS,
     ]
     assert existing.read_text() == "keep"
+
+
+def test_restore_summary_single_outcomes() -> None:
+    target = RestoreTarget("trash:///a", "a", "/tmp/a")
+
+    assert restore_summary(()) == "Нечего восстанавливать"
+    assert (
+        restore_summary((RestoreResult(target, RestoreOutcome.RESTORED),))
+        == "Восстановлено: a"
+    )
+    assert (
+        restore_summary((RestoreResult(target, RestoreOutcome.EXISTS),))
+        == "Уже существует: a"
+    )
+    assert (
+        restore_summary((RestoreResult(target, RestoreOutcome.INVALID_ORIGIN),))
+        == "Некорректный исходный путь: a"
+    )
+    assert (
+        restore_summary((RestoreResult(target, RestoreOutcome.FAILED),))
+        == "Не удалось восстановить: a"
+    )
+
+
+def test_restore_summary_bulk_counts() -> None:
+    target = RestoreTarget("trash:///a", "a", "/tmp/a")
+    restored = RestoreResult(target, RestoreOutcome.RESTORED)
+    failed = RestoreResult(target, RestoreOutcome.FAILED)
+
+    assert restore_summary((restored, restored)) == "Восстановлено: 2"
+    assert restore_summary((restored, restored, failed)) == "Восстановлено: 2 из 3"
+    assert restore_summary((failed, failed)) == "Не удалось восстановить: 2"

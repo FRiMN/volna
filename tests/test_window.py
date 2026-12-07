@@ -2419,7 +2419,7 @@ def test_restore_all_confirms_and_restores_every_item(
     gtk_display, tmp_path: Path
 ) -> None:
     from volna.core import ScanState
-    from volna.trash_restore import RestoreOutcome, RestoreResult
+    from volna.trash.restore import RestoreOutcome, RestoreResult
 
     trash = tmp_path / "trash"
     trash.mkdir()
@@ -2467,7 +2467,7 @@ def test_restore_all_confirms_and_restores_every_item(
 
 def test_context_menu_restores_one_item(gtk_display, tmp_path: Path) -> None:
     from volna.core import ScanState
-    from volna.trash_restore import RestoreOutcome, RestoreResult
+    from volna.trash.restore import RestoreOutcome, RestoreResult
 
     trash = tmp_path / "trash"
     trash.mkdir()

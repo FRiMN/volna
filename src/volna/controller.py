@@ -12,7 +12,7 @@ from typing import Any
 
 from .core import DirModel, DirScanner, StatPool
 from .trash import TRASH_URI, is_trash_location
-from .trash_scan import TrashScanner
+from .trash.scan import TrashScanner
 
 Dispatch = Callable[..., Any]
 

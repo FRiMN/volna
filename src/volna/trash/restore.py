@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -85,6 +85,30 @@ def original_path(raw: str | None) -> Path | None:
 def restore_targets(targets: Iterable[RestoreTarget]) -> tuple[RestoreResult, ...]:
     """Restore every target in order; one failure does not stop the rest."""
     return tuple(restore_target(target) for target in targets)
+
+
+def restore_summary(results: Sequence[RestoreResult]) -> str:
+    """One-line result for the status bar after a restore."""
+    if not results:
+        return "Нечего восстанавливать"
+
+    restored = sum(1 for result in results if result.restored)
+    if len(results) == 1:
+        result = results[0]
+        name = display_path(result.target.name)
+        if result.outcome is RestoreOutcome.RESTORED:
+            return f"Восстановлено: {name}"
+        if result.outcome is RestoreOutcome.EXISTS:
+            return f"Уже существует: {name}"
+        if result.outcome is RestoreOutcome.INVALID_ORIGIN:
+            return f"Некорректный исходный путь: {name}"
+        return f"Не удалось восстановить: {name}"
+
+    if restored == len(results):
+        return f"Восстановлено: {restored}"
+    if restored:
+        return f"Восстановлено: {restored} из {len(results)}"
+    return f"Не удалось восстановить: {len(results)}"
 
 
 def restore_target(target: RestoreTarget) -> RestoreResult:

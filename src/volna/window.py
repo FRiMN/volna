@@ -61,7 +61,6 @@ from .geometry import edge_at as geometry_edge_at  # noqa: E402
 from .glyph import icon, icon_path  # noqa: E402
 from .launch import Launcher, LaunchKind  # noqa: E402
 from .launch import activate as launch_entry  # noqa: E402
-from .restore_dialog import RestoreDialog  # noqa: E402
 from .sections import (  # noqa: E402
     DevicesSection,
     FilesSection,
@@ -74,12 +73,13 @@ from .settings_window import SettingsWindow  # noqa: E402
 from .size import px  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
 from .trash import TRASH_LOCATION, TRASH_URI, is_trash_location  # noqa: E402
-from .trash_restore import (  # noqa: E402
+from .trash.dialog import RestoreDialog  # noqa: E402
+from .trash.restore import (  # noqa: E402
     RestoreOutcome,
     RestoreResult,
     RestoreTarget,
-    display_path,
     original_path,
+    restore_summary,
     restore_targets,
 )
 from .view_panel import ViewPanel  # noqa: E402
@@ -118,41 +118,6 @@ def _status_text(state: ScanState, *, trash: bool = False) -> str:
             "Не удалось прочитать корзину" if trash else "Не удалось прочитать каталог"
         )
     return "Готово."
-
-
-_RESTORE_EMPHASIS = '<span foreground="#dfe1e5" weight="600">{}</span>'
-_RESTORE_PATH = (
-    '<span foreground="#dfe1e5" weight="600" font_family="monospace">{}</span>'
-)
-
-
-def _restore_value(value: str, *, path: bool = False) -> str:
-    """Markup for a count or a path: primary, bold, paths also monospace."""
-    escaped = GLib.markup_escape_text(value)
-    return (_RESTORE_PATH if path else _RESTORE_EMPHASIS).format(escaped)
-
-
-def _restore_summary(results: Sequence[RestoreResult]) -> str:
-    if not results:
-        return "Нечего восстанавливать"
-
-    restored = sum(1 for result in results if result.restored)
-    if len(results) == 1:
-        result = results[0]
-        name = display_path(result.target.name)
-        if result.outcome is RestoreOutcome.RESTORED:
-            return f"Восстановлено: {name}"
-        if result.outcome is RestoreOutcome.EXISTS:
-            return f"Уже существует: {name}"
-        if result.outcome is RestoreOutcome.INVALID_ORIGIN:
-            return f"Некорректный исходный путь: {name}"
-        return f"Не удалось восстановить: {name}"
-
-    if restored == len(results):
-        return f"Восстановлено: {restored}"
-    if restored:
-        return f"Восстановлено: {restored} из {len(results)}"
-    return f"Не удалось восстановить: {len(results)}"
 
 
 def label(
@@ -2049,53 +2014,23 @@ class MainWindow(Gtk.ApplicationWindow):
         if self._restoring or not targets:
             return
 
-        valid = sum(1 for target in targets if original_path(target.origin) is not None)
-        invalid = len(targets) - valid
+        invalid = sum(1 for target in targets if original_path(target.origin) is None)
 
         if not bulk and len(targets) == 1:
             target = targets[0]
-            title = "Восстановить папку?" if target.is_dir else "Восстановить файл?"
-            kind = "Папка" if target.is_dir else "Файл"
             origin = original_path(target.origin)
-            if origin is None:
-                text = (
-                    "Исходный путь неизвестен или некорректен. "
-                    "Восстановить объект нельзя."
-                )
-                enabled = False
-            else:
-                name = GLib.markup_escape_text(display_path(target.name))
-                path = _restore_value(display_path(str(origin)), path=True)
-                text = (
-                    f"{kind} «{name}» вернётся в:\n"
-                    f"{path}\n\n"
-                    "Существующий объект не будет перезаписан."
-                )
-                enabled = True
-            confirm_label = "Восстановить"
-        else:
-            title = "Восстановить всё?"
-            text = (
-                f"Будет восстановлено объектов: "
-                f"{_restore_value(str(len(targets)))}.\n"
-                "Существующие объекты не будут перезаписаны."
+            self._restore_dialog.open_single(
+                name=target.name,
+                origin=str(origin) if origin is not None else None,
+                is_dir=target.is_dir,
+                on_confirm=partial(self._start_restore, targets),
             )
-            if hidden:
-                text += f"\nВ том числе скрытых: {_restore_value(str(hidden))}."
-            if invalid:
-                text += (
-                    f"\nБез корректного исходного пути: "
-                    f"{_restore_value(str(invalid))} — они останутся в корзине."
-                )
-            enabled = valid > 0
-            confirm_label = "Восстановить всё"
+            return
 
-        self._restore_dialog.open(
-            title=title,
-            text=text,
-            confirm_label=confirm_label,
-            enabled=enabled,
-            markup=True,
+        self._restore_dialog.open_all(
+            count=len(targets),
+            hidden=hidden,
+            invalid=invalid,
             on_confirm=partial(self._start_restore, targets),
         )
 
@@ -2150,7 +2085,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 result.error,
             )
 
-        self._restore_note = _restore_summary(results)
+        self._restore_note = restore_summary(results)
         self._update_active_status()
         return False
 

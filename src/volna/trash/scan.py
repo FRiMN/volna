@@ -23,14 +23,14 @@ gi.require_version("Gio", "2.0")
 
 from gi.repository import Gio, GLib  # noqa: E402
 
-from .core.entry import Entry, Kind  # noqa: E402
-from .core.scanner import (  # noqa: E402
+from ..core.entry import Entry, Kind  # noqa: E402
+from ..core.scanner import (  # noqa: E402
     DIRENT_BATCH,
     Batch,
     Phase,
     ScanError,
 )
-from .trash import TRASH_URI  # noqa: E402
+from .location import TRASH_URI  # noqa: E402
 
 _LOG = logging.getLogger("volna.trash")
 

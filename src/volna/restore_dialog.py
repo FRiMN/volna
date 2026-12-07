@@ -72,11 +72,15 @@ class RestoreDialog:
         enabled: bool,
         on_confirm: Callable[[], None],
         on_done: Callable[[], None] | None = None,
+        markup: bool = False,
     ) -> None:
         self._on_confirm = on_confirm
         self._on_done = on_done
         self._title.set_text(title)
-        self._text.set_text(text)
+        if markup:
+            self._text.set_markup(text)
+        else:
+            self._text.set_text(text)
         self._confirm_button.set_label(confirm_label)
         self._confirm_button.set_sensitive(enabled)
         self._root.set_default_widget(

@@ -85,7 +85,9 @@ def _menu_item(window: object, action: str):
     raise AssertionError(f"menu item for action {action!r} not found")
 
 
-def _main_window(path: Path, *, launcher=None, panels=None, trash_uri=None, restorer=None):
+def _main_window(
+    path: Path, *, launcher=None, panels=None, trash_uri=None, restorer=None
+):
     from volna.display import MemoryViewSettingsStore, ViewSettings
     from volna.launch import LaunchKind, LaunchResult
     from volna.window import MainWindow
@@ -2445,6 +2447,8 @@ def test_restore_all_confirms_and_restores_every_item(
         text = _by_class(window._restore_dialog.widget, "volna-preset-dialog-text")[0]
         assert "Будет восстановлено объектов: 3" in text.get_text()
         assert "скрытых: 1" in text.get_text()
+        assert 'weight="600"' in text.get_label()
+        assert ">3</span>" in text.get_label()
 
         _dialog_button(window._restore_dialog.widget, "Восстановить всё").emit(
             "clicked"
@@ -2498,6 +2502,7 @@ def test_context_menu_restores_one_item(gtk_display, tmp_path: Path) -> None:
         assert window._restore_dialog.is_open
         text = _by_class(window._restore_dialog.widget, "volna-preset-dialog-text")[0]
         assert str(tmp_path / "restored" / "a.txt") in text.get_text()
+        assert 'font_family="monospace"' in text.get_label()
         _dialog_button(window._restore_dialog.widget, "Восстановить").emit("clicked")
         assert _pump_until(lambda: bool(calls))
         assert calls[0][0].name == "a.txt"

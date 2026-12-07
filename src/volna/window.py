@@ -120,6 +120,18 @@ def _status_text(state: ScanState, *, trash: bool = False) -> str:
     return "Готово."
 
 
+_RESTORE_EMPHASIS = '<span foreground="#dfe1e5" weight="600">{}</span>'
+_RESTORE_PATH = (
+    '<span foreground="#dfe1e5" weight="600" font_family="monospace">{}</span>'
+)
+
+
+def _restore_value(value: str, *, path: bool = False) -> str:
+    """Markup for a count or a path: primary, bold, paths also monospace."""
+    escaped = GLib.markup_escape_text(value)
+    return (_RESTORE_PATH if path else _RESTORE_EMPHASIS).format(escaped)
+
+
 def _restore_summary(results: Sequence[RestoreResult]) -> str:
     if not results:
         return "Нечего восстанавливать"
@@ -2052,9 +2064,11 @@ class MainWindow(Gtk.ApplicationWindow):
                 )
                 enabled = False
             else:
+                name = GLib.markup_escape_text(display_path(target.name))
+                path = _restore_value(display_path(str(origin)), path=True)
                 text = (
-                    f"{kind} «{display_path(target.name)}» вернётся в:\n"
-                    f"{display_path(str(origin))}\n\n"
+                    f"{kind} «{name}» вернётся в:\n"
+                    f"{path}\n\n"
                     "Существующий объект не будет перезаписан."
                 )
                 enabled = True
@@ -2062,15 +2076,16 @@ class MainWindow(Gtk.ApplicationWindow):
         else:
             title = "Восстановить всё?"
             text = (
-                f"Будет восстановлено объектов: {len(targets)}.\n"
+                f"Будет восстановлено объектов: "
+                f"{_restore_value(str(len(targets)))}.\n"
                 "Существующие объекты не будут перезаписаны."
             )
             if hidden:
-                text += f"\nВ том числе скрытых: {hidden}."
+                text += f"\nВ том числе скрытых: {_restore_value(str(hidden))}."
             if invalid:
                 text += (
-                    f"\nБез корректного исходного пути: {invalid} — "
-                    "они останутся в корзине."
+                    f"\nБез корректного исходного пути: "
+                    f"{_restore_value(str(invalid))} — они останутся в корзине."
                 )
             enabled = valid > 0
             confirm_label = "Восстановить всё"
@@ -2080,6 +2095,7 @@ class MainWindow(Gtk.ApplicationWindow):
             text=text,
             confirm_label=confirm_label,
             enabled=enabled,
+            markup=True,
             on_confirm=partial(self._start_restore, targets),
         )
 

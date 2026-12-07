@@ -2346,6 +2346,10 @@ def test_trash_rail_opens_the_virtual_location(gtk_display, tmp_path: Path) -> N
         assert tab.title == "Корзина"
         assert tab.icon_name == "trash"
         assert not window._up_button.get_sensitive()
+        before_up = len(tab.history_entries)
+        assert not tab.go_up()
+        assert tab.path == TRASH_LOCATION
+        assert len(tab.history_entries) == before_up
         assert window._left_section == "places"
         assert window._places_rail_button.has_css_class("is-active")
         assert not window._trash_rail_button.has_css_class("is-active")

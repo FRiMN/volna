@@ -227,7 +227,10 @@ class DirectoryTab:
         return self._go(self._history.forward())
 
     def go_up(self) -> bool:
-        if is_trash_location(self.path):
+        # The property is the single definition of "up is available"; the
+        # action still checks it because a disabled button does not stop a
+        # direct call.
+        if not self.can_go_up:
             return False
         return self._go(self._history.up())
 

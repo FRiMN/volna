@@ -18,7 +18,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gsk", "4.0")
 gi.require_version("Graphene", "1.0")
 
-from gi.repository import Gio, GLib, GObject, Graphene, Gsk, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, GObject, Graphene, Gsk, Gtk, Pango  # noqa: E402
 
 from ..display import ColumnWidths, GroupAction, ViewMode  # noqa: E402
 from ..glyph import icon_path  # noqa: E402
@@ -32,9 +32,16 @@ from .name_label import NameLabel  # noqa: E402
 # scaled by the wide preset (px()).
 _TILE_ICON = px(60)
 
-# GtkGridView caps the grid at 7 columns by default; the design range needs
-# more in a wide band, so the cap is lifted and the tile width drives the count.
-_MAX_COLUMNS = 64
+# Parsed icon textures, one per (glyph, pixel size). ``Gtk.Image.set_from_file``
+# still decodes the SVG (about 0.13 ms) on every call, so a tile that is filled
+# on each bind paid that cost per tile; the cache leaves only the paintable
+# assignment (issue #41). A handful of glyphs live here for the app's lifetime.
+_TEXTURES: dict[tuple[str, int], Gdk.Texture] = {}
+
+# ``GtkGridView:max-columns`` is both a layout cap and the multiplier of its
+# row pool (``30 * cap + 2 * cap + 1``). The flat grid therefore keeps the cap
+# at the number of columns its width can show (``_on_grid_width``): 64 columns
+# kept ~2050 live tiles and rebound ~130 of them per scroll tick (issue #41).
 
 # Tile width and gap from the mockup's ``repeat(auto-fill, minmax(150px,
 # 178px))`` grid (04-components §6.2). Grouped rows are chunked to ``N`` tiles:
@@ -94,8 +101,9 @@ class TileBand(Gtk.Widget):
     leaves a rooted tree (:meth:`do_unroot`, the common path) and when GTK
     disposes it (:meth:`_on_destroy`, the backstop for a band that was never
     rooted). GTK releases no children of a custom widget, and a leftover child
-    makes it warn on finalization while leaking the tile. The view builds a
-    fresh band on every bind, so a released band is not re-used.
+    makes it warn on finalization while leaking the tile. The view keeps a band
+    while its row stays in the ListView pool and releases it only when the row
+    is rebound to another shape or dropped; a released band is not re-used.
     """
 
     __gtype_name__ = "VolnaTileBand"
@@ -203,10 +211,11 @@ class IconsView(ListingView):
         grid_factory.connect("setup", _setup_tile)
         grid_factory.connect("bind", self._bind_flat_tile)
 
-        self._grid = Gtk.GridView(
-            model=Gtk.NoSelection(model=self._grid_store), factory=grid_factory
+        self._grid = _IconsGridView(
+            on_width=self._on_grid_width,
+            model=Gtk.NoSelection(model=self._grid_store),
+            factory=grid_factory,
         )
-        self._grid.set_max_columns(_MAX_COLUMNS)
         self._grid.connect("activate", self._activate_tile)
 
         self._rows = Gio.ListStore.new(IconsRow)
@@ -367,62 +376,95 @@ class IconsView(ListingView):
     ) -> None:
         row = item.get_item()
         box = item.get_child()
-        _clear(box)
         # The widget keeps its row: the anchor of the reading position is read
         # back from the materialised children on a re-chunk (see _top_row).
         box.icon_row = row
 
         if isinstance(row, HeaderRow):
-            # A fresh header per bind: a recycled one keeps its key and menu
-            # state, and rebuilding a small widget is cheaper than key
-            # bookkeeping here.
-            header = GroupHeader(row.key)
-            header.set_caption(row.label, row.stats)
-            header.set_collapsed(row.collapsed)
-            header.set_action(self._on_group_action)
-            header.set_menu_state(
-                others_collapsible=self._others_collapsible,
-                any_expanded=self._any_expanded,
-                any_collapsed=self._any_collapsed,
-            )
-            header.add_css_class("volna-icons-head")
-            self._headers[row.key] = header
-            box.append(header)
+            self._bind_header(box, row)
             return
 
-        # Fixed-width tiles along the row: a short band must not stretch two
-        # tiles across the whole band (the mockup keeps columns 150..178 px and
-        # lets the leftover width stay to the right). The band reports a zero
-        # minimum width, so a row never freezes the window's minimum size.
-        band = TileBand(tile_width=self._tile_width)
-        for entry in row.items:
-            band.append(self._tile(entry))
-        box.append(band)
+        # The ListView recycles the row widget, so keep its band and tiles: a
+        # fresh band, seven tiles and seven gestures per bind were the cost of a
+        # scroll tick on a 6000-file catalog (issue #41). A band is rebuilt only
+        # when the row itself changes shape or the number of tiles changes.
+        band = box.get_first_child()
+        if not isinstance(band, TileBand) or len(band._tiles) != len(row.items):
+            _clear(box)
+            band = TileBand(tile_width=self._tile_width)
+            box.append(band)
+            for _entry in row.items:
+                band.append(self._new_tile())
 
-    def _tile(self, entry: ListingItem) -> Gtk.Widget:
+        band.set_tile_width(self._tile_width)
+        for tile, entry in zip(band._tiles, row.items, strict=True):
+            tile.volna_item = entry
+            _fill_tile(tile, entry, full_names=self._show_full_names)
+
+    def _bind_header(self, box: Gtk.Box, row: HeaderRow) -> None:
+        """Reuse the caption unless the recycled widget carries another group."""
+        header = box.get_first_child()
+        if not isinstance(header, GroupHeader) or header.key != row.key:
+            # The key is the caption's identity (it routes the group menu), so a
+            # widget recycled for another group is rebuilt rather than relabelled.
+            _clear(box)
+            header = GroupHeader(row.key)
+            header.add_css_class("volna-icons-head")
+            header.set_action(self._on_group_action)
+            box.append(header)
+
+        header.set_caption(row.label, row.stats)
+        header.set_collapsed(row.collapsed)
+        header.set_menu_state(
+            others_collapsible=self._others_collapsible,
+            any_expanded=self._any_expanded,
+            any_collapsed=self._any_collapsed,
+        )
+        self._headers[row.key] = header
+
+    def _new_tile(self) -> Gtk.Widget:
+        """A tile with one double-click handler that follows its current item."""
         tile = _make_tile()
-        tile.volna_item = entry
-        _fill_tile(tile, entry, full_names=self._show_full_names)
-
         # A row holds several tiles, so the row-level ``activate`` cannot say
-        # which one was opened: each tile gets its own double-click handler.
+        # which one was opened: each tile gets its own handler. A reused tile
+        # must open the item it shows now, not the one it was created with, so
+        # the handler reads ``volna_item`` instead of closing over an entry.
         click = Gtk.GestureClick()
-        click.connect("pressed", self._on_tile_pressed, entry)
+        click.connect("pressed", self._on_tile_pressed)
         tile.add_controller(click)
         return tile
 
     def _on_tile_pressed(
         self,
-        _click: Gtk.GestureClick,
+        gesture: Gtk.GestureClick,
         n_press: int,
         _x: float,
         _y: float,
-        entry: ListingItem,
     ) -> None:
-        if n_press == 2:
-            self._on_activate(entry)
+        if n_press != 2:
+            return
+
+        item = getattr(gesture.get_widget(), "volna_item", None)
+        if item is not None:
+            self._on_activate(item)
 
     # -- width-driven re-chunking ---------------------------------------------
+
+    def _on_grid_width(self, width: int) -> None:
+        """Keep the flat grid's column cap at what its width can show.
+
+        ``GtkGridView:max-columns`` sizes the row pool as ``32 * cap + 1``, so a
+        fixed 64-column ceiling kept ~2050 live tiles and rebound ~130 per
+        scroll tick (issue #41). The cap does not change the layout as long as
+        it is not below the actual column count, and :func:`_columns_for` never
+        is: it packs by the design minimum, not by the wider measured tile.
+        """
+        if width <= 0:
+            return
+
+        columns = _columns_for(width)
+        if columns != self._grid.get_max_columns():
+            self._grid.set_max_columns(columns)
 
     def _on_width_changed(self, width: int) -> None:
         self._width = width
@@ -562,6 +604,30 @@ class IconsView(ListingView):
         return None
 
 
+class _IconsGridView(Gtk.GridView):
+    """A ``GridView`` that reports its allocated width: the flat cap follows it.
+
+    GTK 4 has no ``size-allocate`` signal, so the width is read in the vfunc
+    (the same pattern as :class:`_IconsListView`). The cap is applied before
+    the layout reads it: the same width is then a no-op, so there is no second
+    allocation.
+    """
+
+    def __init__(self, *, on_width: Callable[[int], None], **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._on_width = on_width
+        self._width = 0
+
+    def do_size_allocate(self, width: int, height: int, baseline: int) -> None:
+        # Set the cap before the layout reads it: a cap applied afterwards only
+        # queues another allocation, and GTK can keep the previous column count.
+        if width != self._width:
+            self._width = width
+            self._on_width(width)
+
+        Gtk.GridView.do_size_allocate(self, width, height, baseline)
+
+
 class _IconsListView(Gtk.ListView):
     """A ``ListView`` that reports its allocated width: rows re-chunk on resize.
 
@@ -666,9 +732,21 @@ def _make_tile() -> Gtk.Box:
     return tile
 
 
+def _icon_texture(name: str, size: int) -> Gdk.Texture:
+    """The shared texture for ``name`` at ``size``: decode each glyph once."""
+    key = (name, size)
+    texture = _TEXTURES.get(key)
+    if texture is None:
+        texture = Gdk.Texture.new_from_filename(str(icon_path(name, size)))
+        _TEXTURES[key] = texture
+
+    return texture
+
+
 def _fill_tile(tile: Gtk.Widget, entry: ListingItem, *, full_names: bool) -> None:
     picture, name, size, date = _children(tile)
-    picture.set_from_file(str(icon_path(entry.icon_name, _TILE_ICON)))
+    picture.set_from_paintable(_icon_texture(entry.icon_name, _TILE_ICON))
+    picture.set_pixel_size(_TILE_ICON)
     # The tile shows no other type cue, so give the glyph a name for AT.
     picture.update_property([Gtk.AccessibleProperty.LABEL], [entry.icon_label])
     name.set_lines(4 if full_names else 2)

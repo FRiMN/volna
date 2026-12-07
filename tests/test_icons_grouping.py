@@ -132,6 +132,20 @@ def _settle(view: Any) -> None:
     _pump(0.4)
 
 
+def _grid_columns(grid: Any) -> int:
+    """Columns the flat grid actually lays out in its first materialised row."""
+    rows: dict[int, set[int]] = {}
+    child = grid.get_first_child()
+    while child is not None:
+        if child.get_mapped():
+            ok, rect = child.compute_bounds(grid)
+            if ok:
+                rows.setdefault(round(rect.get_y()), set()).add(round(rect.get_x()))
+        child = child.get_next_sibling()
+
+    return len(rows[min(rows)]) if rows else 0
+
+
 @dataclass
 class _Harness:
     window: Any
@@ -331,6 +345,101 @@ def test_large_listing_stays_row_level(gtk_display) -> None:
         expected_rows = 1 + -(-2000 // count)
         assert harness.view.store.get_n_items() == expected_rows
         assert expected_rows < 2000
+
+
+def test_scrolling_reuses_band_tiles(gtk_display, monkeypatch) -> None:
+    """A recycled row keeps its band and tiles: no tile widget per scroll tick.
+
+    The ListView rebinds a couple of rows per wheel step. Before the reuse fix
+    every bind rebuilt the band, its tiles and the per-tile gestures; the count
+    of created tiles grew with every tick, and on a 6000-file catalog that was
+    the scroll cost (issue #41).
+    """
+    from volna.views import icons
+    from volna.views.base import Section
+
+    created: list[Any] = []
+    original = icons._make_tile
+
+    def counting_make(*args: Any, **kwargs: Any) -> Any:
+        tile = original(*args, **kwargs)
+        created.append(tile)
+        return tile
+
+    monkeypatch.setattr(icons, "_make_tile", counting_make)
+
+    with _opened_view(width=900, height=600) as harness:
+        harness.render((Section(items=_items(2000), header="Сегодня"),))
+        assert _pump_until(lambda: len(created) > 0)
+
+        previous = -1
+        while previous != len(created):
+            previous = len(created)
+            _pump(0.2)
+
+        adjustment = harness.view._scroller.get_vadjustment()
+        adjustment.set_value(adjustment.get_upper() * 0.5)
+        _pump(0.6)
+        at_middle = len(created)
+
+        # The jump may recycle the one caption slot as a band (at most one
+        # band); a step inside the same region must not create any tile at all.
+        assert at_middle - previous <= harness.view._columns
+
+        adjustment.set_value(adjustment.get_value() + adjustment.get_page_size() / 8)
+        _pump(0.3)
+        assert len(created) == at_middle
+
+        visible = [
+            tile
+            for tile in _by_class(harness.view.widget, "volna-icons-tile")
+            if tile.get_mapped()
+        ]
+        assert visible
+        for tile in visible:
+            assert tile.volna_item is not None
+            assert _texts(tile, "volna-icons-name") == [tile.volna_item.name]
+
+        names = [tile.volna_item.name for tile in visible]
+        assert len(names) == len(set(names))
+
+
+def test_recycled_headers_keep_their_group_key(gtk_display) -> None:
+    """A recycled caption must not route a click to the previous group."""
+    from volna.views.base import Section
+    from volna.views.group_header import GroupHeader
+    from volna.views.icons import HeaderRow
+
+    sections = tuple(
+        Section(
+            items=_items(1, f"g{index}"),
+            header=f"Группа {index}",
+            key=f"g{index}",
+        )
+        for index in range(300)
+    )
+
+    with _opened_view(width=900, height=600) as harness:
+        harness.render(sections)
+        adjustment = harness.view._scroller.get_vadjustment()
+        adjustment.set_value(adjustment.get_upper() * 0.5)
+        _pump(0.6)
+
+        checked = 0
+        child = harness.view._list.get_first_child()
+        while child is not None:
+            box = child.get_first_child()
+            row = getattr(box, "icon_row", None)
+            if isinstance(row, HeaderRow):
+                header = box.get_first_child()
+                assert isinstance(header, GroupHeader)
+                assert header.key == row.key
+                assert _texts(header, "volna-group-title") == [row.label]
+                checked += 1
+
+            child = child.get_next_sibling()
+
+        assert checked > 0
 
 
 # -- flat listing -------------------------------------------------------------
@@ -861,3 +970,59 @@ def test_discarded_bands_leave_no_children_behind(gtk_display) -> None:
     assert "ORPHAN TORN DOWN" in result.stdout, result.stderr
     assert "TOGGLES DONE" in result.stdout, result.stderr
     assert "still has children left" not in result.stderr, result.stderr
+
+
+def test_flat_grid_cap_follows_the_width(gtk_display) -> None:
+    """The flat pool follows the visible column count, not a fixed 64.
+
+    ``GtkGridView:max-columns`` multiplies its row pool (``32 * cap + 1``), so
+    the old ceiling kept 2050 widgets alive. The cap must still be at least the
+    actual number of columns: a lower cap would stretch the tiles.
+    """
+    from volna.views.base import Section
+    from volna.views.icons import _columns_for
+
+    with _opened_view(width=900) as harness:
+        harness.render((Section(items=_items(300)),))
+        grid = harness.view._grid
+
+        def capped() -> bool:
+            width = grid.get_width()
+            return width > 0 and grid.get_max_columns() == _columns_for(width)
+
+        assert _pump_until(capped)
+        narrow = grid.get_max_columns()
+        assert narrow < 7
+        assert _grid_columns(grid) <= narrow
+
+        harness.resize(1200)
+        assert _pump_until(
+            lambda: (
+                grid.get_width() > 1100
+                and grid.get_max_columns() == _columns_for(grid.get_width())
+                and _grid_columns(grid) == grid.get_max_columns()
+            )
+        )
+        wide = grid.get_max_columns()
+        assert wide > narrow
+
+        children = 0
+        child = grid.get_first_child()
+        while child is not None:
+            children += 1
+            child = child.get_next_sibling()
+
+        assert children <= 32 * wide + 2
+
+
+def test_icon_texture_is_cached(gtk_display) -> None:
+    """The same glyph at the same size decodes once and is shared by every tile."""
+    from volna.naming import content_icon
+    from volna.views.icons import _TILE_ICON, _icon_texture
+
+    name = content_icon(False)
+    first = _icon_texture(name, _TILE_ICON)
+    second = _icon_texture(name, _TILE_ICON)
+
+    assert first is second
+    assert (first.get_width(), first.get_height()) == (_TILE_ICON, _TILE_ICON)

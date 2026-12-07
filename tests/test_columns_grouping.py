@@ -28,6 +28,26 @@ def section(items, header=None):
     return Section(items=items, header=header)
 
 
+def _pump_until(condition, timeout: float = 5.0) -> bool:
+    """Run the main loop until ``condition`` holds; GTK lays out asynchronously."""
+    import time
+
+    import gi
+
+    gi.require_version("GLib", "2.0")
+    from gi.repository import GLib
+
+    context = GLib.MainContext.default()
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        while context.pending():
+            context.iteration(False)
+        if condition():
+            return True
+        time.sleep(0.01)
+    return False
+
+
 def test_grouped_sections_become_one_column_each(gtk_display) -> None:
     columns = view()
 
@@ -52,19 +72,19 @@ def test_grouped_sections_become_one_column_each(gtk_display) -> None:
 
 
 def test_a_long_group_continues_in_the_next_column(gtk_display) -> None:
-    """Without an allocated height the six-row cap still applies (D7)."""
+    """Before the band is laid out, the mockup's six rows per column apply."""
     columns = view()
-    from volna.views.columns import ROWS_PER_COLUMN
+    from volna.views.columns import BOOTSTRAP_ROWS_PER_COLUMN
 
-    entries = tuple(item(f"f{index}") for index in range(ROWS_PER_COLUMN + 3))
+    entries = tuple(item(f"f{index}") for index in range(BOOTSTRAP_ROWS_PER_COLUMN + 3))
 
     columns.render((section(entries, header="Сегодня"),))
 
     assert columns.store.get_n_items() == 2
     first, second = _columns(columns)
     assert first.header == "Сегодня"
-    assert first.count == ROWS_PER_COLUMN + 3
-    assert len(first.items) == ROWS_PER_COLUMN
+    assert first.count == BOOTSTRAP_ROWS_PER_COLUMN + 3
+    assert len(first.items) == BOOTSTRAP_ROWS_PER_COLUMN
     assert second.header is None
     assert second.count is None
     assert second.continued is True
@@ -75,15 +95,12 @@ def test_a_short_band_moves_overflow_rows_to_the_right(
     gtk_display, project_theme
 ) -> None:
     """Rows that no longer fit the visible band continue to the right (D7)."""
-    import time
-
     import gi
 
-    gi.require_version("GLib", "2.0")
     gi.require_version("Gtk", "4.0")
-    from gi.repository import GLib, Gtk
+    from gi.repository import Gtk
 
-    from volna.views.columns import ROWS_PER_COLUMN
+    from volna.views.columns import BOOTSTRAP_ROWS_PER_COLUMN
 
     columns = view()
     entries = tuple(item(f"f{index:02d}") for index in range(20))
@@ -94,22 +111,10 @@ def test_a_short_band_moves_overflow_rows_to_the_right(
     window.set_child(columns.widget)
     window.present()
 
-    context = GLib.MainContext.default()
-
-    def pump_until(condition, timeout: float = 5.0) -> bool:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            while context.pending():
-                context.iteration(False)
-            if condition():
-                return True
-            time.sleep(0.01)
-        return False
-
     try:
-        assert pump_until(
+        assert _pump_until(
             lambda: (
-                0 < columns._rows_per_column < ROWS_PER_COLUMN
+                0 < columns._rows_per_column < BOOTSTRAP_ROWS_PER_COLUMN
                 and columns.store.get_n_items() > 1
             )
         ), (columns._rows_per_column, columns.store.get_n_items())
@@ -132,17 +137,109 @@ def test_a_short_band_moves_overflow_rows_to_the_right(
         window.destroy()
 
 
-def test_flat_listing_keeps_headerless_columns(gtk_display) -> None:
-    from volna.views.columns import ROWS_PER_COLUMN
+def test_a_tall_band_fills_the_columns(gtk_display, project_theme) -> None:
+    """The columns use the band's height instead of stopping at six rows (D7)."""
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
+
+    from volna.views.columns import BOOTSTRAP_ROWS_PER_COLUMN
 
     columns = view()
-    entries = tuple(item(f"f{index}") for index in range(ROWS_PER_COLUMN + 1))
+    entries = tuple(item(f"f{index:02d}") for index in range(40))
+    columns.render((section(entries),))
+
+    window = Gtk.Window()
+    window.set_default_size(900, 800)
+    window.set_child(columns.widget)
+    window.present()
+
+    try:
+        assert _pump_until(
+            lambda: columns._rows_per_column > BOOTSTRAP_ROWS_PER_COLUMN
+        ), columns._rows_per_column
+
+        chunks = _columns(columns)
+        assert [entry.name for chunk in chunks for entry in chunk.items] == [
+            entry.name for entry in entries
+        ]
+        assert len(chunks[0].items) == columns._rows_per_column
+
+        # A full column reaches the band's bottom: the remainder is smaller
+        # than one row, not rows' worth of free space under the last element.
+        adjustment = columns._scroller.get_vadjustment()
+        assert adjustment is not None
+        assert adjustment.get_upper() <= adjustment.get_page_size()
+
+        mapped = [w for w in _by_class(columns._list, "volna-col") if w.get_mapped()]
+        rows = [
+            row for row in _by_class(mapped[0], "volna-col-item") if row.get_mapped()
+        ]
+        found, bounds = rows[-1].compute_bounds(columns._list)
+        assert found
+        gap = adjustment.get_page_size() - (bounds.get_y() + bounds.get_height())
+        row_height = columns._measured_height("volna-col-item")
+        assert 0 <= gap < row_height, (gap, row_height)
+    finally:
+        window.destroy()
+
+
+def test_a_taller_band_rechunks_the_columns(gtk_display, project_theme) -> None:
+    """Hiding a panel makes the band taller; the listing re-chunks (not just one).
+
+    A panel toggle is a height change, and the row count must follow it: a
+    stale chunking leaves every column short and the band's bottom empty.
+    """
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
+
+    from volna.views.columns import BOOTSTRAP_ROWS_PER_COLUMN
+
+    columns = view()
+    entries = tuple(item(f"f{index:02d}") for index in range(40))
+    columns.render((section(entries),))
+
+    band = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    band.append(columns.widget)
+    filler = Gtk.Box()
+    filler.set_size_request(-1, 300)
+    band.append(filler)
+
+    window = Gtk.Window()
+    window.set_default_size(900, 700)
+    window.set_child(band)
+    window.present()
+
+    try:
+        assert _pump_until(
+            lambda: 0 < columns._rows_per_column < BOOTSTRAP_ROWS_PER_COLUMN
+        ), columns._rows_per_column
+        short = columns._rows_per_column
+
+        filler.set_visible(False)
+
+        assert _pump_until(
+            lambda: columns._rows_per_column > BOOTSTRAP_ROWS_PER_COLUMN
+        ), (short, columns._rows_per_column)
+        assert len(_columns(columns)[0].items) == columns._rows_per_column
+    finally:
+        window.destroy()
+
+
+def test_flat_listing_keeps_headerless_columns(gtk_display) -> None:
+    from volna.views.columns import BOOTSTRAP_ROWS_PER_COLUMN
+
+    columns = view()
+    entries = tuple(item(f"f{index}") for index in range(BOOTSTRAP_ROWS_PER_COLUMN + 1))
 
     columns.render((section(entries),))
 
     assert columns.store.get_n_items() == 2
     assert [len(column.items) for column in _columns(columns)] == [
-        ROWS_PER_COLUMN,
+        BOOTSTRAP_ROWS_PER_COLUMN,
         1,
     ]
     assert all(column.header is None for column in _columns(columns))
@@ -164,13 +261,10 @@ def test_continuation_columns_keep_the_header_band_and_align_rows(
     gtk_display, project_theme
 ) -> None:
     """A continued section reads as one header band: rows start at one height."""
-    import time
-
     import gi
 
-    gi.require_version("GLib", "2.0")
     gi.require_version("Gtk", "4.0")
-    from gi.repository import GLib, Gtk
+    from gi.repository import Gtk
 
     columns = view()
     entries = tuple(item(f"f{index:02d}") for index in range(20))
@@ -181,14 +275,9 @@ def test_continuation_columns_keep_the_header_band_and_align_rows(
     window.set_child(columns.widget)
     window.present()
 
-    context = GLib.MainContext.default()
-    deadline = time.monotonic() + 5.0
-    while time.monotonic() < deadline:
-        while context.pending():
-            context.iteration(False)
-        if 0 < columns._rows_per_column < 6 and columns.store.get_n_items() > 2:
-            break
-        time.sleep(0.01)
+    assert _pump_until(
+        lambda: 0 < columns._rows_per_column < 6 and columns.store.get_n_items() > 2
+    )
 
     try:
         # Every visible column of the section, including the continuations,

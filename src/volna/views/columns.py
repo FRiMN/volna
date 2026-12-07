@@ -24,11 +24,22 @@ from .group_header import header_box  # noqa: E402
 from .item import ListingItem  # noqa: E402
 from .name_label import NameLabel  # noqa: E402
 
-# Upper bound of rows per column from the mockup (perColumn = 6). The actual
-# count is height-driven: an element that would fall below the visible band
-# continues in the next column to the right instead of producing a vertical
-# scrollbar (owner decision 2026-11-23, design/grouping.md D7).
-ROWS_PER_COLUMN = 6
+# Rows per column until the first row is allocated and can be measured.
+# The store must contain a column before the ListView lays out a row, and an
+# empty view has nothing to measure; this provisional chunking is replaced by
+# the measured, height-driven count on the next capacity check. Six is the
+# mockup's perColumn (design/grouping.md D7): it keeps the provisional store
+# small and the first frame plausible. It is not an estimate of the viewport.
+BOOTSTRAP_ROWS_PER_COLUMN = 6
+
+# The bottom panel's revealer slides for 120 ms. Re-chunking on every
+# intermediate allocation rebuilds the ListView's items inside the animation
+# and visibly stalls it, so a height change postpones the capacity check until
+# allocations have been stable for this long.
+_SETTLE_MS = 150
+
+# The first allocation is not an animation: correct the bootstrap quickly.
+_FIRST_CHECK_MS = 32
 
 # Gap between two rows inside a column (the column box's spacing).
 _ROW_GAP = px(2)
@@ -99,8 +110,8 @@ class ColumnsView(ListingView):
         )
         self.store = Gio.ListStore.new(ColumnGroup)
         self._sections: tuple[Section, ...] = ()
-        self._rows_per_column = ROWS_PER_COLUMN
-        self._capacity_scheduled = False
+        self._rows_per_column = BOOTSTRAP_ROWS_PER_COLUMN
+        self._capacity_source = 0
         self._capacity_attempts = 0
 
         factory = Gtk.SignalListItemFactory()
@@ -148,7 +159,7 @@ class ColumnsView(ListingView):
         self._populate()
         # Rows may have been re-measured (density, full names): check again
         # once the next frame has laid them out.
-        self._schedule_capacity_check()
+        self._schedule_capacity_check(immediate=True)
 
     def _populate(self) -> None:
         groups = self._chunks()
@@ -181,14 +192,16 @@ class ColumnsView(ListingView):
         return groups
 
     def _capacity(self) -> int:
-        """Rows that fit the band, capped by the mockup's six.
+        """Rows that fill the band.
 
         One row is measured after layout: multi-line names change its height,
         and the row is the unit that must not fall below the visible band.
+        The count is not capped: a short column would leave the band's bottom
+        empty, and a panel toggle or resize must re-chunk the listing.
         """
         row_height = self._measured_height("volna-col-item")
         if row_height <= 0:
-            return ROWS_PER_COLUMN
+            return BOOTSTRAP_ROWS_PER_COLUMN
 
         # The vertical adjustment's page size is the band actually visible to
         # the user (it already excludes a horizontal scrollbar); the widget
@@ -198,18 +211,49 @@ class ColumnsView(ListingView):
         if height <= 0:
             height = self._scroller.get_height()
         if height <= 0:
-            return ROWS_PER_COLUMN
+            return BOOTSTRAP_ROWS_PER_COLUMN
 
         grouped = any(section.header is not None for section in self._sections)
         header_height = (
             self._measured_height("volna-col-head") + _ROW_GAP if grouped else 0
         )
-        available = height - header_height
+        available = height - header_height - self._column_overhead()
         if available <= 0:
             return 1
 
-        capacity = available // (row_height + _ROW_GAP)
-        return max(1, min(ROWS_PER_COLUMN, capacity))
+        return max(1, available // (row_height + _ROW_GAP))
+
+    def _column_overhead(self) -> int:
+        """Height the ListView reserves around a column's rows.
+
+        The ListView measures an item as the column plus its item wrapper:
+        the wrapper contributes the GTK theme's padding, the column its own
+        from theme.css. Both scale with the desktop font, so the value is
+        measured from a laid-out column instead of copied from the stylesheet.
+        """
+        column = _find_by_class(self._list, "volna-col")
+        if column is None:
+            return 0
+
+        wrapper = column.get_parent()
+        if wrapper is None:
+            return 0
+
+        width = column.get_width() or self._scroller.get_width()
+        children: list[Gtk.Widget] = []
+        child = column.get_first_child()
+        while child is not None:
+            children.append(child)
+            child = child.get_next_sibling()
+        if not children:
+            return 0
+
+        content = sum(
+            child.measure(Gtk.Orientation.VERTICAL, width).minimum for child in children
+        ) + _ROW_GAP * (len(children) - 1)
+        wrapper_width = wrapper.get_width() or width
+        reserved = wrapper.measure(Gtk.Orientation.VERTICAL, wrapper_width).minimum
+        return max(0, reserved - content)
 
     def _measured_height(self, css_class: str) -> int:
         """The minimum height the ``ListView`` reserves for a row of a class.
@@ -230,25 +274,28 @@ class ColumnsView(ListingView):
 
         return found.measure(Gtk.Orientation.VERTICAL, width).minimum
 
-    def _on_height_changed(self, _height: int) -> None:
+    def _on_height_changed(self, _height: int, first: bool) -> None:
         self._capacity_attempts = 0
-        self._schedule_capacity_check()
+        self._schedule_capacity_check(immediate=first)
 
     def _on_map(self, *_args: object) -> None:
         self._capacity_attempts = 0
-        self._schedule_capacity_check()
+        self._schedule_capacity_check(immediate=True)
 
-    def _schedule_capacity_check(self) -> None:
-        if self._capacity_scheduled:
-            return
+    def _schedule_capacity_check(self, *, immediate: bool = False) -> None:
+        """Run the capacity check after the band's height settles.
 
-        self._capacity_scheduled = True
-        # A zero delay still runs before GTK's next layout in some cases; the
-        # short timeout runs after the frame that allocates the row widgets.
-        GLib.timeout_add(32, self._refresh_capacity)
+        A pending check is replaced: during the panel's slide every frame
+        re-schedules it, so no re-chunk runs until the animation ends.
+        """
+        if self._capacity_source:
+            GLib.source_remove(self._capacity_source)
+
+        delay = _FIRST_CHECK_MS if immediate else _SETTLE_MS
+        self._capacity_source = GLib.timeout_add(delay, self._refresh_capacity)
 
     def _refresh_capacity(self) -> bool:
-        self._capacity_scheduled = False
+        self._capacity_source = 0
         if not self._list.get_mapped():
             # A detached or not-yet-shown tab measures nothing; the height
             # callback schedules another check once it is on screen.
@@ -265,21 +312,24 @@ class ColumnsView(ListingView):
             return False
 
         self._rows_per_column = capacity
-        self._populate()
-        # A ListView caches its item height from the old chunking and does not
-        # always forget it on a store splice; resetting the model drops the
-        # pooled items so the new content height reaches the scroller.
-        self._reset_model()
+        self._rechunk()
         # The rebuilt rows may measure differently (a caption appears, CSS
         # settles): converge on the capacity that actually fits the band.
-        self._schedule_capacity_check()
+        self._schedule_capacity_check(immediate=True)
         return False
 
-    def _reset_model(self) -> None:
-        """Drop the ListView's pooled items after a re-chunk (height cache)."""
+    def _rechunk(self) -> None:
+        """Replace the store after a capacity change.
+
+        A fresh store and model drop the ListView's pooled items and their
+        cached height in one step. Splicing the existing store and then
+        resetting the model rebuilt every item twice.
+        """
         adjustment = self._scroller.get_hadjustment()
         offset = adjustment.get_value() if adjustment is not None else 0.0
-        self._list.set_model(None)
+
+        self.store = Gio.ListStore.new(ColumnGroup)
+        self.store.splice(0, 0, self._chunks())
         self._list.set_model(Gtk.NoSelection(model=self.store))
         if adjustment is not None:
             GLib.idle_add(self._restore_offset, adjustment, offset)
@@ -470,7 +520,9 @@ class _ColumnsListView(Gtk.ListView):
     GTK 4 has no ``size-allocate`` signal, so the height is read in the vfunc.
     """
 
-    def __init__(self, *, on_height: Callable[[int], None], **kwargs: object) -> None:
+    def __init__(
+        self, *, on_height: Callable[[int, bool], None], **kwargs: object
+    ) -> None:
         super().__init__(**kwargs)
         self._on_height = on_height
         self._height = 0
@@ -480,8 +532,9 @@ class _ColumnsListView(Gtk.ListView):
         if height == self._height:
             return
 
+        first = self._height == 0
         self._height = height
-        self._on_height(height)
+        self._on_height(height, first)
 
 
 def _setup_column(_factory: Gtk.SignalListItemFactory, item: Gtk.ListItem) -> None:

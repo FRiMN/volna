@@ -1017,12 +1017,13 @@ def test_flat_grid_cap_follows_the_width(gtk_display) -> None:
 
 def test_icon_texture_is_cached(gtk_display) -> None:
     """The same glyph at the same size decodes once and is shared by every tile."""
+    from volna.glyph import texture
     from volna.naming import content_icon
-    from volna.views.icons import _TILE_ICON, _icon_texture
+    from volna.views.icons import _TILE_ICON
 
     name = content_icon(False)
-    first = _icon_texture(name, _TILE_ICON)
-    second = _icon_texture(name, _TILE_ICON)
+    first = texture(name, _TILE_ICON)
+    second = texture(name, _TILE_ICON)
 
     assert first is second
     assert (first.get_width(), first.get_height()) == (_TILE_ICON, _TILE_ICON)

@@ -18,10 +18,10 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gsk", "4.0")
 gi.require_version("Graphene", "1.0")
 
-from gi.repository import Gdk, Gio, GLib, GObject, Graphene, Gsk, Gtk, Pango  # noqa: E402
+from gi.repository import Gio, GLib, GObject, Graphene, Gsk, Gtk, Pango  # noqa: E402
 
 from ..display import ColumnWidths, GroupAction, ViewMode  # noqa: E402
-from ..glyph import icon_path  # noqa: E402
+from ..glyph import texture  # noqa: E402
 from ..size import px  # noqa: E402
 from .base import ListingView, Section  # noqa: E402
 from .group_header import GroupHeader  # noqa: E402
@@ -31,12 +31,6 @@ from .name_label import NameLabel  # noqa: E402
 # Tile icon from the mockup at the default zoom: ``--tile-icon`` = 60 base px,
 # scaled by the wide preset (px()).
 _TILE_ICON = px(60)
-
-# Parsed icon textures, one per (glyph, pixel size). ``Gtk.Image.set_from_file``
-# still decodes the SVG (about 0.13 ms) on every call, so a tile that is filled
-# on each bind paid that cost per tile; the cache leaves only the paintable
-# assignment (issue #41). A handful of glyphs live here for the app's lifetime.
-_TEXTURES: dict[tuple[str, int], Gdk.Texture] = {}
 
 # ``GtkGridView:max-columns`` is both a layout cap and the multiplier of its
 # row pool (``30 * cap + 2 * cap + 1``). The flat grid therefore keeps the cap
@@ -732,20 +726,9 @@ def _make_tile() -> Gtk.Box:
     return tile
 
 
-def _icon_texture(name: str, size: int) -> Gdk.Texture:
-    """The shared texture for ``name`` at ``size``: decode each glyph once."""
-    key = (name, size)
-    texture = _TEXTURES.get(key)
-    if texture is None:
-        texture = Gdk.Texture.new_from_filename(str(icon_path(name, size)))
-        _TEXTURES[key] = texture
-
-    return texture
-
-
 def _fill_tile(tile: Gtk.Widget, entry: ListingItem, *, full_names: bool) -> None:
     picture, name, size, date = _children(tile)
-    picture.set_from_paintable(_icon_texture(entry.icon_name, _TILE_ICON))
+    picture.set_from_paintable(texture(entry.icon_name, _TILE_ICON))
     picture.set_pixel_size(_TILE_ICON)
     # The tile shows no other type cue, so give the glyph a name for AT.
     picture.update_property([Gtk.AccessibleProperty.LABEL], [entry.icon_label])

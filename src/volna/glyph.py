@@ -16,14 +16,20 @@ from pathlib import Path
 import gi
 
 gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
 
-from gi.repository import Gtk  # noqa: E402
+from gi.repository import Gdk, Gtk  # noqa: E402
 
 from .size import px  # noqa: E402
 
 ICONS_DIR = Path(__file__).resolve().parent / "icons"
 
 _ICON_SIZES: tuple[int, ...] | None = None
+
+# Decoded glyphs by (name, pixel size). ``Gtk.Image.set_from_file`` decodes the
+# SVG (about 0.13 ms) on every call, which a listing pays per row or tile bind;
+# the listing views cache the texture and only assign the paintable (issue #41).
+_TEXTURES: dict[tuple[str, int], Gdk.Texture] = {}
 
 
 def icon_sizes() -> tuple[int, ...]:
@@ -48,6 +54,17 @@ def nearest_icon_size(size: int) -> int:
 def icon_path(name: str, size: int = px(16)) -> Path:
     """Path to the ``name`` glyph, rendered at ``size`` px by ``icon()``."""
     return ICONS_DIR / str(nearest_icon_size(size)) / f"{name}.svg"
+
+
+def texture(name: str, size: int = px(16)) -> Gdk.Texture:
+    """The decoded ``name`` glyph at ``size``, shared by every caller."""
+    key = (name, size)
+    found = _TEXTURES.get(key)
+    if found is None:
+        found = Gdk.Texture.new_from_filename(str(icon_path(name, size)))
+        _TEXTURES[key] = found
+
+    return found
 
 
 def icon(name: str, size: int = px(16), *, dim: bool = False) -> Gtk.Image:

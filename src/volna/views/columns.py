@@ -17,10 +17,10 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 from ..display import ColumnWidths, GroupAction, ViewMode  # noqa: E402
-from ..glyph import icon_path  # noqa: E402
+from ..glyph import texture  # noqa: E402
 from ..size import px  # noqa: E402
 from .base import ListingView, Section  # noqa: E402
-from .group_header import header_box  # noqa: E402
+from .group_header import count_label, title_label  # noqa: E402
 from .item import ListingItem  # noqa: E402
 from .name_label import NameLabel  # noqa: E402
 
@@ -199,10 +199,11 @@ class ColumnsView(ListingView):
     def _capacity(self) -> int:
         """Rows that fill the band.
 
-        One row is measured after layout: multi-line names change its height,
-        and the row is the unit that must not fall below the visible band.
-        The count is not capped: a short column would leave the band's bottom
-        empty, and a panel toggle or resize must re-chunk the listing.
+        One row is measured after layout: the theme reserves two lines for the
+        name so every row has the same height, and the row is the unit that
+        must not fall below the visible band (issue #41). The count is not
+        capped: a short column would leave the band's bottom empty, and a panel
+        toggle or resize must re-chunk the listing.
         """
         row_height = self._measured_height("volna-col-item")
         if row_height <= 0:
@@ -382,47 +383,113 @@ class ColumnsView(ListingView):
         self, _factory: Gtk.SignalListItemFactory, item: Gtk.ListItem
     ) -> None:
         column = item.get_child()
-        child = column.get_first_child()
-        while child is not None:
-            following = child.get_next_sibling()
-            column.remove(child)
-            child = following
+        # The ListView recycles the column widget: keep its rows and only
+        # refresh them. Rebuilding a column's rows on every bind was the scroll
+        # cost on a 5k-file catalog (issue #41).
+        rows: list[Gtk.Widget] = column.volna_rows
+        rows_box: Gtk.Box = column.volna_rows_box
 
         group = item.get_item()
-        if group.header is not None:
-            # A column caption is narrow: the group summary does not fit there,
-            # so it keeps the compact item count (design/grouping.md §12). A
-            # split section keeps its total on the first caption.
-            count = group.count if group.count is not None else len(group.items)
-            caption = header_box(group.header, count, count_at_end=False)
-            caption.add_css_class("volna-col-head")
-            column.append(caption)
-        elif group.continued:
+        column.volna_group = group
+        column.volna_filled = False
+        if not column.volna_map_connected:
+            column.connect("map", self._on_column_map)
+            column.volna_map_connected = True
+
+        self._set_caption(column, group)
+
+        icon_size = _COLUMN_ICON_COMPACT if self._settings.compact else _COLUMN_ICON
+        while len(rows) < len(group.items):
+            row = self._make_row()
+            rows.append(row)
+            rows_box.append(row)
+            # A new row has no old content to reuse; give it the item it will
+            # show so the pool gets the right height even while unmapped.
+            self._fill_row(row, group.items[len(rows) - 1], icon_size)
+
+        while len(rows) > len(group.items):
+            rows_box.remove(rows.pop())
+
+        # The ListView binds up to 19 pooled columns per scroll tick, but only
+        # the visible ones need their rows filled; an unmapped column keeps the
+        # previous group's text (same uniform row height) until it maps. Filling
+        # all 19 columns was the scroll cost (issue #41).
+        if column.get_mapped():
+            self._fill_column_rows(column, group)
+
+    def _fill_column_rows(self, column: Gtk.Widget, group: ColumnGroup) -> None:
+        icon_size = _COLUMN_ICON_COMPACT if self._settings.compact else _COLUMN_ICON
+        for row, entry in zip(column.volna_rows, group.items, strict=True):
+            self._fill_row(row, entry, icon_size)
+
+        column.volna_filled = True
+
+    def _set_caption(self, column: Gtk.Widget, group: ColumnGroup) -> None:
+        """Show, hide and (only when visible) fill the column's caption band."""
+        band = column.volna_caption
+        column.volna_caption_group = group
+        column.volna_caption_filled = False
+        _clear_caption(band)
+
+        if group.header is None and not group.continued:
+            band.set_visible(False)
+            column.volna_caption_filled = True
+            return
+
+        band.set_visible(True)
+        if group.continued:
             # The band continues across the section, so a continuation column
             # aligns its first row with the first column's.
-            column.append(_empty_caption())
+            band.add_css_class("volna-col-head-continued")
+        else:
+            band.remove_css_class("volna-col-head-continued")
 
-        for entry in group.items:
-            column.append(self._row(entry))
+        if column.get_mapped():
+            self._fill_caption(column)
 
-    def _row(self, entry: ListingItem) -> Gtk.Widget:
+    @staticmethod
+    def _fill_caption(column: Gtk.Widget) -> None:
+        group = column.volna_caption_group
+        band = column.volna_caption
+        if group is None or group.header is None:
+            column.volna_caption_filled = True
+            return
+
+        # A column caption is narrow: the group summary does not fit there, so
+        # it keeps the compact item count (design/grouping.md §12). A split
+        # section keeps its total on the first caption.
+        count = group.count if group.count is not None else len(group.items)
+        # The count stays next to the title (count_at_end=False in header_box).
+        title = title_label(group.header)
+        band.append(title)
+        number = count_label(count)
+        number.set_halign(Gtk.Align.START)
+        band.append(number)
+        column.volna_caption_filled = True
+
+    def _on_column_map(self, column: Gtk.Widget) -> None:
+        if not column.volna_caption_filled:
+            self._fill_caption(column)
+
+        group = column.volna_group
+        if group is not None and not column.volna_filled:
+            self._fill_column_rows(column, group)
+
+    def _make_row(self) -> Gtk.Widget:
+        """A column row with one double-click handler that follows its item."""
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(10))
         row.add_css_class("volna-col-item")
         row.set_hexpand(True)
 
-        icon_size = _COLUMN_ICON_COMPACT if self._settings.compact else _COLUMN_ICON
-        picture = Gtk.Image.new_from_file(str(icon_path(entry.icon_name, icon_size)))
-        picture.set_pixel_size(icon_size)
+        picture = Gtk.Image()
         picture.set_halign(Gtk.Align.CENTER)
         picture.set_valign(Gtk.Align.CENTER)
-        # The row shows no other type cue, so give the glyph a name for AT.
-        picture.update_property([Gtk.AccessibleProperty.LABEL], [entry.icon_label])
+        row.append(picture)
 
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         text.set_hexpand(True)
 
         name = NameLabel()
-        name.set_name(entry.name)
         name.set_xalign(0)
         name.set_hexpand(True)
         # GTK CSS has no max-width: the char budget is what keeps the column's
@@ -438,62 +505,80 @@ class ColumnsView(ListingView):
         name.set_wrap(True)
         name.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
         name.set_justify(Gtk.Justification.LEFT)
-        name.set_lines(4 if self._settings.show_full_names else 2)
         name.add_css_class("volna-col-name")
-        if self._settings.show_full_names:
-            name.add_css_class("volna-col-name-full")
         text.append(name)
 
         # hexpand lets the label take the width the column has left (the icon
         # takes its own), so the date/size use the full text width and only
         # ellipsize when even that is not enough.
-        size = Gtk.Label(
-            label=entry.size_text, xalign=0, ellipsize=Pango.EllipsizeMode.END
-        )
+        size = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
         size.set_hexpand(True)
         size.add_css_class("volna-col-meta")
         text.append(size)
 
-        date = Gtk.Label(
-            label=entry.date_text, xalign=0, ellipsize=Pango.EllipsizeMode.END
-        )
+        date = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
         date.set_hexpand(True)
         date.add_css_class("volna-col-meta")
         text.append(date)
 
-        row.append(picture)
         row.append(text)
-        row.volna_item = entry
+        row.volna_picture = picture
+        row.volna_name = name
+        row.volna_size = size
+        row.volna_date = date
 
         # Rows have no GTK-level activate signal inside a column; a double
         # click on the row opens it (design D5: activation by double click).
+        # The handler reads ``volna_item`` because a recycled row must open the
+        # item it shows now, not the one it was created with.
         click = Gtk.GestureClick()
-        click.connect("pressed", self._on_row_pressed, entry)
+        click.connect("pressed", self._on_row_pressed)
         row.add_controller(click)
         return row
 
+    def _fill_row(self, row: Gtk.Widget, entry: ListingItem, icon_size: int) -> None:
+        picture = row.volna_picture
+        picture.set_from_paintable(texture(entry.icon_name, icon_size))
+        picture.set_pixel_size(icon_size)
+        # The row shows no other type cue, so give the glyph a name for AT.
+        picture.update_property([Gtk.AccessibleProperty.LABEL], [entry.icon_label])
+
+        name = row.volna_name
+        name.set_name(entry.name)
+        full = self._settings.show_full_names
+        if getattr(row, "volna_full_names", None) != full:
+            name.set_lines(4 if full else 2)
+            if full:
+                name.add_css_class("volna-col-name-full")
+            else:
+                name.remove_css_class("volna-col-name-full")
+            row.volna_full_names = full
+
+        row.volna_size.set_text(entry.size_text)
+        row.volna_date.set_text(entry.date_text)
+        row.volna_item = entry
+
     def _on_row_pressed(
         self,
-        _click: Gtk.GestureClick,
+        gesture: Gtk.GestureClick,
         n_press: int,
         _x: float,
         _y: float,
-        entry: ListingItem,
     ) -> None:
-        if n_press == 2:
-            self._on_activate(entry)
+        if n_press != 2:
+            return
+
+        item = getattr(gesture.get_widget(), "volna_item", None)
+        if item is not None:
+            self._on_activate(item)
 
 
-def _empty_caption() -> Gtk.Box:
-    """A caption-height band with no text (a continued section, D7)."""
-    band = Gtk.Box()
-    # The same classes as a real caption, minus its text: the border and the
-    # min-height are what keep every column's first row on one line.
-    band.add_css_class("volna-group-header")
-    band.add_css_class("volna-col-head")
-    band.add_css_class("volna-col-head-continued")
-
-    return band
+def _clear_caption(band: Gtk.Widget) -> None:
+    child = band.get_first_child()
+    while child is not None:
+        following = child.get_next_sibling()
+        band.remove(child)
+        child = following
 
 
 def _split(items: Sequence[ListingItem], size: int) -> list[tuple[ListingItem, ...]]:
@@ -546,4 +631,22 @@ class _ColumnsListView(Gtk.ListView):
 def _setup_column(_factory: Gtk.SignalListItemFactory, item: Gtk.ListItem) -> None:
     column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
     column.add_css_class("volna-col")
+
+    caption = Gtk.Box(spacing=px(8))
+    caption.add_css_class("volna-group-header")
+    caption.add_css_class("volna-col-head")
+    caption.set_visible(False)
+    column.append(caption)
+
+    rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
+    rows.set_hexpand(True)
+    column.append(rows)
+    column.volna_rows = []
+    column.volna_rows_box = rows
+    column.volna_caption = caption
+    column.volna_caption_group = None
+    column.volna_caption_filled = True
+    column.volna_group = None
+    column.volna_filled = False
+    column.volna_map_connected = False
     item.set_child(column)

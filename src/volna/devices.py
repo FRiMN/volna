@@ -1,8 +1,12 @@
-"""Mounted volumes: discovery for the left panel section «Устройства».
+"""Mounted volumes: discovery for the left panel sections «Устройства»/«Сеть».
 
 Pure data, no Gtk: the window renders the entries (``devices_panel``) and turns
 a row click into a navigation of the active tab. Volume discovery stays here so
 it can be tested without a display.
+
+Network filesystems are not local storage: they belong to «Сеть»
+(design/decisions/panels/network.md), so :func:`read_devices` skips them and
+:func:`network_mounts` returns them for the network section.
 """
 
 from __future__ import annotations
@@ -18,6 +22,30 @@ from typing import NamedTuple
 # else (block devices, /dev, /proc, /sys, /run, /tmp) is a pseudo mount, not a
 # device to browse.
 _STORAGE_ROOTS = ("/", "/home", "/mnt", "/run/media", "/media")
+# Filesystem types backed by a remote server: they are shown in «Сеть», not
+# «Устройства». ``sshfs`` appears as ``fuse.sshfs`` in /proc/mounts; the other
+# fuse entries (portal, gvfsd-fuse) are not network shares.
+NETWORK_FSTYPES = frozenset(
+    {
+        "9p",
+        "afs",
+        "ceph",
+        "cifs",
+        "davfs",
+        "davfs2",
+        "fuse.curlftpfs",
+        "fuse.davfs2",
+        "fuse.rclone",
+        "fuse.smbnetfs",
+        "fuse.sshfs",
+        "glusterfs",
+        "nfs",
+        "nfs4",
+        "smb3",
+        "smbfs",
+        "sshfs",
+    }
+)
 # Pseudo filesystems: never shown as a device.
 _PSEUDO_PREFIXES = (
     "/dev",
@@ -80,6 +108,16 @@ class Mount(NamedTuple):
         return self.fstype or Path(self.point).name
 
 
+def is_network_fs(fstype: str) -> bool:
+    """Whether ``fstype`` is a remote filesystem, i.e. belongs to «Сеть»."""
+    return fstype in NETWORK_FSTYPES
+
+
+def network_mounts() -> list[Mount]:
+    """Mounted network filesystems, sorted by mount point."""
+    return [mount for mount in _mounts() if is_network_fs(mount.fstype)]
+
+
 def read_devices() -> list[DeviceEntry]:
     """Mounted volumes on this machine: one entry per device number.
 
@@ -95,6 +133,11 @@ def read_devices() -> list[DeviceEntry]:
 
     for mount in mounts:
         point = mount.point
+        if is_network_fs(mount.fstype):
+            # Remote shares are the network section's rows
+            # (design/decisions/panels/network.md): a CIFS/NFS mount under
+            # /mnt is not local storage.
+            continue
         if not point.startswith(_STORAGE_ROOTS) and point != "/":
             continue
         if any(point.startswith(prefix) for prefix in _PSEUDO_PREFIXES):

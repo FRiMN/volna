@@ -38,8 +38,7 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from .core import ScanState  # noqa: E402
-from .devices import Mount, free_space, mount_for, read_devices  # noqa: E402
-from .devices_panel import DevicesPanel  # noqa: E402
+from .devices import Mount, free_space, mount_for  # noqa: E402
 from .display import (  # noqa: E402
     BUILTIN_PRESETS,
     DEFAULT_CAPABILITIES,
@@ -57,13 +56,18 @@ from .display import (  # noqa: E402
     ViewSettingsStore,
     settings_fields,
 )
-from .files_panel import FilesPanel  # noqa: E402
 from .geometry import edge_at as geometry_edge_at  # noqa: E402
 from .glyph import icon, icon_path  # noqa: E402
-from .history import recent_visits  # noqa: E402
-from .history_panel import HistoryPanel  # noqa: E402
 from .launch import Launcher, LaunchKind  # noqa: E402
 from .launch import activate as launch_entry  # noqa: E402
+from .sections import (  # noqa: E402
+    DevicesSection,
+    FilesSection,
+    HistorySection,
+    LeftSection,
+    NetworkSection,
+    PlacesSection,
+)
 from .settings_window import SettingsWindow  # noqa: E402
 from .size import px  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
@@ -452,10 +456,6 @@ class MainWindow(Gtk.ApplicationWindow):
         self.set_child(self._content())
         self.connect("close-request", self._on_close_request)
         self._open_tab(Path(start_path) if start_path is not None else Path.home())
-        if self._left_open and self._left_section == "files":
-            # A restored layout on «Файлы» opens the section, and opening it
-            # reveals the active directory (D34).
-            self._focus_active_directory(focus=False)
 
     # -- chrome -------------------------------------------------------
 
@@ -969,10 +969,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self._refresh_tab_widget(tab)
         self._update_nav_buttons()
         self._update_active_status()
-        if self._left_section == "history":
-            self._refresh_history()
-        elif self._left_section == "devices":
-            self._refresh_devices()
+        section = self._sections[self._left_section]
+        if section.follows_tab:
+            section.refresh(tab)
 
     def _update_nav_buttons(self) -> None:
         tab = self._active_tab
@@ -1316,7 +1315,6 @@ class MainWindow(Gtk.ApplicationWindow):
             "Показать активный каталог в дереве",
             self._focus_active_directory,
         )
-        self._files_focus_button.set_visible(self._left_section == "files")
         left_actions.append(self._files_focus_button)
         left_actions.append(icon_stub("refresh", tooltip="Обновить"))
         left_actions.append(icon_stub("more", tooltip="Действия"))
@@ -1406,20 +1404,32 @@ class MainWindow(Gtk.ApplicationWindow):
         # workspace, and the panel would take width from the editor.
         left_panel.set_hexpand(False)
 
-        # The body is a stack of sections: «Места» is still the design's empty
-        # placeholder (§6), «Файлы» is the directory tree,
-        # «История» lists the active tab's visits, «Устройства» lists the
-        # mounted volumes.
-        self._files_panel = FilesPanel(self._on_file_select)
-        self._history_panel = HistoryPanel(self._on_history_select)
-        self._devices_panel = DevicesPanel(self._on_device_select)
+        # The body is a stack of sections. Each section owns its page and its
+        # fill policy; the window only registers them under the ids stored in
+        # ``settings.json`` (design/decisions/panels/network.md).
+        self._files_section = FilesSection(self._on_file_select)
+        self._network_section = NetworkSection(
+            self._navigate_active_tab, self._show_status_note, self
+        )
+        self._sections: dict[str, LeftSection] = {
+            section.id: section
+            for section in (
+                PlacesSection(),
+                self._files_section,
+                HistorySection(self._on_history_select),
+                DevicesSection(self._on_device_select),
+                self._network_section,
+            )
+        }
+
         self._left_stack = Gtk.Stack()
         self._left_stack.set_vexpand(True)
-        self._left_stack.add_named(Gtk.Box(), "places")
-        self._left_stack.add_named(self._files_panel.widget, "files")
-        self._left_stack.add_named(self._history_panel.widget, "history")
-        self._left_stack.add_named(self._devices_panel.widget, "devices")
+        for section in self._sections.values():
+            self._left_stack.add_named(section.widget, section.id)
         self._left_stack.set_visible_child_name(self._left_section)
+        self._files_focus_button.set_visible(
+            self._sections[self._left_section].shows_locate
+        )
         left_panel.append(self._left_stack)
 
         self._left_panel = left_panel
@@ -1456,7 +1466,10 @@ class MainWindow(Gtk.ApplicationWindow):
     # -- panels ---------------------------------------------------------
 
     def _toggle_left_panel(self) -> None:
-        self._set_left_open(not self._left_open)
+        open_ = not self._left_open
+        self._set_left_open(open_)
+        if open_:
+            self._sections[self._left_section].on_open(self._active_tab)
 
     def _hide_left_panel(self) -> None:
         self._set_left_open(False)
@@ -1473,10 +1486,6 @@ class MainWindow(Gtk.ApplicationWindow):
         if not open_:
             # Focus was on a control in the header that is going away.
             self._rail_buttons[self._left_section].grab_focus()
-        elif self._left_section == "files":
-            # Opening the section is an explicit request to see where the
-            # active tab is (D34): the tree itself never follows tab switches.
-            self._focus_active_directory(focus=False)
 
     def _on_rail_clicked(self, section: str) -> None:
         """A rail button: show its section, or hide the panel already showing it."""
@@ -1486,6 +1495,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._set_left_section(section)
         self._set_left_open(True)
+        self._sections[section].on_open(self._active_tab)
 
     def _set_left_section(self, section: str) -> None:
         if section == self._left_section:
@@ -1498,15 +1508,8 @@ class MainWindow(Gtk.ApplicationWindow):
         self._left_title_button.update_property(
             [Gtk.AccessibleProperty.LABEL], [f"Свернуть панель «{title}»"]
         )
-        self._files_focus_button.set_visible(section == "files")
+        self._files_focus_button.set_visible(self._sections[section].shows_locate)
         self._sync_rail()
-
-        if section == "history":
-            self._refresh_history()
-        elif section == "devices":
-            self._refresh_devices()
-        elif section == "files" and self._left_open:
-            self._focus_active_directory(focus=False)
 
     def _sync_rail(self) -> None:
         """Name every section in the rail after the panel's section and state."""
@@ -1528,26 +1531,13 @@ class MainWindow(Gtk.ApplicationWindow):
 
         return f"{action} панель «{title}»"
 
-    def _refresh_history(self) -> None:
-        """Mirror the active tab's visits into the history section."""
-        tab = self._active_tab
-        if tab is None:
-            self._history_panel.show((), None)
-            return
-
-        self._history_panel.show(recent_visits(tab.history_entries), tab.path)
-
-    def _refresh_devices(self) -> None:
-        """Show the mounted volumes in the devices section."""
-        self._devices_panel.show(read_devices())
-
     def _focus_active_directory(self, *, focus: bool = True) -> None:
         """Reveal the active tab's directory in the files tree (D34)."""
         tab = self._active_tab
         if tab is None:
             return
 
-        self._files_panel.reveal(tab.path, focus=focus)
+        self._files_section.reveal(tab.path, focus=focus)
 
     def _on_file_select(self, path: Path) -> None:
         """A tree row: browse that directory in the active tab."""
@@ -1605,7 +1595,7 @@ class MainWindow(Gtk.ApplicationWindow):
         rail.set_vexpand(True)
 
         # («glyph», left panel section or None, tooltip). «Места», «Файлы»,
-        # «История» and «Устройства» own sections today; the rest stay
+        # «История», «Устройства» and «Сеть» own sections today; the rest stay
         # placeholders until their panels exist.
         items = [
             ("home", "places", "Места"),
@@ -1613,7 +1603,7 @@ class MainWindow(Gtk.ApplicationWindow):
             ("star", None, "Закладки"),
             ("clock", "history", "История"),
             ("drive", "devices", "Устройства"),
-            ("network", None, "Сеть"),
+            ("network", "network", "Сеть"),
             ("separator", None, ""),
             ("trash", None, "Корзина"),
         ]
@@ -1655,6 +1645,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._files_rail_button = self._rail_buttons["files"]
         self._history_rail_button = self._rail_buttons["history"]
         self._devices_rail_button = self._rail_buttons["devices"]
+        self._network_rail_button = self._rail_buttons["network"]
         self._sync_rail()
 
         return rail
@@ -1763,6 +1754,7 @@ class MainWindow(Gtk.ApplicationWindow):
             on_column_widths=self._on_column_widths,
             on_file_activated=self._on_file_activated,
         )
+        initial = not self._tabs
         self._tabs.append(tab)
         self._stack.add_child(tab.widget)
 
@@ -1770,11 +1762,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self._tab_widgets[tab] = widget
         self._tab_strip.append(widget)
 
-        self._activate(tab)
+        self._activate(tab, initial=initial)
         self._refresh_tab_controls()
         return tab
 
-    def _activate(self, tab: DirectoryTab) -> None:
+    def _activate(self, tab: DirectoryTab, *, initial: bool = False) -> None:
         if tab not in self._tab_widgets:
             return
 
@@ -1793,10 +1785,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self._update_active_status()
         self._update_nav_buttons()
         self._view_panel.sync()
-        if self._left_section == "history":
-            self._refresh_history()
-        elif self._left_section == "devices":
-            self._refresh_devices()
+        section = self._sections[self._left_section]
+        if initial or section.follows_tab:
+            section.refresh(tab)
         self._reveal_tab(tab)
 
     def _reveal_tab(self, tab: DirectoryTab) -> None:
@@ -1905,6 +1896,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self._status_sep.set_visible(bool(device) and free is not None)
 
     def _on_close_request(self, *_args: object) -> bool:
+        for section in self._sections.values():
+            section.close()
+
         if self._note_timeout is not None:
             GLib.source_remove(self._note_timeout)
             self._note_timeout = None

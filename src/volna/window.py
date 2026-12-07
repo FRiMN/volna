@@ -37,9 +37,9 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Pango", "1.0")
 
-from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from .core import ScanState  # noqa: E402
+from .core import Event, ScanState  # noqa: E402
 from .devices import Mount, free_space, mount_for  # noqa: E402
 from .display import (  # noqa: E402
     BUILTIN_PRESETS,
@@ -60,6 +60,8 @@ from .display import (  # noqa: E402
 )
 from .geometry import edge_at as geometry_edge_at  # noqa: E402
 from .glyph import icon, icon_path  # noqa: E402
+from .journal import Journal, Level, MemoryJournalStore  # noqa: E402
+from .journal_panel import JournalPanel  # noqa: E402
 from .launch import Launcher, LaunchKind  # noqa: E402
 from .launch import activate as launch_entry  # noqa: E402
 from .sections import (  # noqa: E402
@@ -93,6 +95,7 @@ from .view_panel.preset_dialogs import (  # noqa: E402
 from .view_panel.presets import PresetsSection  # noqa: E402
 from .views.format import format_counters, format_size  # noqa: E402
 from .views.item import ListingItem  # noqa: E402
+from .widgets import hbox, icon_button, icon_stub, label, vbox  # noqa: E402
 
 _POINTER_CURSOR = Gdk.Cursor.new_from_name("pointer", None)
 
@@ -117,6 +120,11 @@ def _downloads_path() -> Path:
     return home / "Downloads"
 
 
+def _launch_detail(path: Path, reason: str) -> str:
+    """The journal's technical field: the full path and the reason, if any."""
+    return f"{path}: {reason}" if reason else str(path)
+
+
 def _status_text(state: ScanState, *, trash: bool = False) -> str:
     if state is ScanState.SCANNING:
         return "Сканирование…"
@@ -125,30 +133,6 @@ def _status_text(state: ScanState, *, trash: bool = False) -> str:
             "Не удалось прочитать корзину" if trash else "Не удалось прочитать каталог"
         )
     return "Готово."
-
-
-def label(
-    text: str,
-    css_class: str | None = None,
-    *,
-    ellipsize: bool = False,
-) -> Gtk.Label:
-    widget = Gtk.Label(label=text)
-    widget.set_halign(Gtk.Align.START)
-    widget.set_valign(Gtk.Align.CENTER)
-    if css_class:
-        widget.add_css_class(css_class)
-    if ellipsize:
-        widget.set_ellipsize(Pango.EllipsizeMode.END)
-    return widget
-
-
-def hbox(spacing: int = 0) -> Gtk.Box:
-    return Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=spacing)
-
-
-def vbox(spacing: int = 0) -> Gtk.Box:
-    return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing)
 
 
 def make_clickable(widget: Gtk.Widget, callback: Callable[[], None]) -> None:
@@ -191,60 +175,6 @@ def vertical_separator() -> Gtk.Box:
     separator.set_margin_start(px(6))
     separator.set_margin_end(px(6))
     return separator
-
-
-def icon_stub(
-    name: str,
-    *,
-    size: int = px(24),
-    icon_size: int = px(16),
-    tooltip: str | None = None,
-    extra_class: str | None = None,
-    dim: bool = False,
-) -> Gtk.CenterBox:
-    """Non-interactive control placeholder: a fixed box with a 1:1 icon."""
-    # Gtk.Box packs a horizontal child at its natural width, so a glyph in a
-    # fixed-size stub would hug the left edge of the hit area; CenterBox keeps
-    # it in the middle.
-    box = Gtk.CenterBox()
-    box.add_css_class("volna-icon")
-    if extra_class:
-        box.add_css_class(extra_class)
-    box.set_size_request(size, size)
-    box.set_halign(Gtk.Align.CENTER)
-    box.set_valign(Gtk.Align.CENTER)
-    box.set_center_widget(icon(name, icon_size, dim=dim))
-    if tooltip:
-        box.set_tooltip_text(tooltip)
-    return box
-
-
-def icon_button(
-    name: str,
-    tooltip: str,
-    callback: Callable[[], None],
-    *,
-    size: int | None = None,
-    icon_size: int | None = None,
-    extra_class: str | None = None,
-    active: bool = False,
-) -> Gtk.Button:
-    """An icon-only button with a hit area and an accessible name."""
-    button = Gtk.Button()
-    button.add_css_class("volna-icon")
-    if extra_class:
-        button.add_css_class(extra_class)
-    hit = px(24) if size is None else size
-    button.set_size_request(hit, hit)
-    button.set_valign(Gtk.Align.CENTER)
-    button.set_tooltip_text(tooltip)
-    # Icon-only buttons need an accessible name: tooltips are not exposed as one.
-    button.update_property([Gtk.AccessibleProperty.LABEL], [tooltip])
-    button.set_child(icon(name, px(16) if icon_size is None else icon_size))
-    if active:
-        button.add_css_class("is-active")
-    button.connect("clicked", lambda _button: callback())
-    return button
 
 
 def nav_button(
@@ -423,6 +353,7 @@ class MainWindow(Gtk.ApplicationWindow):
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
         startup_issues: tuple[str, ...] = (),
         preset_store: PresetStore | None = None,
+        journal: Journal | None = None,
         launcher: Launcher | None = None,
         restorer: Callable[[Sequence[RestoreTarget]], Sequence[RestoreResult]]
         | None = None,
@@ -479,9 +410,12 @@ class MainWindow(Gtk.ApplicationWindow):
         self._trash_refresh_timeout: int | None = None
         self._closing = False
         self._trash_note: str | None = None
+        self._journal = journal or Journal(MemoryJournalStore())
         self._preset_store = preset_store or MemoryPresetStore()
         preset_document = self._preset_store.load()
         self._startup_issues = startup_issues + preset_document.issues
+        for issue in self._startup_issues:
+            self._journal.record(Level.WARNING, "settings", issue)
         self._presets = PresetBook(preset_document.presets)
         initial_preset = self._presets.preset_for(self._initial_settings, capabilities)
         self._presets.select(initial_preset.id if initial_preset is not None else None)
@@ -493,6 +427,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self._empty_dialog = EmptyTrashDialog(self)
         self._settings_window: SettingsWindow | None = None
         self._view_panel = self._create_view_panel()
+        self._journal_panel = JournalPanel(
+            self._journal, parent=self, on_message=self._show_status_note
+        )
+        self._bottom_view = "ops"
 
         self._install_actions()
         self.set_child(self._content())
@@ -735,6 +673,12 @@ class MainWindow(Gtk.ApplicationWindow):
         saved = self._preset_store.save(self._presets.custom)
         if not saved:
             _LOG.warning("cannot save presets; they stay in memory")
+            self._journal.record(
+                Level.WARNING,
+                "settings",
+                "Не удалось сохранить пресеты",
+                "изменения останутся только в памяти",
+            )
         return saved
 
     def _report_preset_saved(self, done: str) -> None:
@@ -994,14 +938,43 @@ class MainWindow(Gtk.ApplicationWindow):
             self._active_tab.go_up()
 
     def _on_file_activated(self, path: Path, directory: Path) -> None:
-        """Open or run a listing file and tell the user what happened."""
+        """Open or run a listing file and tell the user what happened.
+
+        Only a refusal or a failure goes to the journal: success is visible in
+        the opened window or the started process, and a row per open would fill
+        the feed with actions the user just took.
+        """
         result = self._launcher(path, directory)
         if result.kind is LaunchKind.RAN:
             self._show_status_note(f"Запущен: {path.name}")
         elif result.kind is LaunchKind.OPEN_FAILED:
+            self._journal.record(
+                Level.ERROR,
+                "launch",
+                f"Не удалось открыть: {path.name}",
+                _launch_detail(path, result.detail),
+            )
             self._show_status_note(f"Не удалось открыть: {path.name}")
         elif result.kind is LaunchKind.RUN_FAILED:
+            self._journal.record(
+                Level.ERROR,
+                "launch",
+                f"Не удалось запустить: {path.name}",
+                _launch_detail(path, result.detail),
+            )
             self._show_status_note(f"Не удалось запустить: {path.name}")
+
+    def _record_scan_error(self, tab: DirectoryTab, error: BaseException) -> None:
+        """One failed read is one journal row; the status bar stays generic."""
+        if is_trash_location(tab.path):
+            message = "Не удалось прочитать корзину"
+        else:
+            message = f"Не удалось прочитать каталог: {tab.location_label}"
+        self._journal.record(Level.ERROR, "scan", message, str(error))
+
+    def _network_error(self, text: str) -> None:
+        self._journal.record(Level.ERROR, "network", text)
+        self._show_status_note(text)
 
     def _on_tab_navigated(self, tab: DirectoryTab) -> None:
         """Mirror a tab's new location in the toolbar (back/forward/up too)."""
@@ -1457,7 +1430,10 @@ class MainWindow(Gtk.ApplicationWindow):
         # ``settings.json`` (design/decisions/panels/network.md).
         self._files_section = FilesSection(self._on_file_select)
         self._network_section = NetworkSection(
-            self._navigate_active_tab, self._show_status_note, self
+            self._navigate_active_tab,
+            self._show_status_note,
+            self,
+            on_error=self._network_error,
         )
         self._sections: dict[str, LeftSection] = {
             section.id: section
@@ -1641,6 +1617,12 @@ class MainWindow(Gtk.ApplicationWindow):
             )
         except GLib.Error as exc:
             _LOG.warning("cannot monitor the trash: %r", exc.message)
+            self._journal.record(
+                Level.WARNING,
+                "app",
+                "Не удалось следить за корзиной",
+                exc.message,
+            )
             return
 
         monitor.connect("changed", self._on_trash_monitor_changed)
@@ -1818,6 +1800,9 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._bottom_open = open_
         self._bottom_revealer.set_reveal_child(open_)
+        self._journal_panel.controls.set_visible(
+            open_ and self._bottom_view == "journal"
+        )
 
         glyph, text = self._bottom_toggle_state()
         self._bottom_toggle.set_child(icon(glyph, px(16)))
@@ -1933,23 +1918,33 @@ class MainWindow(Gtk.ApplicationWindow):
         header.add_css_class("volna-bottom-header")
         header.set_size_request(-1, px(40))
 
+        self._bottom_tab_buttons: dict[str, Gtk.Button] = {}
         tabs = hbox(0)
-        tabs.append(self._bottom_tab("Операции", active=True))
-        tabs.append(self._bottom_tab("Журнал"))
+        tabs.append(self._bottom_tab("Операции", "ops", active=True))
+        tabs.append(self._bottom_tab("Журнал", "journal"))
         header.set_start_widget(tabs)
+
+        controls = self._journal_panel.controls
+        controls.set_visible(False)
 
         actions = hbox(px(8))
         actions.set_margin_end(px(6))
+        actions.append(controls)
         glyph, text = self._bottom_toggle_state()
         self._bottom_toggle = icon_button(glyph, text, self._toggle_bottom_panel)
         actions.append(self._bottom_toggle)
-        actions.append(icon_stub("more", tooltip="Действия"))
+        self._bottom_more = icon_stub("more", tooltip="Действия")
+        actions.append(self._bottom_more)
         header.set_end_widget(actions)
 
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        content = Gtk.Stack()
         content.add_css_class("volna-bottom-content")
         content.set_size_request(-1, px(140))
+        content.add_named(self._operations_pane(), "ops")
+        content.add_named(self._journal_panel.widget, "journal")
+        content.set_visible_child_name(self._bottom_view)
 
+        self._bottom_stack = content
         self._bottom_content = content
         self._bottom_revealer = Gtk.Revealer()
         self._bottom_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
@@ -1961,13 +1956,42 @@ class MainWindow(Gtk.ApplicationWindow):
         bottom.append(self._bottom_revealer)
         return bottom
 
-    def _bottom_tab(self, text: str, *, active: bool = False) -> Gtk.Box:
-        tab = hbox(0)
+    def _bottom_tab(self, text: str, view: str, *, active: bool = False) -> Gtk.Button:
+        tab = Gtk.Button(label=text)
+        tab.set_has_frame(False)
         tab.add_css_class("volna-bottom-tab")
         if active:
             tab.add_css_class("is-active")
-        tab.append(label(text))
+        tab.connect("clicked", lambda _button: self._select_bottom_tab(view))
+        self._bottom_tab_buttons[view] = tab
         return tab
+
+    def _select_bottom_tab(self, view: str) -> None:
+        if view != self._bottom_view:
+            self._bottom_view = view
+            for key, button in self._bottom_tab_buttons.items():
+                if key == view:
+                    button.add_css_class("is-active")
+                else:
+                    button.remove_css_class("is-active")
+            self._bottom_stack.set_visible_child_name(view)
+            self._bottom_more.set_visible(view != "journal")
+
+        if not self._bottom_open:
+            # Choosing a tab is a request for its content, not just a label:
+            # a collapsed panel opens instead of switching invisibly.
+            self._set_bottom_open(True)
+        else:
+            self._journal_panel.controls.set_visible(self._bottom_view == "journal")
+        if self._bottom_view == "journal":
+            self._journal_panel.activate()
+
+    def _operations_pane(self) -> Gtk.Widget:
+        pane = Gtk.CenterBox()
+        hint = label("Операций пока нет.", "volna-journal-empty")
+        hint.set_halign(Gtk.Align.CENTER)
+        pane.set_center_widget(hint)
+        return pane
 
     def _statusbar(self) -> Gtk.Box:
         status = hbox(px(12))
@@ -2030,6 +2054,12 @@ class MainWindow(Gtk.ApplicationWindow):
             on_file_activated=self._on_file_activated,
             on_restore=self._request_restore,
             trash_uri=self._trash_uri,
+        )
+        tab.model.subscribe(
+            Event.ERROR,
+            lambda error, _generation, created=tab: self._record_scan_error(
+                created, error
+            ),
         )
         initial = not self._tabs
         self._tabs.append(tab)
@@ -2310,6 +2340,26 @@ class MainWindow(Gtk.ApplicationWindow):
                 result.error,
             )
 
+        failures = [result for result in results if not result.restored]
+        if not failures:
+            level = Level.INFO
+        elif len(failures) < len(results):
+            level = Level.WARNING
+        else:
+            level = Level.ERROR
+        detail = ""
+        if len(results) == 1 and failures:
+            detail = failures[0].error or ""
+        self._journal.record(level, "trash", restore_summary(results), detail)
+        if len(results) > 1:
+            for result in failures:
+                self._journal.record(
+                    Level.ERROR,
+                    "trash",
+                    f"Не удалось восстановить: {result.target.name}",
+                    result.error or "",
+                )
+
         self._trash_note = restore_summary(results)
         self._update_active_status()
         self._start_trash_probe()
@@ -2358,11 +2408,15 @@ class MainWindow(Gtk.ApplicationWindow):
         ).start()
 
     def _run_empty(self) -> None:
+        results: tuple[EmptyResult, ...] | None
+        failure = ""
         try:
             results = tuple(self._emptier(self._trash_uri))
-        except Exception:  # noqa: BLE001 — surfaced as a status note
+        except Exception as exc:  # noqa: BLE001 — surfaced as a status note
             _LOG.exception("empty trash failed")
             note = "Не удалось очистить корзину"
+            results = None
+            failure = str(exc)
         else:
             for result in results:
                 if result.removed:
@@ -2374,9 +2428,14 @@ class MainWindow(Gtk.ApplicationWindow):
                 )
             note = empty_summary(results)
 
-        GLib.idle_add(self._on_empty_done, note)
+        GLib.idle_add(self._on_empty_done, note, results, failure)
 
-    def _on_empty_done(self, note: str) -> bool:
+    def _on_empty_done(
+        self,
+        note: str,
+        results: Sequence[EmptyResult] | None,
+        failure: str = "",
+    ) -> bool:
         if self._closing:
             return False
 
@@ -2384,6 +2443,29 @@ class MainWindow(Gtk.ApplicationWindow):
         for tab in self._tabs:
             if is_trash_location(tab.path):
                 tab.reload()
+
+        if results is None:
+            self._journal.record(Level.ERROR, "trash", note, failure)
+        else:
+            failures = [result for result in results if not result.removed]
+            if not failures:
+                level = Level.INFO
+            elif len(failures) < len(results):
+                level = Level.WARNING
+            else:
+                level = Level.ERROR
+            detail = ""
+            if len(results) == 1 and failures:
+                detail = failures[0].error or ""
+            self._journal.record(level, "trash", note, detail)
+            if len(results) > 1:
+                for result in failures:
+                    self._journal.record(
+                        Level.ERROR,
+                        "trash",
+                        f"Не удалось удалить: {result.target.name}",
+                        result.error or "",
+                    )
 
         self._trash_note = note
         self._update_active_status()
@@ -2455,6 +2537,12 @@ class MainWindow(Gtk.ApplicationWindow):
             tab.view_settings, self._column_widths, self._panel_state()
         ):
             _LOG.warning("cannot save the window state; the session keeps it")
+            self._journal.record(
+                Level.WARNING,
+                "settings",
+                "Не удалось сохранить настройки",
+                "изменения останутся только в памяти",
+            )
 
     def _hairline(self, *, strong: bool = False) -> Gtk.Box:
         line = Gtk.Box()

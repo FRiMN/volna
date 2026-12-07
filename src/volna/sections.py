@@ -135,9 +135,12 @@ class NetworkSection(LeftSection):
         on_open_path: Callable[[Path], None],
         on_note: Callable[[str], None],
         parent: Gtk.Window,
+        *,
+        on_error: Callable[[str], None] | None = None,
     ) -> None:
         self._on_open_path = on_open_path
         self._on_note = on_note
+        self._on_error = on_error or on_note
         self._parent = parent
         self.panel = NetworkPanel(self._on_select)
         super().__init__("network", self.panel.widget)
@@ -199,6 +202,8 @@ class NetworkSection(LeftSection):
         self._loading = False
         self._clear_timeout()
         self.panel.show(view)
+        if view.error:
+            self._on_error(view.error)
         return False
 
     def _slow(self, request: int) -> bool:
@@ -208,6 +213,7 @@ class NetworkSection(LeftSection):
             return False
 
         self._loading = False
+        self._on_error("Сеть не отвечает")
         self.panel.show_message(
             "Сеть не отвечает",
             "GVfs не ответил за 20 секунд. Откройте раздел ещё раз, чтобы повторить.",
@@ -235,11 +241,11 @@ class NetworkSection(LeftSection):
             return
 
         if error:
-            self._on_note(error)
+            self._on_error(error)
             return
 
         if path is None or not path.is_dir():
-            self._on_note("Подключённая папка недоступна")
+            self._on_error("Подключённая папка недоступна")
             return
 
         self._on_open_path(path)

@@ -94,6 +94,8 @@ def _main_window(
     restorer=None,
     emptier=None,
     trash_probe=None,
+    journal=None,
+    startup_issues=(),
 ):
     from volna.display import MemoryViewSettingsStore, ViewSettings
     from volna.launch import LaunchKind, LaunchResult
@@ -119,6 +121,8 @@ def _main_window(
         settings_store=MemoryViewSettingsStore(),
         # Never call the desktop from a widget test: only opener tests may.
         launcher=launcher or opened,
+        journal=journal,
+        startup_issues=startup_issues,
         **extra,
     )
 
@@ -2809,4 +2813,190 @@ def test_empty_trash_failure_keeps_the_status_note(gtk_display, tmp_path: Path) 
         )
         assert window._empty_dialog.is_open is False
     finally:
+        _close(window)
+
+
+def test_a_failed_launch_lands_in_the_journal(gtk_display, tmp_path: Path) -> None:
+    from volna.journal import Journal, Level, MemoryJournalStore
+    from volna.launch import LaunchKind, LaunchResult
+
+    journal = Journal(MemoryJournalStore())
+
+    def failing(_path: Path, _directory: Path) -> LaunchResult:
+        return LaunchResult(LaunchKind.OPEN_FAILED, "no default application")
+
+    window = _main_window(tmp_path, launcher=failing, journal=journal)
+    try:
+        window.present()
+        _pump_seconds(0.3)
+        target = tmp_path / "report.pdf"
+        target.write_text("x", encoding="utf-8")
+
+        window._on_file_activated(target, tmp_path)
+
+        events = journal.events()
+        assert len(events) == 1
+        assert events[0].level is Level.ERROR
+        assert events[0].source == "launch"
+        assert events[0].message == "Не удалось открыть: report.pdf"
+        assert events[0].detail == f"{target}: no default application"
+
+        window._bottom_tab_buttons["journal"].emit("clicked")
+        _pump_seconds(0.2)
+
+        panel = window._journal_panel
+        assert window._bottom_stack.get_visible_child_name() == "journal"
+        assert panel.controls.get_visible()
+        assert panel._rows.get_n_items() == 1
+        assert panel._count_label.get_text() == "1 событие · 1 ошибка"
+
+        window._bottom_toggle.emit("clicked")
+        _pump_seconds(0.2)
+        assert not panel.controls.get_visible()
+        window._bottom_toggle.emit("clicked")
+        _pump_seconds(0.2)
+        assert panel.controls.get_visible()
+
+        window._bottom_toggle.emit("clicked")
+        _pump_seconds(0.2)
+        assert not window._bottom_open
+        window._bottom_tab_buttons["journal"].emit("clicked")
+        _pump_seconds(0.2)
+        assert window._bottom_open
+        assert panel.controls.get_visible()
+
+        window._bottom_tab_buttons["ops"].emit("clicked")
+        _pump_seconds(0.2)
+        assert not panel.controls.get_visible()
+        assert window._bottom_stack.get_visible_child_name() == "ops"
+    finally:
+        _close(window)
+
+
+def test_startup_settings_issues_are_journaled(gtk_display, tmp_path: Path) -> None:
+    from volna.journal import Journal, Level, MemoryJournalStore
+
+    journal = Journal(MemoryJournalStore())
+    window = _main_window(
+        tmp_path,
+        journal=journal,
+        startup_issues=("Файл настроек повреждён",),
+    )
+    try:
+        events = journal.events()
+        assert len(events) == 1
+        assert events[0].level is Level.WARNING
+        assert events[0].source == "settings"
+        assert events[0].message == "Файл настроек повреждён"
+    finally:
+        _close(window)
+
+
+def test_a_directory_read_error_is_journaled(gtk_display, tmp_path: Path) -> None:
+    import os
+
+    from volna.journal import Journal, Level, MemoryJournalStore
+
+    if os.getuid() == 0:
+        pytest.skip("root reads any directory")
+
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0o000)
+    journal = Journal(MemoryJournalStore())
+    window = _main_window(locked, journal=journal)
+    try:
+        window.present()
+        assert _pump_until(
+            lambda: any(event.source == "scan" for event in journal.events())
+        )
+
+        event = next(event for event in journal.events() if event.source == "scan")
+        assert event.level is Level.ERROR
+        assert event.message == f"Не удалось прочитать каталог: {locked}"
+        assert event.detail
+    finally:
+        locked.chmod(0o700)
+        _close(window)
+
+
+def test_clearing_the_journal_from_the_header(gtk_display, tmp_path: Path) -> None:
+    from volna.journal import Journal, Level, MemoryJournalStore
+
+    journal = Journal(MemoryJournalStore())
+    journal.record(Level.WARNING, "settings", "Не удалось сохранить пресеты")
+    window = _main_window(tmp_path, journal=journal)
+    try:
+        window.present()
+        _pump_seconds(0.2)
+        window._bottom_tab_buttons["journal"].emit("clicked")
+        _pump_seconds(0.2)
+
+        panel = window._journal_panel
+        panel._clear.emit("clicked")
+        assert panel._dialog.is_open
+        panel._dialog._confirm.emit("clicked")
+        _pump_seconds(0.2)
+
+        assert [event.message for event in journal.events()] == ["Журнал очищен"]
+        assert panel._rows.get_n_items() == 1
+    finally:
+        _close(window)
+
+
+def test_successful_opens_and_runs_are_not_journaled(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.journal import Journal, MemoryJournalStore
+    from volna.launch import LaunchKind, LaunchResult
+
+    journal = Journal(MemoryJournalStore())
+    outcomes = [LaunchResult(LaunchKind.OPENED), LaunchResult(LaunchKind.RAN)]
+
+    def happy(_path: Path, _directory: Path) -> LaunchResult:
+        return outcomes.pop(0)
+
+    window = _main_window(tmp_path, launcher=happy, journal=journal)
+    try:
+        window.present()
+        _pump_seconds(0.2)
+        target = tmp_path / "report.pdf"
+        target.write_text("x", encoding="utf-8")
+
+        window._on_file_activated(target, tmp_path)
+        window._on_file_activated(target, tmp_path)
+
+        assert journal.events() == ()
+    finally:
+        _close(window)
+
+
+def test_the_journal_context_menu_opens_on_a_real_right_click(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.journal import Journal, Level, MemoryJournalStore
+
+    journal = Journal(MemoryJournalStore())
+    journal.record(Level.ERROR, "launch", "Не удалось открыть: report.pdf", "boom")
+    window = _main_window(tmp_path, journal=journal)
+    try:
+        window.present()
+        _pump_seconds(0.3)
+        window._bottom_tab_buttons["journal"].emit("clicked")
+        _pump_seconds(0.3)
+
+        rows = _by_class(window, "volna-journal-row")
+        assert rows
+        x, y = _root_point(window, rows[0])
+        _fake_click(x, y, button=3)
+        _pump_seconds(0.3)
+
+        panel = window._journal_panel
+        assert panel._context_menu.is_open
+        popover = panel._context_menu.popover
+        assert popover is not None
+        labels = _by_class(popover, "volna-menu-label")
+        assert [label.get_text() for label in labels] == ["Копировать"]
+    finally:
+        window._journal_panel._context_menu.close()
         _close(window)

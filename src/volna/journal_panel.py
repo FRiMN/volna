@@ -1,0 +1,689 @@
+"""The bottom panel's «Журнал» tab: the event feed, search and clearing.
+
+The panel is a renderer for :class:`volna.journal.Journal`: rows are built from
+the event feed, the search and the error filter narrow the same list, and the
+clear action asks first, because a journal cleared by accident is evidence
+lost. The journal's persistence and retention live in :mod:`volna.journal`;
+this module owns only presentation and the clear confirmation.
+
+A list, not a wall of labels: the journal keeps history from previous sessions
+and may hold thousands of rows, so ``Gtk.ListView`` virtualises the rendering.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+
+from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
+
+from .dialogs import dialog_button, dialog_card, escape_cancels  # noqa: E402
+from .journal import Event, Journal, Level, source_label  # noqa: E402
+from .size import px  # noqa: E402
+from .widgets import hbox, icon_button, label, vbox  # noqa: E402
+
+_LEVEL_TEXT = {
+    Level.INFO: "",
+    Level.WARNING: "Внимание",
+    Level.ERROR: "Ошибка",
+}
+
+
+def _plural(count: int, one: str, few: str, many: str) -> str:
+    """Russian plural form for a count, e.g. ``3 события``."""
+    if count % 10 == 1 and count % 100 != 11:
+        word = one
+    elif 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:
+        word = few
+    else:
+        word = many
+    return f"{count} {word}"
+
+
+def _events_text(count: int) -> str:
+    return _plural(count, "событие", "события", "событий")
+
+
+def _errors_text(count: int) -> str:
+    return _plural(count, "ошибка", "ошибки", "ошибок")
+
+
+class JournalRow(GObject.Object):
+    """One row of the feed: the event plus its rendered searchable text."""
+
+    __gtype_name__ = "VolnaJournalRow"
+
+    def __init__(self, event: Event) -> None:
+        super().__init__()
+        self.event = event
+        self.time_text = event.time.astimezone().strftime("%d.%m %H:%M:%S")
+        self.source_text = source_label(event.source)
+        self.level_text = _LEVEL_TEXT[event.level]
+        self.accessible = (
+            f"{self.level_text}, {self.source_text}: {event.message}"
+            if self.level_text
+            else f"{self.source_text}: {event.message}"
+        )
+        self.search_text = " ".join(
+            part.casefold()
+            for part in (
+                self.level_text,
+                self.source_text,
+                event.message,
+                event.detail,
+            )
+            if part
+        )
+
+    def copy_text(self) -> str:
+        text = f"[{self.time_text}] {self.source_text} — {self.event.message}"
+        if self.event.detail:
+            text += f"\n{self.event.detail}"
+        return text
+
+
+class _JournalFilter:
+    """The search field, the error toggle and the filtered view of the rows.
+
+    The widgets are the inputs of this filter, so they live with the predicate
+    and the model. The panel places the controls and reacts to a change through
+    ``on_changed``: counters, empty state and scroll belong to the feed view,
+    not to the predicate.
+    """
+
+    def __init__(
+        self,
+        rows: Gio.ListStore,
+        on_changed: Callable[[], None],
+    ) -> None:
+        self._query = ""
+        self._errors_only = False
+        self._on_changed = on_changed
+        self._filter = Gtk.CustomFilter.new(self.matches, None)
+        self.model = Gtk.FilterListModel(model=rows, filter=self._filter)
+
+        self.entry = Gtk.SearchEntry()
+        self.entry.add_css_class("volna-journal-search")
+        self.entry.set_placeholder_text("Поиск по журналу")
+        self.entry.set_size_request(px(200), px(26))
+        self.entry.update_property([Gtk.AccessibleProperty.LABEL], ["Поиск по журналу"])
+        self.entry.connect("search-changed", self._on_search_changed)
+        self.entry.connect("stop-search", self._on_search_stopped)
+
+        self.errors = Gtk.ToggleButton(label="Ошибки")
+        self.errors.add_css_class("volna-journal-filter")
+        self.errors.set_tooltip_text("Показать только ошибки")
+        self.errors.set_size_request(-1, px(26))
+        self.errors.connect("toggled", self._on_errors_toggled)
+
+    def reset(self) -> None:
+        """Clear both inputs at once, without waiting for the delayed signal."""
+        changed = self.is_active()
+        self._query = ""
+        self._errors_only = False
+        self.entry.set_text("")
+        if self.errors.get_active():
+            self.errors.set_active(False)
+        if changed:
+            self._changed()
+
+    def is_active(self) -> bool:
+        return bool(self._query or self._errors_only)
+
+    def matches(self, item: GObject.Object, _data: object = None) -> bool:
+        if not isinstance(item, JournalRow):
+            return False
+        if self._errors_only and item.event.level is not Level.ERROR:
+            return False
+        return not self._query or self._query in item.search_text
+
+    def _on_search_changed(self, _entry: Gtk.SearchEntry) -> None:
+        query = self.entry.get_text().strip().casefold()
+        if query == self._query:
+            return
+        self._query = query
+        self._changed()
+
+    def _on_search_stopped(self, _entry: Gtk.SearchEntry) -> None:
+        self.entry.set_text("")
+
+    def _on_errors_toggled(self, button: Gtk.ToggleButton) -> None:
+        enabled = button.get_active()
+        if enabled == self._errors_only:
+            return
+        self._errors_only = enabled
+        self._changed()
+
+    def _changed(self) -> None:
+        self._filter.changed(Gtk.FilterChange.DIFFERENT)
+        self._on_changed()
+
+
+class _ClearDialog:
+    """The confirmation card for clearing the whole journal."""
+
+    def __init__(self, parent: Gtk.Window) -> None:
+        self._root, card = dialog_card(parent)
+        self._on_confirm: Callable[[], None] | None = None
+
+        title = Gtk.Label(label="Очистить журнал?")
+        title.set_halign(Gtk.Align.START)
+        title.set_wrap(True)
+        title.add_css_class("volna-preset-dialog-title")
+        card.append(title)
+
+        self._text = Gtk.Label()
+        self._text.set_halign(Gtk.Align.START)
+        self._text.set_xalign(0)
+        self._text.set_wrap(True)
+        self._text.set_max_width_chars(38)
+        self._text.add_css_class("volna-preset-dialog-text")
+        card.append(self._text)
+
+        buttons = hbox(px(8))
+        buttons.set_halign(Gtk.Align.END)
+        self._cancel = dialog_button("Отмена", "is-cancel")
+        self._cancel.connect("clicked", lambda _button: self.close())
+        self._confirm = dialog_button("Очистить", "is-danger")
+        self._confirm.connect("clicked", lambda _button: self._confirm_clicked())
+        buttons.append(self._cancel)
+        buttons.append(self._confirm)
+        card.append(buttons)
+
+        escape_cancels(card, self.close)
+        escape_cancels(self._root, self.close)
+
+    @property
+    def is_open(self) -> bool:
+        return self._root.get_visible()
+
+    def open(self, count: int, on_confirm: Callable[[], None]) -> None:
+        self._on_confirm = on_confirm
+        self._text.set_text(
+            f"Будет удалено {_events_text(count)}. Это действие нельзя отменить."
+        )
+        # «Отмена» is the safe default and holds the focus.
+        self._root.set_default_widget(self._cancel)
+        self._root.present()
+        GLib.idle_add(lambda: self._cancel.grab_focus() and False)
+
+    def close(self) -> None:
+        if not self._root.get_visible():
+            return
+        self._on_confirm = None
+        self._root.set_visible(False)
+
+    def _confirm_clicked(self) -> None:
+        callback = self._on_confirm
+        self.close()
+        if callback is not None:
+            callback()
+
+
+class _JournalContextMenu:
+    """The journal row's right-click menu: hit-test, popover and one action.
+
+    The ListView claims right clicks in its own capture phase, so the gesture
+    lives on the scroller above it. The row under the pointer is found by
+    picking the view and walking up to the bound row widget; one popover is
+    open at a time, and closing it unparents the popover.
+    """
+
+    def __init__(
+        self,
+        scroller: Gtk.ScrolledWindow,
+        view: Gtk.ListView,
+        selection: Gtk.SingleSelection,
+        on_copy: Callable[[JournalRow], None],
+    ) -> None:
+        self._view = view
+        self._selection = selection
+        self._on_copy = on_copy
+        self._popover: Gtk.Popover | None = None
+
+        gesture = Gtk.GestureClick()
+        gesture.set_button(3)
+        gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        gesture.connect("pressed", self._on_right_click)
+        scroller.add_controller(gesture)
+
+    @property
+    def is_open(self) -> bool:
+        return self._popover is not None
+
+    @property
+    def popover(self) -> Gtk.Popover | None:
+        """The open popover, or ``None`` once it is closed."""
+        return self._popover
+
+    def close(self) -> None:
+        popover = self._popover
+        if popover is None:
+            return
+        self._popover = None
+        popover.popdown()
+        popover.unparent()
+
+    def _row_at(self, x: float, y: float) -> tuple[JournalRow, int] | None:
+        """The row under the pointer, found by picking and walking the chain."""
+        widget = self._view.pick(int(x), int(y), Gtk.PickFlags.DEFAULT)
+        while widget is not None:
+            journal_row = getattr(widget, "_volna_row", None)
+            if isinstance(journal_row, JournalRow):
+                position = getattr(widget, "_volna_position", -1)
+                return journal_row, position
+            widget = widget.get_parent()
+        return None
+
+    def _on_right_click(
+        self,
+        gesture: Gtk.GestureClick,
+        _n_press: int,
+        x: float,
+        y: float,
+    ) -> bool:
+        found = self._row_at(x, y)
+        if found is None:
+            return False
+
+        journal_row, position = found
+        if position >= 0:
+            self._selection.set_selected(position)
+        self._open(journal_row, x, y)
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        return True
+
+    def _open(self, journal_row: JournalRow, x: float, y: float) -> None:
+        self.close()
+        popover = Gtk.Popover()
+        popover.add_css_class("volna-menu")
+        popover.set_has_arrow(False)
+        popover.set_parent(self._view)
+        rect = Gdk.Rectangle()
+        rect.x = int(x)
+        rect.y = int(y)
+        rect.width = 1
+        rect.height = 1
+        popover.set_pointing_to(rect)
+
+        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
+        menu.add_css_class("volna-menu-box")
+        button = Gtk.Button()
+        button.add_css_class("volna-menu-item")
+        text = Gtk.Label(label="Копировать", xalign=0)
+        text.add_css_class("volna-menu-label")
+        button.set_child(text)
+        button.connect("clicked", lambda _button: self._copy_from_menu(journal_row))
+        menu.append(button)
+        popover.set_child(menu)
+        popover.connect("closed", self._on_closed)
+        self._popover = popover
+        popover.popup()
+
+    def _copy_from_menu(self, journal_row: JournalRow) -> None:
+        self.close()
+        self._on_copy(journal_row)
+
+    def _on_closed(self, popover: Gtk.Popover | None) -> None:
+        if popover is None or self._popover is not popover:
+            return
+        assert popover is not None
+        self._popover = None
+        popover.unparent()
+
+
+class JournalPanel:
+    """The event feed, its search/filter controls and the clear action.
+
+    ``parent`` is the main window the confirmation hangs from; ``on_message``
+    shows a status-bar note when the journal itself cannot do what was asked.
+    """
+
+    def __init__(
+        self,
+        journal: Journal,
+        *,
+        parent: Gtk.Window,
+        on_message: Callable[[str], None],
+    ) -> None:
+        self._journal = journal
+        self._parent = parent
+        self._on_message = on_message
+        self._sync_scheduled = False
+        self._scroll_scheduled = False
+        self._unseen = 0
+        self._follow = True
+
+        self._rows = Gio.ListStore.new(JournalRow)
+        self._filters = _JournalFilter(self._rows, self._apply_filter)
+        self._selection = Gtk.SingleSelection(model=self._filters.model)
+        self._selection.set_autoselect(False)
+        self._selection.set_can_unselect(True)
+
+        self._view = Gtk.ListView(model=self._selection, factory=self._factory())
+        self._view.add_css_class("volna-journal-list")
+        self._view.update_property(
+            [Gtk.AccessibleProperty.LABEL], ["Журнал событий и ошибок"]
+        )
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self._on_key)
+        self._view.add_controller(keys)
+
+        self._scrolled = Gtk.ScrolledWindow()
+        self._scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self._scrolled.set_child(self._view)
+        adjustment = self._scrolled.get_vadjustment()
+        if adjustment is not None:
+            adjustment.connect("value-changed", self._on_scrolled)
+
+        self._context_menu = _JournalContextMenu(
+            self._scrolled, self._view, self._selection, self._copy
+        )
+
+        self._new_button = Gtk.Button()
+        self._new_button.add_css_class("volna-journal-new")
+        self._new_button.set_halign(Gtk.Align.END)
+        self._new_button.set_valign(Gtk.Align.END)
+        self._new_button.set_margin_end(px(12))
+        self._new_button.set_margin_bottom(px(8))
+        self._new_button.set_tooltip_text(
+            "Возобновить следование за новыми сообщениями"
+        )
+        self._new_button.connect("clicked", lambda _button: self._jump_to_end())
+        self._new_button.set_visible(False)
+
+        overlay = Gtk.Overlay()
+        overlay.add_css_class("volna-journal")
+        overlay.set_child(self._scrolled)
+        overlay.add_overlay(self._new_button)
+
+        self._empty_label = label("Событий пока нет.", "volna-journal-empty")
+        self._empty_label.set_halign(Gtk.Align.CENTER)
+        self._reset_button = Gtk.Button(label="Сбросить фильтр")
+        self._reset_button.add_css_class("volna-journal-reset")
+        self._reset_button.connect("clicked", lambda _button: self._filters.reset())
+        # A stack page fills the stack's allocation; an expanding descendant
+        # would propagate up and make the whole bottom panel grow.
+        empty = Gtk.CenterBox()
+        empty_inner = vbox(px(6))
+        empty_inner.set_halign(Gtk.Align.CENTER)
+        empty_inner.append(self._empty_label)
+        empty_inner.append(self._reset_button)
+        empty.set_center_widget(empty_inner)
+
+        self._content = Gtk.Stack()
+        self._content.add_named(overlay, "list")
+        self._content.add_named(empty, "empty")
+        self.widget = self._content
+
+        self._count_label = label("", "volna-journal-count")
+
+        self._clear = icon_button(
+            "trash",
+            "Очистить журнал",
+            self._request_clear,
+            size=px(28),
+            icon_size=px(16),
+            extra_class="volna-journal-clear",
+        )
+
+        self._controls = hbox(px(8))
+        self._controls.add_css_class("volna-journal-controls")
+        self._controls.set_valign(Gtk.Align.CENTER)
+        self._controls.append(self._filters.entry)
+        self._controls.append(self._count_label)
+        self._controls.append(self._filters.errors)
+        self._controls.append(self._clear)
+
+        self._dialog = _ClearDialog(parent)
+        self._journal.subscribe(self._schedule_sync)
+        self._sync()
+
+    @property
+    def controls(self) -> Gtk.Box:
+        """Search, count, error filter and clear: the header's journal actions."""
+        return self._controls
+
+    def activate(self) -> None:
+        """The tab became visible: follow new events again if it was at the end."""
+        if self._follow or self._at_bottom():
+            self._schedule_scroll()
+
+    # -- clearing --------------------------------------------------------
+
+    def _request_clear(self) -> None:
+        count = len(self._journal.events())
+        if count == 0:
+            return
+        self._dialog.open(count, self._clear_journal)
+
+    def _clear_journal(self) -> None:
+        if not self._journal.clear():
+            self._on_message("Не удалось очистить журнал")
+            return
+
+        # The marker is the feedback for the action; a stale query would hide it
+        # and leave "Ничего не найдено" after a successful clear.
+        self._filters.reset()
+
+    # -- filter feedback -------------------------------------------------
+
+    def _apply_filter(self) -> None:
+        self._update_count()
+        self._update_empty()
+        self._schedule_scroll()
+
+    # -- feed ------------------------------------------------------------
+
+    def _schedule_sync(self) -> None:
+        if self._sync_scheduled:
+            return
+        self._sync_scheduled = True
+        GLib.idle_add(self._sync)
+
+    def _sync(self) -> bool:
+        self._sync_scheduled = False
+        events = self._journal.events()
+        count = self._rows.get_n_items()
+        following = self._at_bottom()
+
+        if (
+            count == 0
+            or len(events) < count
+            or self._rows.get_item(0).event != events[0]
+            or self._rows.get_item(count - 1).event != events[count - 1]
+        ):
+            self._rows.remove_all()
+            for event in events:
+                self._rows.append(JournalRow(event))
+            added = len(events)
+        else:
+            added = len(events) - count
+            for event in events[count:]:
+                self._rows.append(JournalRow(event))
+
+        self._update_count()
+        self._update_empty()
+        self._clear.set_sensitive(bool(events))
+        self._follow = following
+
+        if added and not following:
+            self._unseen += added
+            self._update_resume_button()
+        elif following:
+            self._new_button.set_visible(False)
+            self._schedule_scroll()
+        return False
+
+    def _update_count(self) -> None:
+        total = len(self._journal.events())
+        shown = self._filters.model.get_n_items()
+        if self._filters.is_active():
+            self._count_label.set_text(f"{shown} из {total}")
+            return
+
+        errors = sum(
+            1 for event in self._journal.events() if event.level is Level.ERROR
+        )
+        text = _events_text(total)
+        if errors:
+            text += f" · {_errors_text(errors)}"
+        self._count_label.set_text(text)
+
+    def _update_empty(self) -> None:
+        total = len(self._journal.events())
+        shown = self._filters.model.get_n_items()
+        if shown:
+            self._content.set_visible_child_name("list")
+            return
+
+        if total == 0:
+            self._empty_label.set_text("Событий пока нет.")
+            self._reset_button.set_visible(False)
+        else:
+            self._empty_label.set_text("Ничего не найдено")
+            self._reset_button.set_visible(True)
+        self._content.set_visible_child_name("empty")
+
+    # -- following the tail ----------------------------------------------
+
+    def _at_bottom(self) -> bool:
+        adjustment = self._scrolled.get_vadjustment()
+        if adjustment is None:
+            return True
+        upper = adjustment.get_upper()
+        if upper <= 0:
+            return True
+        return adjustment.get_value() + adjustment.get_page_size() >= upper - px(4)
+
+    def _on_scrolled(self, adjustment: Gtk.Adjustment) -> None:
+        # A scroll we asked for is already the way back; ignore the growth of
+        # the adjustment between the append and that idle to avoid a flash of
+        # the resume button.
+        if self._scroll_scheduled:
+            return
+        if self._at_bottom():
+            self._follow = True
+            self._unseen = 0
+            self._new_button.set_visible(False)
+        else:
+            self._follow = False
+            # Scrolling away pauses the tail; the way back must be visible
+            # even before the next event arrives.
+            self._update_resume_button()
+
+    def _update_resume_button(self) -> None:
+        """Label the way back into the tail and show it."""
+        self._new_button.set_label(
+            f"Новых: {self._unseen} ↓" if self._unseen else "Следовать ↓"
+        )
+        self._new_button.set_visible(True)
+
+    def _schedule_scroll(self) -> None:
+        if self._scroll_scheduled:
+            return
+        self._scroll_scheduled = True
+        GLib.idle_add(self._scroll_to_end)
+
+    def _scroll_to_end(self) -> bool:
+        self._scroll_scheduled = False
+        position = self._filters.model.get_n_items() - 1
+        if position >= 0:
+            self._view.scroll_to(position, Gtk.ListScrollFlags.NONE, None)
+        self._follow = True
+        self._unseen = 0
+        self._new_button.set_visible(False)
+        return False
+
+    def _jump_to_end(self) -> None:
+        self._scroll_to_end()
+
+    # -- rows ------------------------------------------------------------
+
+    def _factory(self) -> Gtk.SignalListItemFactory:
+        factory = Gtk.SignalListItemFactory()
+        factory.connect("setup", self._setup_row)
+        factory.connect("bind", self._bind_row)
+        return factory
+
+    def _setup_row(
+        self, _factory: Gtk.SignalListItemFactory, item: Gtk.ListItem
+    ) -> None:
+        row = hbox(px(8))
+        row.add_css_class("volna-journal-row")
+
+        time_label = label("", "volna-journal-time")
+        time_label.set_size_request(px(112), -1)
+        source = label("", "volna-journal-source")
+        source.set_size_request(px(126), -1)
+        source.set_ellipsize(Pango.EllipsizeMode.END)
+        message = label("", "volna-journal-message", ellipsize=True)
+        message.set_hexpand(True)
+
+        row.append(time_label)
+        row.append(source)
+        row.append(message)
+        # Row widgets are recycled: keep the parts reachable from the binding.
+        row._volna_time = time_label
+        row._volna_source = source
+        row._volna_message = message
+        row._volna_row = None
+        row._volna_position = -1
+        item.set_child(row)
+
+    def _bind_row(
+        self, _factory: Gtk.SignalListItemFactory, item: Gtk.ListItem
+    ) -> None:
+        journal_row = item.get_item()
+        row = item.get_child()
+        if not isinstance(journal_row, JournalRow) or not isinstance(row, Gtk.Box):
+            return
+
+        row._volna_row = journal_row
+        row._volna_position = item.get_position()
+        row._volna_time.set_text(journal_row.time_text)
+        row._volna_source.set_text(
+            f"{journal_row.level_text} · {journal_row.source_text}"
+            if journal_row.level_text
+            else journal_row.source_text
+        )
+        row._volna_message.set_text(journal_row.event.message)
+
+        row.remove_css_class("is-warning")
+        row.remove_css_class("is-error")
+        if journal_row.event.level is Level.ERROR:
+            row.add_css_class("is-error")
+        elif journal_row.event.level is Level.WARNING:
+            row.add_css_class("is-warning")
+
+        tooltip = journal_row.event.message
+        if journal_row.event.detail:
+            tooltip += f"\n\n{journal_row.event.detail}"
+        row.set_tooltip_text(tooltip)
+        row.update_property([Gtk.AccessibleProperty.LABEL], [journal_row.accessible])
+
+    def _on_key(
+        self,
+        _controller: Gtk.EventControllerKey,
+        keyval: int,
+        _keycode: int,
+        state: Gdk.ModifierType,
+    ) -> bool:
+        if keyval != Gdk.KEY_c or not (state & Gdk.ModifierType.CONTROL_MASK):
+            return False
+
+        selected = self._selection.get_selected_item()
+        if not isinstance(selected, JournalRow):
+            return False
+        self._copy(selected)
+        return True
+
+    def _copy(self, journal_row: JournalRow) -> None:
+        display = self._view.get_display()
+        if display is not None:
+            # ``Gdk.Clipboard`` in PyGObject exposes ``set``; there is no
+            # ``set_text`` on the X11 clipboard object.
+            display.get_clipboard().set(journal_row.copy_text())

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import sys
+import traceback
 from importlib import resources
 from pathlib import Path
+from types import TracebackType
 from typing import TYPE_CHECKING
 
 import gi
@@ -23,6 +25,7 @@ from .display import (  # noqa: E402
     create_preset_store,
     create_store,
 )
+from .journal import Journal, Level, create_journal_store  # noqa: E402
 from .requirements import gtk_requirement, gtk_version_supported  # noqa: E402
 from .trash.scan import has_trash_items  # noqa: E402
 
@@ -47,10 +50,34 @@ class VolnaApplication(Gtk.Application):
         self._initial_panels = document.panels
         self._startup_issues = document.issues
         self._preset_store = create_preset_store(SettingsPaths.default())
+        self._journal = Journal(create_journal_store())
+        self._journal.record(Level.INFO, "app", "Волна запущена")
+        self._install_excepthook()
         self.set_accels_for_action("win.new-tab", ["<Control>t"])
         self.set_accels_for_action("win.close-tab", ["<Control>w"])
         self.connect("startup", self._on_startup)
         self.connect("activate", self._on_activate)
+
+    def _install_excepthook(self) -> None:
+        """Record an uncaught callback error before the default handler prints it.
+
+        PyGObject routes exceptions from GLib/GTK callbacks through
+        ``sys.excepthook``; without this hook the only trace is stderr, which a
+        desktop launch usually loses.
+        """
+        previous = sys.excepthook
+        journal = self._journal
+
+        def hook(
+            exc_type: type[BaseException],
+            exc: BaseException,
+            tb: TracebackType | None,
+        ) -> None:
+            detail = "".join(traceback.format_exception(exc_type, exc, tb))
+            journal.record(Level.ERROR, "app", "Внутренняя ошибка", detail)
+            previous(exc_type, exc, tb)
+
+        sys.excepthook = hook
 
     def _on_startup(self, _application: Gtk.Application) -> None:
         settings = Gtk.Settings.get_default()
@@ -95,6 +122,7 @@ class VolnaApplication(Gtk.Application):
             settings_store=self._settings_store,
             startup_issues=self._startup_issues,
             preset_store=self._preset_store,
+            journal=self._journal,
             trash_probe=has_trash_items,
         )
         self.window.present()

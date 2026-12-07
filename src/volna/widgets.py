@@ -1,0 +1,97 @@
+"""Small widgets shared by the window and its panels.
+
+The window grew these helpers first; the panels need the same hit areas, labels
+and spacing, so they live here instead of being duplicated or imported from a
+window module (which would make the window and its panels circular).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+
+from gi.repository import Gtk, Pango  # noqa: E402
+
+from .glyph import icon  # noqa: E402
+from .size import px  # noqa: E402
+
+
+def label(
+    text: str,
+    css_class: str | None = None,
+    *,
+    ellipsize: bool = False,
+) -> Gtk.Label:
+    widget = Gtk.Label(label=text)
+    widget.set_halign(Gtk.Align.START)
+    widget.set_valign(Gtk.Align.CENTER)
+    if css_class:
+        widget.add_css_class(css_class)
+    if ellipsize:
+        widget.set_ellipsize(Pango.EllipsizeMode.END)
+    return widget
+
+
+def hbox(spacing: int = 0) -> Gtk.Box:
+    return Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=spacing)
+
+
+def vbox(spacing: int = 0) -> Gtk.Box:
+    return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing)
+
+
+def icon_stub(
+    name: str,
+    *,
+    size: int = px(24),
+    icon_size: int = px(16),
+    tooltip: str | None = None,
+    extra_class: str | None = None,
+    dim: bool = False,
+) -> Gtk.CenterBox:
+    """Non-interactive control placeholder: a fixed box with a 1:1 icon."""
+    # Gtk.Box packs a horizontal child at its natural width, so a glyph in a
+    # fixed-size stub would hug the left edge of the hit area; CenterBox keeps
+    # it in the middle.
+    box = Gtk.CenterBox()
+    box.add_css_class("volna-icon")
+    if extra_class:
+        box.add_css_class(extra_class)
+    box.set_size_request(size, size)
+    box.set_halign(Gtk.Align.CENTER)
+    box.set_valign(Gtk.Align.CENTER)
+    box.set_center_widget(icon(name, icon_size, dim=dim))
+    if tooltip:
+        box.set_tooltip_text(tooltip)
+    return box
+
+
+def icon_button(
+    name: str,
+    tooltip: str,
+    callback: Callable[[], None],
+    *,
+    size: int | None = None,
+    icon_size: int | None = None,
+    extra_class: str | None = None,
+    active: bool = False,
+) -> Gtk.Button:
+    """An icon-only button with a hit area and an accessible name."""
+    button = Gtk.Button()
+    button.add_css_class("volna-icon")
+    if extra_class:
+        button.add_css_class(extra_class)
+    hit = px(24) if size is None else size
+    button.set_size_request(hit, hit)
+    button.set_valign(Gtk.Align.CENTER)
+    button.set_tooltip_text(tooltip)
+    # Icon-only buttons need an accessible name: tooltips are not exposed as one.
+    button.update_property([Gtk.AccessibleProperty.LABEL], [tooltip])
+    button.set_child(icon(name, px(16) if icon_size is None else icon_size))
+    if active:
+        button.add_css_class("is-active")
+    button.connect("clicked", lambda _button: callback())
+    return button

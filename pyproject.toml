@@ -93,6 +93,7 @@ module = [
     "volna.glyph",
     "volna.files_panel",
     "volna.history_panel",
+    "volna.journal_panel",
     "volna.settings_window",
     "volna.trash.scan",
     "volna.trash.restore",

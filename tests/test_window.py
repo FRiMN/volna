@@ -827,14 +827,14 @@ def test_devices_rail_switches_the_left_panel_section(
 def test_devices_section_lists_the_mounted_volumes(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import window as window_mod
+    from volna import sections as sections_mod
     from volna.devices import DeviceEntry
 
     home = DeviceEntry(Path("/home"), "home", 85.0, 85, 15, 100)
     target = tmp_path / "devtarget"
     target.mkdir()
     usb = DeviceEntry(target, "devtarget", 42.0, 42, 58, 100)
-    monkeypatch.setattr(window_mod, "read_devices", lambda: [home, usb])
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: [home, usb])
 
     window = _main_window(tmp_path)
     try:
@@ -851,13 +851,13 @@ def test_devices_section_lists_the_mounted_volumes(
 def test_devices_row_click_navigates_the_active_tab(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import window as window_mod
+    from volna import sections as sections_mod
     from volna.devices import DeviceEntry
 
     target = tmp_path / "devtarget"
     target.mkdir()
     monkeypatch.setattr(
-        window_mod,
+        sections_mod,
         "read_devices",
         lambda: [DeviceEntry(target, "devtarget", 42.0, 42, 58, 100)],
     )
@@ -877,10 +877,12 @@ def test_devices_row_click_navigates_the_active_tab(
 def test_network_rail_switches_the_left_panel_section(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import window as window_mod
+    from volna import sections as sections_mod
     from volna.network import NetworkView
 
-    monkeypatch.setattr(window_mod, "read_network", lambda _volume=None: NetworkView())
+    monkeypatch.setattr(
+        sections_mod, "read_network", lambda _volume=None: NetworkView()
+    )
     window = _main_window(tmp_path)
     try:
         assert not window._network_rail_button.has_css_class("is-active")
@@ -904,7 +906,7 @@ def test_network_rail_switches_the_left_panel_section(
 def test_network_section_lists_mounted_and_discovered_places(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import window as window_mod
+    from volna import sections as sections_mod
     from volna.network import NetworkPlace, NetworkView
 
     share = tmp_path / "share"
@@ -915,7 +917,7 @@ def test_network_section_lists_mounted_and_discovered_places(
             NetworkPlace("smb://nas/", "nas", "SMB"),
         )
     )
-    monkeypatch.setattr(window_mod, "read_network", lambda _volume=None: view)
+    monkeypatch.setattr(sections_mod, "read_network", lambda _volume=None: view)
 
     window = _main_window(tmp_path)
     try:
@@ -931,7 +933,7 @@ def test_network_section_lists_mounted_and_discovered_places(
 def test_network_row_click_opens_a_mounted_place(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import window as window_mod
+    from volna import sections as sections_mod
     from volna.network import NetworkPlace, NetworkView
 
     share = tmp_path / "share"
@@ -939,7 +941,7 @@ def test_network_row_click_opens_a_mounted_place(
     view = NetworkView(
         places=(NetworkPlace(share.as_uri(), "share", "Подключено", share),)
     )
-    monkeypatch.setattr(window_mod, "read_network", lambda _volume=None: view)
+    monkeypatch.setattr(sections_mod, "read_network", lambda _volume=None: view)
 
     window = _main_window(tmp_path)
     try:
@@ -956,14 +958,14 @@ def test_network_row_click_opens_a_mounted_place(
 def test_network_row_click_mounts_and_opens(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import window as window_mod
+    from volna import sections as sections_mod
     from volna.network import NetworkPlace, NetworkView
 
     share = tmp_path / "mounted"
     share.mkdir()
     place = NetworkPlace("smb://nas/", "nas", "SMB")
     monkeypatch.setattr(
-        window_mod, "read_network", lambda _volume=None: NetworkView(places=(place,))
+        sections_mod, "read_network", lambda _volume=None: NetworkView(places=(place,))
     )
     calls: list[NetworkPlace] = []
 
@@ -971,7 +973,7 @@ def test_network_row_click_mounts_and_opens(
         calls.append(current)
         on_done(share, "")
 
-    monkeypatch.setattr(window_mod, "mount_place", mount)
+    monkeypatch.setattr(sections_mod, "mount_place", mount)
 
     window = _main_window(tmp_path)
     try:
@@ -990,13 +992,17 @@ def test_network_row_click_mounts_and_opens(
 def test_network_mount_error_is_shown_in_the_status_bar(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import window as window_mod
+    from volna import sections as sections_mod
     from volna.network import NetworkView
 
-    monkeypatch.setattr(window_mod, "read_network", lambda _volume=None: NetworkView())
+    monkeypatch.setattr(
+        sections_mod, "read_network", lambda _volume=None: NetworkView()
+    )
     window = _main_window(tmp_path)
     try:
-        window._on_network_mounted(None, "Не удалось подключить «nas»: нет доступа")
+        window._network_section._on_mounted(
+            None, "Не удалось подключить «nas»: нет доступа"
+        )
 
         assert "нет доступа" in _status_text(window)
     finally:
@@ -1006,18 +1012,20 @@ def test_network_mount_error_is_shown_in_the_status_bar(
 def test_network_timeout_stops_the_loading_state(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import window as window_mod
+    from volna import sections as sections_mod
     from volna.network import NetworkView
 
-    monkeypatch.setattr(window_mod, "read_network", lambda _volume=None: NetworkView())
+    monkeypatch.setattr(
+        sections_mod, "read_network", lambda _volume=None: NetworkView()
+    )
     window = _main_window(tmp_path)
     try:
-        window._network_loading = True
-        window._network_request = 7
+        window._network_section._loading = True
+        window._network_section._request = 7
 
-        window._network_slow(7)
+        window._network_section._slow(7)
 
-        assert not window._network_loading
+        assert not window._network_section._loading
         assert _by_class(window, "volna-network-empty-title")[0].get_text() == (
             "Сеть не отвечает"
         )
@@ -1028,12 +1036,12 @@ def test_network_timeout_stops_the_loading_state(
 def test_a_restored_network_section_fills_on_startup(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import window as window_mod
+    from volna import sections as sections_mod
     from volna.display import PanelState
     from volna.network import NetworkPlace, NetworkView
 
     view = NetworkView(places=(NetworkPlace("smb://nas/", "nas", "SMB"),))
-    monkeypatch.setattr(window_mod, "read_network", lambda _volume=None: view)
+    monkeypatch.setattr(sections_mod, "read_network", lambda _volume=None: view)
 
     window = _main_window(tmp_path, panels=PanelState(left_section="network"))
     try:
@@ -1078,7 +1086,7 @@ def test_files_section_reveals_the_active_directory(
         window._files_rail_button.emit("clicked")
         _pump_seconds(0.3)
 
-        assert window._files_panel.selected_path() == target
+        assert window._files_section.panel.selected_path() == target
     finally:
         _close(window)
 
@@ -1094,15 +1102,15 @@ def test_files_tree_does_not_follow_tab_switches(gtk_display, tmp_path: Path) ->
         window._open_tab(second)
         window._files_rail_button.emit("clicked")
         _pump_seconds(0.3)
-        assert window._files_panel.selected_path() == second
+        assert window._files_section.panel.selected_path() == second
 
         window._activate(window._tabs[0])
         _pump_seconds(0.3)
-        assert window._files_panel.selected_path() == second
+        assert window._files_section.panel.selected_path() == second
 
         window._files_focus_button.emit("clicked")
         _pump_seconds(0.3)
-        assert window._files_panel.selected_path() == first
+        assert window._files_section.panel.selected_path() == first
     finally:
         _close(window)
 
@@ -1117,11 +1125,11 @@ def test_files_row_activation_navigates_the_active_tab(
     try:
         window._files_rail_button.emit("clicked")
         _pump_seconds(0.3)
-        assert window._files_panel.reveal(target) is True
+        assert window._files_section.panel.reveal(target) is True
 
-        position = window._files_panel._selection.get_selected()
+        position = window._files_section.panel._selection.get_selected()
         assert position is not None
-        window._files_panel._view.emit("activate", position)
+        window._files_section.panel._view.emit("activate", position)
 
         assert window._active_tab.path == target
     finally:
@@ -1271,7 +1279,7 @@ def test_restored_files_section_reveals_the_active_directory(
         assert window._left_stack.get_visible_child_name() == "files"
         assert _by_class(window, "volna-panel-title-label")[0].get_text() == "Файлы"
         assert window._files_focus_button.get_visible()
-        assert window._files_panel.selected_path() == tmp_path
+        assert window._files_section.panel.selected_path() == tmp_path
     finally:
         _close(window)
 

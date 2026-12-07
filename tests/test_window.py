@@ -2638,6 +2638,30 @@ def test_trash_rail_icon_probes_on_startup(gtk_display, tmp_path: Path) -> None:
         _close(window)
 
 
+def test_trash_rail_icon_follows_a_monitor_change(gtk_display, tmp_path: Path) -> None:
+    start = tmp_path / "start"
+    start.mkdir()
+    trash = tmp_path / "trash"
+    trash.mkdir()
+    calls = []
+
+    def probe(uri):
+        calls.append(uri)
+        return any(trash.iterdir())
+
+    window = _main_window(start, trash_uri=trash.as_uri(), trash_probe=probe)
+    try:
+        window.present()
+        assert _pump_until(lambda: calls)
+        assert _trash_icon_name(window) == "trash.svg"
+
+        (trash / "deleted.txt").write_text("x")
+        assert _pump_until(lambda: _trash_icon_name(window) == "trash-full.svg")
+        assert _trash_icon_name(window) == "trash-full.svg"
+    finally:
+        _close(window)
+
+
 def test_empty_trash_confirms_and_removes_every_item(
     gtk_display, tmp_path: Path
 ) -> None:

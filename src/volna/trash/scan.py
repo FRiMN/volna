@@ -162,12 +162,26 @@ class TrashScanner:
 def has_trash_items(uri: str = TRASH_URI) -> bool:
     """Whether the trash has at least one child.
 
-    A cheap probe for the rail icon: it stops after the first entry instead of
-    reading the whole listing. The same ``trash:///`` backend and error type as
-    :class:`TrashScanner` are used, so a missing GVfs mount is reported the same
-    way.
+    The trash backend maintains ``trash::item-count``, which is the cheap probe
+    for the rail icon. Other backends (a temporary directory in tests) may not
+    expose it; then the function falls back to stopping after the first child.
     """
     root = Gio.File.new_for_uri(uri)
+    try:
+        info = root.query_info(
+            Gio.FILE_ATTRIBUTE_TRASH_ITEM_COUNT,
+            Gio.FileQueryInfoFlags.NONE,
+            None,
+        )
+    except GLib.Error as exc:
+        raise ScanError(uri, exc.message) from exc
+
+    if info.has_attribute(Gio.FILE_ATTRIBUTE_TRASH_ITEM_COUNT):
+        return info.get_attribute_uint32(Gio.FILE_ATTRIBUTE_TRASH_ITEM_COUNT) > 0
+    return _has_child(root, uri)
+
+
+def _has_child(root: Gio.File, uri: str) -> bool:
     try:
         enumerator = root.enumerate_children(
             Gio.FILE_ATTRIBUTE_STANDARD_NAME,

@@ -475,6 +475,8 @@ class MainWindow(Gtk.ApplicationWindow):
         self._trash_probe_pending = False
         self._trash_probe_generation = 0
         self._trash_icon_name = "trash"
+        self._trash_monitor: Gio.FileMonitor | None = None
+        self._trash_refresh_timeout: int | None = None
         self._closing = False
         self._trash_note: str | None = None
         self._preset_store = preset_store or MemoryPresetStore()
@@ -496,6 +498,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.set_child(self._content())
         self.connect("close-request", self._on_close_request)
         self._open_tab(Path(start_path) if start_path is not None else Path.home())
+        self._install_trash_monitor()
         self._start_trash_probe()
 
     # -- chrome -------------------------------------------------------
@@ -1620,6 +1623,43 @@ class MainWindow(Gtk.ApplicationWindow):
         if not self._trash_menu.get_visible():
             self._trash_menu.popup()
 
+    def _install_trash_monitor(self) -> None:
+        """Watch ``trash:///`` so the rail icon follows external changes.
+
+        The monitor only schedules the same cheap probe used at startup; the
+        probe owns the state transition and the generation counter. If GVfs
+        does not support monitoring, the icon still refreshes on startup and
+        after our own operations.
+        """
+        if self._trash_probe is None:
+            return
+
+        try:
+            monitor = Gio.File.new_for_uri(self._trash_uri).monitor_directory(
+                Gio.FileMonitorFlags.NONE,
+                None,
+            )
+        except GLib.Error as exc:
+            _LOG.warning("cannot monitor the trash: %r", exc.message)
+            return
+
+        monitor.connect("changed", self._on_trash_monitor_changed)
+        self._trash_monitor = monitor
+
+    def _on_trash_monitor_changed(self, *_args: object) -> None:
+        if self._closing or self._trash_refresh_timeout is not None:
+            return
+        self._trash_refresh_timeout = GLib.timeout_add(
+            250,
+            self._refresh_trash_from_monitor,
+        )
+
+    def _refresh_trash_from_monitor(self) -> bool:
+        self._trash_refresh_timeout = None
+        if not self._closing:
+            self._start_trash_probe()
+        return False
+
     def _start_trash_probe(self) -> None:
         """Refresh the rail icon from ``trash:///`` without blocking the UI."""
         probe = self._trash_probe
@@ -2390,6 +2430,12 @@ class MainWindow(Gtk.ApplicationWindow):
         if self._note_timeout is not None:
             GLib.source_remove(self._note_timeout)
             self._note_timeout = None
+        if self._trash_refresh_timeout is not None:
+            GLib.source_remove(self._trash_refresh_timeout)
+            self._trash_refresh_timeout = None
+        if self._trash_monitor is not None:
+            self._trash_monitor.cancel()
+            self._trash_monitor = None
 
         self._restore_dialog.close()
         self._empty_dialog.close()

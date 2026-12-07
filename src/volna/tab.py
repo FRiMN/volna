@@ -11,10 +11,10 @@ its stack and renders the loaded listing into the active view only.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from gi.repository import GLib, Gtk
+from gi.repository import Gdk, GLib, Gtk
 
 from .controller import DirectoryController
 from .core import DirModel, Entry, Event, ScanState, counters_of
@@ -29,7 +29,9 @@ from .display import (
     strategy_for,
 )
 from .history import NavigationHistory
-from .naming import tab_icon, tab_title
+from .naming import location_label, tab_icon, tab_title
+from .size import px
+from .trash import TRASH_URI, is_trash_location
 from .views.base import ListingView, Section
 from .views.format import format_counters, format_date, format_size
 from .views.item import ListingItem
@@ -50,6 +52,8 @@ class DirectoryTab:
         column_widths: ColumnWidths | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
         on_file_activated: Callable[[Path, Path], None] | None = None,
+        on_restore: Callable[[Sequence[ListingItem]], None] | None = None,
+        trash_uri: str = TRASH_URI,
     ) -> None:
         self.path = path
         self._history = NavigationHistory(path)
@@ -70,7 +74,12 @@ class DirectoryTab:
         # A tab does not know how to start a program itself; the window owns the
         # desktop integration and the status-bar feedback.
         self._on_file_activated = on_file_activated or (lambda _path, _directory: None)
-        self._controller = DirectoryController(self.model, dispatch=GLib.idle_add)
+        # Restore is a window action: the tab only reports the item the user
+        # asked about and lets the window confirm and run it.
+        self._on_restore = on_restore or (lambda _items: None)
+        self._controller = DirectoryController(
+            self.model, dispatch=GLib.idle_add, trash_uri=trash_uri
+        )
 
         # One view per available mode; the stack shows exactly one of them.
         self._views: dict[ViewMode, ListingView] = {
@@ -78,6 +87,7 @@ class DirectoryTab:
                 on_activate=self._on_item_activated,
                 on_group_action=self._on_group_action,
                 on_column_widths=self._on_column_widths_changed,
+                on_context=self._on_item_context,
             )
             for mode, factory in VIEWS_BY_MODE.items()
             if mode in capabilities.modes
@@ -100,6 +110,7 @@ class DirectoryTab:
         # by strategy (``today``, ``size:large``, …), so switching the grouping
         # cannot collapse an unrelated group.
         self._collapsed_groups: set[str] = set()
+        self._context_popover: Gtk.Popover | None = None
 
         self.model.subscribe(Event.ITEM_BATCH, self._schedule_refresh)
         self.model.subscribe(Event.ORDER_CHANGED, self._schedule_refresh)
@@ -116,6 +127,11 @@ class DirectoryTab:
         return tab_icon(self.path)
 
     @property
+    def location_label(self) -> str:
+        """What the toolbar shows: the URI for the trash, the path otherwise."""
+        return location_label(self.path)
+
+    @property
     def can_go_back(self) -> bool:
         return self._history.can_back
 
@@ -125,7 +141,7 @@ class DirectoryTab:
 
     @property
     def can_go_up(self) -> bool:
-        return self._history.can_up
+        return not is_trash_location(self.path) and self._history.can_up
 
     @property
     def history_entries(self) -> tuple[Path, ...]:
@@ -211,6 +227,11 @@ class DirectoryTab:
         return self._go(self._history.forward())
 
     def go_up(self) -> bool:
+        # The property is the single definition of "up is available"; the
+        # action still checks it because a disabled button does not stop a
+        # direct call.
+        if not self.can_go_up:
+            return False
         return self._go(self._history.up())
 
     def go_to_history(self, index: int) -> bool:
@@ -225,10 +246,12 @@ class DirectoryTab:
 
     def close(self) -> None:
         self._closed = True
+        self._popdown_item_menu()
         self._controller.close()
 
     def _switch_view(self, mode: ViewMode) -> None:
         """Show ``mode``'s widget: clear the outgoing view, reset the new one."""
+        self._popdown_item_menu()
         self._active_view.render(())
         self._active_view = self._views[mode]
         self._stack.set_visible_child_name(mode.value)
@@ -242,6 +265,7 @@ class DirectoryTab:
         return True
 
     def _load(self, path: Path) -> None:
+        self._popdown_item_menu()
         self.path = path
         # Collapsed groups belong to the listing just left (D11).
         self._collapsed_groups.clear()
@@ -251,6 +275,11 @@ class DirectoryTab:
 
     def _on_item_activated(self, item: ListingItem) -> None:
         if self._closed:
+            return
+
+        # The trash listing is read-only: a deleted item must not be opened or
+        # executed from here. Restoring it is the explicit action.
+        if is_trash_location(self.path):
             return
 
         path = Path(item.path)
@@ -265,6 +294,60 @@ class DirectoryTab:
             return
 
         self._on_file_activated(path, self.path)
+
+    def _on_item_context(self, item: ListingItem, x: float, y: float) -> bool:
+        """A right click on a trash row: offer the one item action we have."""
+        if self._closed or not is_trash_location(self.path):
+            return False
+
+        self._popdown_item_menu()
+        popover = Gtk.Popover()
+        popover.add_css_class("volna-menu")
+        popover.set_has_arrow(False)
+        popover.set_parent(self._active_view.widget)
+        rect = Gdk.Rectangle()
+        rect.x = int(x)
+        rect.y = int(y)
+        rect.width = 1
+        rect.height = 1
+        popover.set_pointing_to(rect)
+
+        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
+        menu.add_css_class("volna-menu-box")
+        button = Gtk.Button()
+        button.add_css_class("volna-menu-item")
+        text = Gtk.Label(label="Восстановить")
+        text.set_xalign(0.0)
+        text.add_css_class("volna-menu-label")
+        button.set_child(text)
+        button.connect("clicked", lambda _button: self._restore_item(item, popover))
+        menu.append(button)
+        popover.set_child(menu)
+        popover.connect("closed", self._on_item_menu_closed)
+        self._context_popover = popover
+        popover.popup()
+        return True
+
+    def _restore_item(self, item: ListingItem, popover: Gtk.Popover) -> None:
+        popover.popdown()
+        self._on_restore((item,))
+
+    def _on_item_menu_closed(self, popover: Gtk.Popover | None) -> None:
+        # ``_popdown_item_menu`` may have unparented and forgotten the popover
+        # already; unparent it only while this tab still owns it.
+        if popover is None or self._context_popover is not popover:
+            return
+        assert popover is not None
+        self._context_popover = None
+        popover.unparent()
+
+    def _popdown_item_menu(self) -> None:
+        popover = self._context_popover
+        if popover is None:
+            return
+        self._context_popover = None
+        popover.popdown()
+        popover.unparent()
 
     def _on_scan_state(self, state: ScanState, _generation: int) -> None:
         if self._closed:
@@ -359,4 +442,5 @@ class DirectoryTab:
             format_date(entry.mtime),
             entry.is_dir,
             entry.is_executable,
+            origin=entry.origin,
         )

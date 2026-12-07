@@ -15,7 +15,7 @@ from gi.repository import GLib, Gtk, Pango
 
 from .glyph import icon
 from .history import RecentVisit
-from .naming import tab_icon, tab_title
+from .naming import location_label, tab_icon, tab_title
 from .size import px
 
 
@@ -67,10 +67,10 @@ class HistoryPanel:
         row = Gtk.Button()
         row.add_css_class("volna-history-row")
         row.set_halign(Gtk.Align.FILL)
-        row.set_tooltip_text(str(path))
+        row.set_tooltip_text(location_label(path))
         if current:
             row.add_css_class("is-current")
-        accessible = f"Перейти: {path}"
+        accessible = f"Перейти: {location_label(path)}"
         if current:
             accessible += " (текущий каталог)"
         row.update_property([Gtk.AccessibleProperty.LABEL], [accessible])

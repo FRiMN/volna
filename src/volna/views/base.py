@@ -54,9 +54,11 @@ class ListingView(abc.ABC):
         on_activate: Callable[[ListingItem], None],
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
+        on_context: Callable[[ListingItem, float, float], bool] | None = None,
     ) -> None:
         self._on_activate = on_activate
         self._on_group_action = on_group_action or (lambda *_args: None)
+        self._on_context = on_context or (lambda *_args: False)
         # Widths are a global layout setting; only the table reports drags.
         self._on_column_widths = on_column_widths or (lambda _widths: None)
         self._settings = ViewSettings()
@@ -131,7 +133,7 @@ class ListingView(abc.ABC):
 
         header, on_chevron = self._group_at(x, y)
         if header is None:
-            return False
+            return self._handle_item_press(button, x, y, gesture)
 
         if button == 1 and on_chevron:
             return False
@@ -146,6 +148,42 @@ class ListingView(abc.ABC):
         if gesture is not None:
             gesture.set_state(Gtk.EventSequenceState.CLAIMED)
         return True
+
+    def _handle_item_press(
+        self,
+        button: int,
+        x: float,
+        y: float,
+        gesture: Gtk.GestureClick | None = None,
+    ) -> bool:
+        """Offer a right click on an item to the tab; claim it when consumed."""
+        if button != 3:
+            return False
+
+        found = self._item_at(x, y)
+        if found is None:
+            return False
+
+        item, _widget = found
+        if not self._on_context(item, x, y):
+            return False
+        if gesture is not None:
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        return True
+
+    def _item_at(self, x: float, y: float) -> tuple[ListingItem, Gtk.Widget] | None:
+        """The item under a point, via the widget its factory marked."""
+        root = self._click_root
+        if root is None:
+            return None
+
+        node = root.pick(int(x), int(y), Gtk.PickFlags.DEFAULT)
+        while node is not None and node is not root:
+            item = getattr(node, "volna_item", None)
+            if isinstance(item, ListingItem):
+                return item, node
+            node = node.get_parent()
+        return None
 
     def _group_at(self, x: float, y: float) -> tuple[GroupHeader | None, bool]:
         """The caption under a point and whether the point is on its chevron."""

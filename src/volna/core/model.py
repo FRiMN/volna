@@ -258,6 +258,10 @@ class DirModel:
     def entries(self) -> list[Entry]:
         return [entry for entry in self._entries if self._visible(entry)]
 
+    def all_entries(self) -> list[Entry]:
+        """Every loaded entry, including hidden ones (bulk actions)."""
+        return list(self._entries)
+
     def counters(self) -> Counters:
         return self._counters
 

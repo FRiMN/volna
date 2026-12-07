@@ -1,4 +1,4 @@
-"""Display names and icons for directory tabs and listing rows.
+"""Display names, icons and location labels for directory tabs and rows.
 
 Pure path/kind → presentation policy, no GTK: tests cover it without a display
 and the views only wire the results into widgets.
@@ -8,7 +8,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .trash import TRASH_URI, is_trash_location
+
 _HOME_TITLE = "Домашняя папка"
+_TRASH_TITLE = "Корзина"
 _DOWNLOAD_NAMES = ("Загрузки", "Downloads")
 
 _FOLDER_GLYPH = "folder-filled"
@@ -18,6 +21,8 @@ _EXECUTABLE_GLYPH = "file-exec"
 
 def tab_title(path: Path) -> str:
     """Tab label for a directory: friendly for known locations, basename otherwise."""
+    if is_trash_location(path):
+        return _TRASH_TITLE
     if path == Path.home():
         return _HOME_TITLE
     if path == Path("/"):
@@ -25,8 +30,15 @@ def tab_title(path: Path) -> str:
     return path.name or str(path)
 
 
+def location_label(path: Path) -> str:
+    """The value shown in the toolbar, tooltips and history for a location."""
+    return TRASH_URI if is_trash_location(path) else str(path)
+
+
 def tab_icon(path: Path) -> str:
     """Icon name (from ``volna/icons``) representing the directory."""
+    if is_trash_location(path):
+        return "trash"
     if path == Path.home():
         return "home"
     if path.parent == Path.home() and path.name in _DOWNLOAD_NAMES:

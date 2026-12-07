@@ -29,6 +29,7 @@ class ListingItem(GObject.Object):
         date_text: str,
         is_dir: bool,
         is_executable: bool = False,
+        origin: str | None = None,
     ) -> None:
         super().__init__()
         self.name = name
@@ -37,6 +38,7 @@ class ListingItem(GObject.Object):
         self.date_text = date_text
         self.is_dir = is_dir
         self.is_executable = is_executable
+        self.origin = origin
 
     @property
     def icon_name(self) -> str:

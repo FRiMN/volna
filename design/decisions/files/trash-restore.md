@@ -9,7 +9,7 @@ amends: []
 amended_by: []
 supersedes: []
 superseded_by: []
-related: ["panels/trash-place", "design/spec/04-components.md", "design/spec/05-interactions.md"]
+related: ["panels/trash-place", "files/trash-empty", "design/spec/04-components.md", "design/spec/05-interactions.md"]
 ---
 
 # Восстановление из корзины: ПКМ по элементу и «Восстановить всё» без перезаписи

@@ -528,8 +528,8 @@ popover.volna-menu > contents {
   font-size: 0.8em;
 }
 
-/* The trash's bulk action sits in the editor header, next to the counters. */
-.volna-restore-all {
+/* The trash's bulk actions sit in the editor header, next to the counters. */
+.volna-trash-action {
   background: transparent;
   background-image: none;
   border: 1px solid #393b40;
@@ -541,11 +541,19 @@ popover.volna-menu > contents {
   font-size: 0.8571em;
 }
 
-.volna-restore-all:hover {
+.volna-trash-action:hover {
   background-color: #393b40;
 }
 
-.volna-restore-all:disabled {
+.volna-trash-action:disabled {
+  color: #6f737a;
+}
+
+.volna-trash-action.is-danger {
+  color: #db5c5c;
+}
+
+.volna-trash-action.is-danger:disabled {
   color: #6f737a;
 }
 

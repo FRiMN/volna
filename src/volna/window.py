@@ -27,6 +27,7 @@ import logging
 import os
 import threading
 from collections.abc import Callable, Sequence
+from enum import Enum
 from functools import partial
 from pathlib import Path
 
@@ -73,7 +74,8 @@ from .settings_window import SettingsWindow  # noqa: E402
 from .size import px  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
 from .trash import TRASH_LOCATION, TRASH_URI, is_trash_location  # noqa: E402
-from .trash.dialog import RestoreDialog  # noqa: E402
+from .trash.dialog import EmptyTrashDialog, RestoreDialog  # noqa: E402
+from .trash.empty import EmptyResult, empty_summary, empty_trash  # noqa: E402
 from .trash.restore import (  # noqa: E402
     RestoreOutcome,
     RestoreResult,
@@ -99,6 +101,11 @@ _POINTER_CURSOR = Gdk.Cursor.new_from_name("pointer", None)
 _TITLEBAR_FREE = "volna-titlebar-free"
 
 _LOG = logging.getLogger("volna.window")
+
+
+class _TrashJob(Enum):
+    RESTORE = "restore"
+    EMPTY = "empty"
 
 
 def _downloads_path() -> Path:
@@ -419,6 +426,7 @@ class MainWindow(Gtk.ApplicationWindow):
         launcher: Launcher | None = None,
         restorer: Callable[[Sequence[RestoreTarget]], Sequence[RestoreResult]]
         | None = None,
+        emptier: Callable[[str], Sequence[EmptyResult]] | None = None,
         trash_uri: str = TRASH_URI,
         **kwargs: object,
     ) -> None:
@@ -457,10 +465,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self._startup_issues = startup_issues
         self._launcher = launcher or launch_entry
         self._restorer = restorer or restore_targets
+        self._emptier = emptier or empty_trash
         self._trash_uri = trash_uri
-        self._restoring = False
+        self._trash_job: _TrashJob | None = None
         self._closing = False
-        self._restore_note: str | None = None
+        self._trash_note: str | None = None
         self._preset_store = preset_store or MemoryPresetStore()
         preset_document = self._preset_store.load()
         self._startup_issues = startup_issues + preset_document.issues
@@ -472,6 +481,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._rename_dialog = RenameDialog(self)
         self._delete_dialog = DeleteDialog(self)
         self._restore_dialog = RestoreDialog(self)
+        self._empty_dialog = EmptyTrashDialog(self)
         self._settings_window: SettingsWindow | None = None
         self._view_panel = self._create_view_panel()
 
@@ -1480,7 +1490,7 @@ class MainWindow(Gtk.ApplicationWindow):
         editor_header.append(self._counts_label)
 
         self._restore_all_button = Gtk.Button(label="Восстановить всё")
-        self._restore_all_button.add_css_class("volna-restore-all")
+        self._restore_all_button.add_css_class("volna-trash-action")
         self._restore_all_button.set_valign(Gtk.Align.CENTER)
         self._restore_all_button.set_margin_end(px(8))
         self._restore_all_button.set_tooltip_text("Восстановить все объекты из корзины")
@@ -1491,6 +1501,22 @@ class MainWindow(Gtk.ApplicationWindow):
         self._restore_all_button.set_visible(False)
         self._restore_all_button.connect("clicked", lambda _button: self._restore_all())
         editor_header.append(self._restore_all_button)
+
+        self._empty_trash_button = Gtk.Button(label="Очистить корзину")
+        self._empty_trash_button.add_css_class("volna-trash-action")
+        self._empty_trash_button.add_css_class("is-danger")
+        self._empty_trash_button.set_valign(Gtk.Align.CENTER)
+        self._empty_trash_button.set_margin_end(px(8))
+        self._empty_trash_button.set_tooltip_text(
+            "Удалить все объекты из корзины безвозвратно"
+        )
+        self._empty_trash_button.update_property(
+            [Gtk.AccessibleProperty.LABEL],
+            ["Удалить все объекты из корзины безвозвратно"],
+        )
+        self._empty_trash_button.set_visible(False)
+        self._empty_trash_button.connect("clicked", lambda _button: self._empty_all())
+        editor_header.append(self._empty_trash_button)
 
         self._stack = Gtk.Stack()
         self._stack.set_vexpand(True)
@@ -1535,6 +1561,56 @@ class MainWindow(Gtk.ApplicationWindow):
         ``_navigate_active_tab`` is the shared guard for the rest.
         """
         self._navigate_active_tab(TRASH_LOCATION)
+
+    def _build_trash_menu(self) -> None:
+        popover = Gtk.Popover()
+        popover.add_css_class("volna-menu")
+        popover.set_has_arrow(False)
+        popover.set_parent(self._trash_rail_button)
+
+        items = vbox(px(2))
+        items.add_css_class("volna-menu-box")
+        items.append(self._trash_menu_item("Открыть корзину", self._on_trash_clicked))
+        self._trash_empty_menu_item = self._trash_menu_item(
+            "Очистить корзину", self._confirm_empty
+        )
+        items.append(self._trash_empty_menu_item)
+        popover.set_child(items)
+        self._trash_menu = popover
+
+    def _trash_menu_item(
+        self,
+        text: str,
+        callback: Callable[[], None],
+    ) -> Gtk.Button:
+        button = Gtk.Button()
+        button.add_css_class("volna-menu-item")
+        button.set_child(label(text, "volna-menu-label"))
+        button.connect(
+            "clicked",
+            lambda _button: self._activate_trash_menu(callback),
+        )
+        return button
+
+    def _activate_trash_menu(self, callback: Callable[[], None]) -> None:
+        self._trash_menu.popdown()
+        callback()
+
+    def _on_trash_right_click(
+        self,
+        gesture: Gtk.GestureClick,
+        n_press: int,
+        x: float,
+        y: float,
+    ) -> None:
+        del n_press, x, y
+        # Claim the press so the rail button does not also treat it as a click.
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        self._open_trash_menu()
+
+    def _open_trash_menu(self) -> None:
+        if not self._trash_menu.get_visible():
+            self._trash_menu.popup()
 
     def _on_rail_clicked(self, section: str) -> None:
         """A rail button: show its section, or hide the panel already showing it."""
@@ -1700,6 +1776,15 @@ class MainWindow(Gtk.ApplicationWindow):
             extra_class="volna-rail-btn",
         )
         rail.append(self._trash_rail_button)
+        self._build_trash_menu()
+
+        # A right click on «Корзина» is the place for the trash actions; the
+        # left click stays the quick way to open the location.
+        gesture = Gtk.GestureClick()
+        gesture.set_button(3)
+        gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        gesture.connect("pressed", self._on_trash_right_click)
+        self._trash_rail_button.add_controller(gesture)
 
         # Keep the named buttons the tests and the panel header reach for.
         self._places_rail_button = self._rail_buttons["places"]
@@ -1925,18 +2010,21 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         self._counts_label.set_text(format_counters(tab.model.counters()))
         self._update_status_device()
-        self._sync_restore_button()
+        self._sync_trash_buttons()
 
-        if self._restoring:
+        if self._trash_job is _TrashJob.RESTORE:
             self._status_label.set_text("Восстановление…")
+            return
+        if self._trash_job is _TrashJob.EMPTY:
+            self._status_label.set_text("Очистка…")
             return
 
         if (
             tab.model.state in (ScanState.READY, ScanState.ERROR)
-            and self._restore_note is not None
+            and self._trash_note is not None
         ):
-            note = self._restore_note
-            self._restore_note = None
+            note = self._trash_note
+            self._trash_note = None
             self._show_status_note(note)
             return
 
@@ -1950,24 +2038,30 @@ class MainWindow(Gtk.ApplicationWindow):
             _status_text(tab.model.state, trash=is_trash_location(tab.path))
         )
 
-    def _sync_restore_button(self) -> None:
-        """Show «Восстановить всё» only while the active tab is the trash."""
+    def _sync_trash_buttons(self) -> None:
+        """Show the trash actions only while the active tab is the trash."""
         tab = self._active_tab
         trash = tab is not None and is_trash_location(tab.path)
         self._restore_all_button.set_visible(trash)
+        self._empty_trash_button.set_visible(trash)
+        self._trash_empty_menu_item.set_sensitive(self._trash_job is None)
         if tab is None or not trash:
             return
 
-        self._restore_all_button.set_sensitive(
-            not self._restoring
+        enabled = (
+            self._trash_job is None
             and tab.model.state is ScanState.READY
             and bool(tab.model.all_entries())
         )
+        self._restore_all_button.set_sensitive(enabled)
+        self._empty_trash_button.set_sensitive(enabled)
 
     def _restore_all(self) -> None:
         """The editor-header action: every item in the trash, hidden included."""
         tab = self._active_tab
-        if tab is None or not is_trash_location(tab.path) or self._restoring:
+        if tab is None or not is_trash_location(tab.path):
+            return
+        if self._trash_job is not None:
             return
         if tab.model.state is not ScanState.READY:
             return
@@ -1990,7 +2084,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _request_restore(self, items: Sequence[ListingItem]) -> None:
         """A tab's item context menu asks for a restore; confirm first."""
-        if self._restoring or not items:
+        if self._trash_job is not None or not items:
             return
 
         targets = tuple(
@@ -2011,7 +2105,7 @@ class MainWindow(Gtk.ApplicationWindow):
         hidden: int = 0,
         bulk: bool = False,
     ) -> None:
-        if self._restoring or not targets:
+        if self._trash_job is not None or not targets:
             return
 
         invalid = sum(1 for target in targets if original_path(target.origin) is None)
@@ -2035,10 +2129,10 @@ class MainWindow(Gtk.ApplicationWindow):
         )
 
     def _start_restore(self, targets: Sequence[RestoreTarget]) -> None:
-        if self._restoring:
+        if self._trash_job is not None:
             return
 
-        self._restoring = True
+        self._trash_job = _TrashJob.RESTORE
         self._update_active_status()
         source_tab = self._active_tab
         threading.Thread(
@@ -2071,7 +2165,7 @@ class MainWindow(Gtk.ApplicationWindow):
         if self._closing:
             return False
 
-        self._restoring = False
+        self._trash_job = None
         if source_tab is not None and is_trash_location(source_tab.path):
             source_tab.reload()
 
@@ -2085,7 +2179,81 @@ class MainWindow(Gtk.ApplicationWindow):
                 result.error,
             )
 
-        self._restore_note = restore_summary(results)
+        self._trash_note = restore_summary(results)
+        self._update_active_status()
+        return False
+
+    def _empty_all(self) -> None:
+        """The editor-header action: delete every trashed object permanently."""
+        tab = self._active_tab
+        if tab is None or not is_trash_location(tab.path):
+            return
+        if self._trash_job is not None:
+            return
+        if tab.model.state is not ScanState.READY:
+            return
+        if not tab.model.all_entries():
+            return
+
+        self._confirm_empty()
+
+    def _confirm_empty(self) -> None:
+        if self._trash_job is not None or self._empty_dialog.is_open:
+            return
+
+        tab = self._active_tab
+        if (
+            tab is not None
+            and is_trash_location(tab.path)
+            and tab.model.state is ScanState.READY
+            and not tab.model.all_entries()
+        ):
+            self._show_status_note("Корзина уже пуста")
+            return
+
+        self._empty_dialog.open(on_confirm=self._start_empty)
+
+    def _start_empty(self) -> None:
+        if self._trash_job is not None:
+            return
+
+        self._trash_job = _TrashJob.EMPTY
+        self._update_active_status()
+        threading.Thread(
+            target=self._run_empty,
+            name="volna-empty-trash",
+            daemon=True,
+        ).start()
+
+    def _run_empty(self) -> None:
+        try:
+            results = tuple(self._emptier(self._trash_uri))
+        except Exception:  # noqa: BLE001 — surfaced as a status note
+            _LOG.exception("empty trash failed")
+            note = "Не удалось очистить корзину"
+        else:
+            for result in results:
+                if result.removed:
+                    continue
+                _LOG.warning(
+                    "empty trash %r failed: %r",
+                    result.target.name,
+                    result.error,
+                )
+            note = empty_summary(results)
+
+        GLib.idle_add(self._on_empty_done, note)
+
+    def _on_empty_done(self, note: str) -> bool:
+        if self._closing:
+            return False
+
+        self._trash_job = None
+        for tab in self._tabs:
+            if is_trash_location(tab.path):
+                tab.reload()
+
+        self._trash_note = note
         self._update_active_status()
         return False
 
@@ -2131,6 +2299,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._note_timeout = None
 
         self._restore_dialog.close()
+        self._empty_dialog.close()
         self._view_panel.close()
         self._save_settings()
 

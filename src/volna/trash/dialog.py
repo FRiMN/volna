@@ -1,14 +1,12 @@
-"""Confirmation for restoring trash items.
+"""Confirmation dialogs for the trash actions.
 
-The dialog owns the copy of the confirmation: it turns one target or a whole
-batch into the title, the text with primary counts/paths and the confirm label.
-The window only decides what to restore, validates the original paths and runs
-the operation.
+The dialogs own the copy: they turn one target, a whole restore batch or the
+whole trash into the title, the text with primary counts/paths and the confirm
+label. The window decides what to do and runs the operation.
 
-It uses the same small modal window as the preset dialogs (design/spec 04
-§2.2) and keeps «Отмена» reachable by Esc. The confirm button is disabled when
-no target has a usable original path, so the dialog never promises an action
-it cannot perform.
+They use the same small modal window as the preset dialogs (design/spec 04
+§2.2) and keep «Отмена» reachable by Esc. The confirm button is disabled when
+the action cannot be performed, so a dialog never promises work it cannot do.
 """
 
 from __future__ import annotations
@@ -34,10 +32,16 @@ def _value(value: str, *, path: bool = False) -> str:
     return (_PATH if path else _EMPHASIS).format(escaped)
 
 
-class RestoreDialog:
-    """A confirmation with the copy for one object or for the whole trash."""
+class _ConfirmDialog:
+    """Shared card, buttons and Esc handling for the trash confirmations."""
 
-    def __init__(self, parent: Gtk.Window) -> None:
+    def __init__(
+        self,
+        parent: Gtk.Window,
+        *,
+        confirm_label: str,
+        confirm_class: str,
+    ) -> None:
         self._on_confirm: Callable[[], None] | None = None
         self._root, card = dialog_card(parent)
 
@@ -58,7 +62,7 @@ class RestoreDialog:
         buttons.set_halign(Gtk.Align.END)
         self._cancel_button = dialog_button("Отмена", "is-cancel")
         self._cancel_button.connect("clicked", lambda _button: self.cancel())
-        self._confirm_button = dialog_button("Восстановить", "is-primary")
+        self._confirm_button = dialog_button(confirm_label, confirm_class)
         self._confirm_button.connect("clicked", lambda _button: self._confirm())
         buttons.append(self._cancel_button)
         buttons.append(self._confirm_button)
@@ -75,6 +79,63 @@ class RestoreDialog:
     @property
     def is_open(self) -> bool:
         return self._root.get_visible()
+
+    def _open(
+        self,
+        *,
+        title: str,
+        text: str,
+        confirm_label: str,
+        enabled: bool,
+        on_confirm: Callable[[], None],
+        focus_confirm: bool = True,
+        default_confirm: bool = True,
+    ) -> None:
+        self._on_confirm = on_confirm
+        self._title.set_text(title)
+        self._text.set_markup(text)
+        self._confirm_button.set_label(confirm_label)
+        self._confirm_button.set_sensitive(enabled)
+        # Enter follows the default widget, and an explicit focus can differ.
+        # The destructive dialog keeps «Отмена» as both the safe default and
+        # the focus: deleting data needs a deliberate click or Tab to confirm.
+        default = (
+            self._confirm_button if enabled and default_confirm else self._cancel_button
+        )
+        self._root.set_default_widget(default)
+        self._root.present()
+        focus = (
+            self._confirm_button if enabled and focus_confirm else self._cancel_button
+        )
+        GLib.idle_add(lambda: focus.grab_focus() and False)
+
+    def close(self) -> None:
+        if not self._root.get_visible():
+            return
+
+        self._on_confirm = None
+        self._root.set_visible(False)
+
+    def cancel(self) -> None:
+        self.close()
+
+    def _confirm(self) -> None:
+        callback = self._on_confirm
+        self._on_confirm = None
+        self.close()
+        if callback is not None:
+            callback()
+
+
+class RestoreDialog(_ConfirmDialog):
+    """A confirmation with the copy for one object or for the whole trash."""
+
+    def __init__(self, parent: Gtk.Window) -> None:
+        super().__init__(
+            parent,
+            confirm_label="Восстановить",
+            confirm_class="is-primary",
+        )
 
     def open_single(
         self,
@@ -138,40 +199,28 @@ class RestoreDialog:
             on_confirm=on_confirm,
         )
 
-    def _open(
-        self,
-        *,
-        title: str,
-        text: str,
-        confirm_label: str,
-        enabled: bool,
-        on_confirm: Callable[[], None],
-    ) -> None:
-        self._on_confirm = on_confirm
-        self._title.set_text(title)
-        self._text.set_markup(text)
-        self._confirm_button.set_label(confirm_label)
-        self._confirm_button.set_sensitive(enabled)
-        self._root.set_default_widget(
-            self._confirm_button if enabled else self._cancel_button
+
+class EmptyTrashDialog(_ConfirmDialog):
+    """The irreversible confirmation for emptying the whole trash."""
+
+    def __init__(self, parent: Gtk.Window) -> None:
+        super().__init__(
+            parent,
+            confirm_label="Очистить корзину",
+            confirm_class="is-danger",
         )
-        self._root.present()
-        focus = self._confirm_button if enabled else self._cancel_button
-        GLib.idle_add(lambda: focus.grab_focus() and False)
 
-    def close(self) -> None:
-        if not self._root.get_visible():
-            return
-
-        self._on_confirm = None
-        self._root.set_visible(False)
-
-    def cancel(self) -> None:
-        self.close()
-
-    def _confirm(self) -> None:
-        callback = self._on_confirm
-        self._on_confirm = None
-        self.close()
-        if callback is not None:
-            callback()
+    def open(self, *, on_confirm: Callable[[], None]) -> None:
+        """Confirm permanent deletion of every trashed object."""
+        self._open(
+            title="Очистить корзину?",
+            text=(
+                "Все объекты из корзины будут удалены безвозвратно.\n"
+                "Это действие нельзя отменить."
+            ),
+            confirm_label="Очистить корзину",
+            enabled=True,
+            on_confirm=on_confirm,
+            focus_confirm=False,
+            default_confirm=False,
+        )

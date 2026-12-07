@@ -9,7 +9,7 @@ amends: []
 amended_by: []
 supersedes: []
 superseded_by: []
-related: ["files/trash-restore", "design/spec/04-components.md", "design/spec/05-interactions.md"]
+related: ["files/trash-restore", "files/trash-empty", "design/spec/04-components.md", "design/spec/05-interactions.md"]
 ---
 
 # «Корзина» на рейле открывает виртуальную локацию `trash:///`

@@ -1,4 +1,4 @@
-"""Trash: the virtual location, its GIO scanner, restore and dialog.
+"""Trash: the virtual location, its GIO scanner, restore, emptying and dialogs.
 
 The package owns everything that talks to ``trash:///``; the window and the
 directory tab only integrate these pieces with the rail, the listing and the

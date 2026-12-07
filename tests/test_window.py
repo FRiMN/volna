@@ -86,7 +86,13 @@ def _menu_item(window: object, action: str):
 
 
 def _main_window(
-    path: Path, *, launcher=None, panels=None, trash_uri=None, restorer=None
+    path: Path,
+    *,
+    launcher=None,
+    panels=None,
+    trash_uri=None,
+    restorer=None,
+    emptier=None,
 ):
     from volna.display import MemoryViewSettingsStore, ViewSettings
     from volna.launch import LaunchKind, LaunchResult
@@ -100,6 +106,8 @@ def _main_window(
         extra["trash_uri"] = trash_uri
     if restorer is not None:
         extra["restorer"] = restorer
+    if emptier is not None:
+        extra["emptier"] = emptier
 
     return MainWindow(
         start_path=path,
@@ -2358,6 +2366,8 @@ def test_trash_rail_opens_the_virtual_location(gtk_display, tmp_path: Path) -> N
         assert not window._status_device.get_visible()
         assert window._restore_all_button.get_visible()
         assert window._restore_all_button.get_sensitive()
+        assert window._empty_trash_button.get_visible()
+        assert window._empty_trash_button.get_sensitive()
 
         before = len(tab.history_entries)
         window._trash_rail_button.emit("clicked")
@@ -2366,6 +2376,7 @@ def test_trash_rail_opens_the_virtual_location(gtk_display, tmp_path: Path) -> N
         window._back_button.emit("clicked")
         assert window._active_tab.path == start
         assert not window._restore_all_button.get_visible()
+        assert not window._empty_trash_button.get_visible()
     finally:
         _close(window)
 
@@ -2571,5 +2582,175 @@ def test_restore_all_without_origins_disables_confirm(
         confirm = _dialog_button(window._restore_dialog.widget, "Восстановить всё")
         assert not confirm.get_sensitive()
         window._restore_dialog.cancel()
+    finally:
+        _close(window)
+
+
+def _remove_trash_contents(trash: Path) -> tuple:
+    """Delete the test trash and describe what the emptier removed."""
+    import shutil
+
+    from volna.trash.empty import EmptyOutcome, EmptyResult, EmptyTarget
+
+    paths = list(trash.iterdir())
+    results = tuple(
+        EmptyResult(
+            EmptyTarget(path.as_uri(), path.name),
+            EmptyOutcome.REMOVED,
+        )
+        for path in paths
+    )
+    for path in paths:
+        if path.is_dir():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+    return results
+
+
+def test_empty_trash_confirms_and_removes_every_item(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.core import ScanState
+
+    start = tmp_path / "start"
+    start.mkdir()
+    trash = tmp_path / "trash"
+    trash.mkdir()
+    (trash / "a.txt").write_text("a")
+    (trash / ".hidden").write_text("h")
+    (trash / "folder").mkdir()
+
+    calls = []
+
+    def emptier(uri):
+        calls.append(uri)
+        return _remove_trash_contents(trash)
+
+    window = _main_window(start, trash_uri=trash.as_uri(), emptier=emptier)
+    try:
+        window.present()
+        window._trash_rail_button.emit("clicked")
+        tab = window._active_tab
+        assert tab is not None
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+
+        window._empty_trash_button.emit("clicked")
+        assert window._empty_dialog.is_open
+        text = _by_class(window._empty_dialog.widget, "volna-preset-dialog-text")[0]
+        assert "безвозвратно" in text.get_text()
+        assert "нельзя отменить" in text.get_text()
+        confirm = _dialog_button(window._empty_dialog.widget, "Очистить корзину")
+        assert confirm.has_css_class("is-danger")
+
+        confirm.emit("clicked")
+        assert _pump_until(lambda: bool(calls))
+        assert calls == [trash.as_uri()]
+        assert _pump_until(lambda: _status_text(window) == "Корзина очищена: 3")
+        assert _pump_until(
+            lambda: tab.model.state is ScanState.READY and not tab.model.all_entries()
+        )
+        assert not window._empty_dialog.is_open
+        assert not window._empty_trash_button.get_sensitive()
+    finally:
+        _close(window)
+
+
+def test_empty_trash_cancel_does_not_run(gtk_display, tmp_path: Path) -> None:
+    from volna.core import ScanState
+
+    trash = tmp_path / "trash"
+    trash.mkdir()
+    (trash / "a.txt").write_text("a")
+    calls = []
+
+    def emptier(uri):
+        calls.append(uri)
+        return ()
+
+    window = _main_window(tmp_path, trash_uri=trash.as_uri(), emptier=emptier)
+    try:
+        window.present()
+        window._trash_rail_button.emit("clicked")
+        tab = window._active_tab
+        assert tab is not None
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+
+        window._empty_trash_button.emit("clicked")
+        assert window._empty_dialog.is_open
+        _dialog_button(window._empty_dialog.widget, "Отмена").emit("clicked")
+        assert not window._empty_dialog.is_open
+        _pump_seconds(0.2)
+        assert calls == []
+    finally:
+        _close(window)
+
+
+def test_trash_menu_empties_from_another_tab(gtk_display, tmp_path: Path) -> None:
+    start = tmp_path / "start"
+    start.mkdir()
+    trash = tmp_path / "trash"
+    trash.mkdir()
+    (trash / "a.txt").write_text("a")
+    calls = []
+
+    def emptier(uri):
+        calls.append(uri)
+        return _remove_trash_contents(trash)
+
+    window = _main_window(start, trash_uri=trash.as_uri(), emptier=emptier)
+    try:
+        window.present()
+        _pump_seconds(0.2)
+        assert window._active_tab is not None
+        assert window._active_tab.path == start
+
+        window._open_trash_menu()
+        assert _pump_until(lambda: window._trash_menu.get_visible())
+        labels = [
+            item.get_child().get_text()
+            for item in _by_class(window._trash_menu, "volna-menu-item")
+        ]
+        assert labels == ["Открыть корзину", "Очистить корзину"]
+
+        empty_item = _by_class(window._trash_menu, "volna-menu-item")[1]
+        empty_item.emit("clicked")
+        _pump_seconds(0.2)
+        assert window._empty_dialog.is_open
+        _dialog_button(window._empty_dialog.widget, "Очистить корзину").emit("clicked")
+
+        assert _pump_until(lambda: bool(calls))
+        assert _pump_until(lambda: _status_text(window) == "Корзина очищена: 1")
+        assert window._active_tab.path == start
+        assert _pump_until(lambda: not any(trash.iterdir()))
+    finally:
+        _close(window)
+
+
+def test_empty_trash_failure_keeps_the_status_note(gtk_display, tmp_path: Path) -> None:
+    from volna.core import ScanState
+
+    trash = tmp_path / "trash"
+    trash.mkdir()
+    (trash / "a.txt").write_text("a")
+
+    def emptier(_uri):
+        raise RuntimeError("gvfs is gone")
+
+    window = _main_window(tmp_path, trash_uri=trash.as_uri(), emptier=emptier)
+    try:
+        window.present()
+        window._trash_rail_button.emit("clicked")
+        tab = window._active_tab
+        assert tab is not None
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+
+        window._empty_trash_button.emit("clicked")
+        _dialog_button(window._empty_dialog.widget, "Очистить корзину").emit("clicked")
+
+        assert _pump_until(
+            lambda: _status_text(window) == "Не удалось очистить корзину"
+        )
+        assert window._empty_dialog.is_open is False
     finally:
         _close(window)

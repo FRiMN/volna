@@ -29,9 +29,9 @@ from .display import (
     strategy_for,
 )
 from .history import NavigationHistory
-from .naming import tab_icon, tab_title
+from .naming import location_label, tab_icon, tab_title
 from .size import px
-from .trash import TRASH_URI, is_trash_location, location_label
+from .trash import TRASH_URI, is_trash_location
 from .views.base import ListingView, Section
 from .views.format import format_counters, format_date, format_size
 from .views.item import ListingItem

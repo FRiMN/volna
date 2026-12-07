@@ -22,7 +22,6 @@ from volna.trash import (  # noqa: E402
     TRASH_LOCATION,
     TRASH_URI,
     is_trash_location,
-    location_label,
 )
 from volna.trash_restore import (  # noqa: E402
     RestoreOutcome,
@@ -39,8 +38,6 @@ def test_trash_location_is_virtual() -> None:
     assert TRASH_URI == "trash:///"
     assert is_trash_location(TRASH_LOCATION)
     assert not is_trash_location(Path.home())
-    assert location_label(TRASH_LOCATION) == TRASH_URI
-    assert location_label(Path("/tmp")) == "/tmp"
 
 
 def test_original_path_accepts_normalized_absolute_paths(tmp_path: Path) -> None:

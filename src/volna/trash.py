@@ -4,7 +4,9 @@
 trash with the per-volume trashes and is enumerated by the GVfs trash backend.
 The tab and its history still carry a :class:`Path`, so the location is a
 sentinel there; every file-system operation checks :func:`is_trash_location`
-before it touches the value. The full URI is what the toolbar shows and copies.
+before it touches the value. The display label is a common naming concern and
+lives in :func:`volna.naming.location_label`; this module only owns the
+sentinel and the URI.
 
 A second virtual location should replace this sentinel with a real ``Location``
 type (design/decisions/panels/trash-place.md).
@@ -24,8 +26,3 @@ TRASH_LOCATION = Path(TRASH_URI)
 def is_trash_location(path: Path) -> bool:
     """Whether ``path`` is the virtual trash location rather than a directory."""
     return path == TRASH_LOCATION
-
-
-def location_label(path: Path) -> str:
-    """The value shown in the toolbar, tooltips and history for a location."""
-    return TRASH_URI if is_trash_location(path) else str(path)

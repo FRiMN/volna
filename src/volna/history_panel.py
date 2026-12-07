@@ -15,9 +15,8 @@ from gi.repository import GLib, Gtk, Pango
 
 from .glyph import icon
 from .history import RecentVisit
-from .naming import tab_icon, tab_title
+from .naming import location_label, tab_icon, tab_title
 from .size import px
-from .trash import location_label
 
 
 class HistoryPanel:

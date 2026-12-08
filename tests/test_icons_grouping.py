@@ -1027,3 +1027,65 @@ def test_icon_texture_is_cached(gtk_display) -> None:
 
     assert first is second
     assert (first.get_width(), first.get_height()) == (_TILE_ICON, _TILE_ICON)
+
+
+def test_scrolled_icons_show_their_items(gtk_display) -> None:
+    """A lazily filled row must show the items of the row it is bound to now."""
+    from volna.views.base import Section
+    from volna.views.icons import TileRow
+
+    with _opened_view(width=900, height=600) as harness:
+        harness.render((Section(items=_items(2000), header="Сегодня"),))
+        _settle(harness.view)
+
+        adjustment = harness.view._scroller.get_vadjustment()
+        adjustment.set_value(adjustment.get_upper() * 0.5)
+        _pump(0.8)
+
+        checked = 0
+        child = harness.view._list.get_first_child()
+        while child is not None:
+            if child.get_mapped():
+                box = child.get_first_child()
+                row = getattr(box, "icon_row", None)
+                if isinstance(row, TileRow):
+                    band = box.get_first_child()
+                    assert band is not None
+                    for tile, entry in zip(band._tiles, row.items, strict=True):
+                        assert tile.volna_item is entry
+                        assert _texts(tile, "volna-icons-name") == [entry.name]
+                        checked += 1
+
+            child = child.get_next_sibling()
+
+        assert checked > 0
+
+
+def test_scrolling_fills_only_visible_rows(gtk_display, monkeypatch) -> None:
+    """A scroll tick rebinds ~24 pooled rows; only mapped ones are filled."""
+    from volna.views import icons
+    from volna.views.base import Section
+
+    filled = [0]
+    original = icons._fill_tile
+
+    def counting(tile, entry, *, full_names):
+        filled[0] += 1
+        original(tile, entry, full_names=full_names)
+
+    monkeypatch.setattr(icons, "_fill_tile", counting)
+
+    with _opened_view(width=900, height=600) as harness:
+        harness.render((Section(items=_items(2000), header="Сегодня"),))
+        _settle(harness.view)
+        _pump(0.3)
+
+        adjustment = harness.view._scroller.get_vadjustment()
+        filled[0] = 0
+        adjustment.set_value(adjustment.get_value() + adjustment.get_page_size() / 8)
+        _pump(0.4)
+
+        assert filled[0] <= harness.view._columns * 2, (
+            filled[0],
+            harness.view._columns,
+        )

@@ -97,7 +97,12 @@ class HistoryPanel:
     def _reveal_current(self, attempts: int) -> bool:
         """Scroll the marked row into view once it is laid out."""
         row = self._current_row
-        if row is None or not self.widget.get_mapped() or not row.get_mapped():
+        if (
+            row is None
+            or not self.widget.get_mapped()
+            or row.get_parent() is not self._rows
+            or not row.get_mapped()
+        ):
             return False
 
         ok, bounds = row.compute_bounds(self._rows)

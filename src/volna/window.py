@@ -2106,7 +2106,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _scroll_tab_into_view(self, tab: DirectoryTab, attempts: int) -> bool:
         widget = self._tab_widgets.get(tab)
-        if widget is None or widget.get_width() == 0:
+        if widget is None or widget.get_root() is not self or widget.get_width() == 0:
             if attempts < 5:
                 GLib.idle_add(self._scroll_tab_into_view, tab, attempts + 1)
             return False

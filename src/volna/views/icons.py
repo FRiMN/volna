@@ -383,17 +383,45 @@ class IconsView(ListingView):
         # scroll tick on a 6000-file catalog (issue #41). A band is rebuilt only
         # when the row itself changes shape or the number of tiles changes.
         band = box.get_first_child()
-        if not isinstance(band, TileBand) or len(band._tiles) != len(row.items):
+        created = not isinstance(band, TileBand) or len(band._tiles) != len(row.items)
+        if created:
             _clear(box)
             band = TileBand(tile_width=self._tile_width)
             box.append(band)
-            for _entry in row.items:
-                band.append(self._new_tile())
+            for entry in row.items:
+                tile = self._new_tile()
+                tile.volna_item = entry
+                _fill_tile(tile, entry, full_names=self._show_full_names)
+                band.append(tile)
 
         band.set_tile_width(self._tile_width)
+        if not getattr(box, "volna_map_connected", False):
+            box.connect("map", self._on_row_map)
+            box.volna_map_connected = True
+
+        # The ListView binds ~24 pooled rows per scroll tick, but only the
+        # visible ones need their text and icons refreshed; an unmapped row
+        # keeps the previous content (same row height) until it maps. Filling
+        # every bound row was the remaining scroll cost (issue #41).
+        box.volna_filled = created
+        if not created and box.get_mapped():
+            self._fill_row(box, row)
+
+    def _on_row_map(self, box: Gtk.Widget) -> None:
+        row = getattr(box, "icon_row", None)
+        if isinstance(row, TileRow) and not getattr(box, "volna_filled", False):
+            self._fill_row(box, row)
+
+    def _fill_row(self, box: Gtk.Widget, row: TileRow) -> None:
+        band = box.get_first_child()
+        if not isinstance(band, TileBand):
+            return
+
         for tile, entry in zip(band._tiles, row.items, strict=True):
             tile.volna_item = entry
             _fill_tile(tile, entry, full_names=self._show_full_names)
+
+        box.volna_filled = True
 
     def _bind_header(self, box: Gtk.Box, row: HeaderRow) -> None:
         """Reuse the caption unless the recycled widget carries another group."""
@@ -563,11 +591,17 @@ class IconsView(ListingView):
         best: tuple[float, HeaderRow | TileRow] | None = None
         child = self._list.get_first_child()
         while child is not None:
+            # Pool widgets that are not on screen stay unmapped and keep stale
+            # bounds; only a mapped child still parented to the list is a
+            # reading position. Check that before compute_bounds: a disposed
+            # pool widget makes GTK assert in gtk_widget_compute_point.
+            if not child.get_mapped() or child.get_parent() is not self._list:
+                child = child.get_next_sibling()
+                continue
+
             place = child.compute_bounds(self._list)
             row = getattr(child.get_first_child(), "icon_row", None)
-            # Pool widgets that are not on screen stay unmapped and keep stale
-            # bounds; only mapped children are a reading position.
-            if child.get_mapped() and place[0] and row is not None:
+            if place[0] and row is not None:
                 top = place[1].get_y()
                 bottom = top + place[1].get_height()
                 if bottom > 0 and top < height and (best is None or top < best[0]):

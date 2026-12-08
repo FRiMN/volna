@@ -369,7 +369,7 @@ class DetailsView(ListingView):
         titles = []
         child = header.get_first_child()
         while child is not None:
-            if child.get_visible() and child.get_width() > 0:
+            if child.get_visible() and child.get_mapped() and child.get_width() > 0:
                 titles.append(child)
             child = child.get_next_sibling()
         if len(titles) != len(visible):

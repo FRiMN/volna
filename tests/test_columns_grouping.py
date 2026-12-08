@@ -28,6 +28,23 @@ def section(items, header=None):
     return Section(items=items, header=header)
 
 
+def _pump(seconds: float = 0.2) -> None:
+    """Iterate the main loop for a fixed time: let a re-chunk lay out."""
+    import time
+
+    import gi
+
+    gi.require_version("GLib", "2.0")
+    from gi.repository import GLib
+
+    context = GLib.MainContext.default()
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        while context.pending():
+            context.iteration(False)
+        time.sleep(0.005)
+
+
 def _pump_until(condition, timeout: float = 5.0) -> bool:
     """Run the main loop until ``condition`` holds; GTK lays out asynchronously."""
     import time
@@ -118,6 +135,7 @@ def test_a_short_band_moves_overflow_rows_to_the_right(
                 and columns.store.get_n_items() > 1
             )
         ), (columns._rows_per_column, columns.store.get_n_items())
+        _pump(0.3)
 
         chunks = _columns(columns)
         assert [entry.name for chunk in chunks for entry in chunk.items] == [
@@ -159,6 +177,7 @@ def test_a_tall_band_fills_the_columns(gtk_display, project_theme) -> None:
         assert _pump_until(
             lambda: columns._rows_per_column > BOOTSTRAP_ROWS_PER_COLUMN
         ), columns._rows_per_column
+        _pump(0.3)
 
         chunks = _columns(columns)
         assert [entry.name for chunk in chunks for entry in chunk.items] == [
@@ -341,3 +360,199 @@ def _columns(columns) -> list:
     return [
         columns.store.get_item(index) for index in range(columns.store.get_n_items())
     ]
+
+
+def test_wrapped_names_keep_one_row_height(gtk_display, project_theme) -> None:
+    """A two-line name must not make its row taller than a one-line one.
+
+    The height-driven chunking counts rows, so a column of tall wrapped rows
+    ran past the band's bottom edge when the theme reserved only 2.5143em for
+    the name (issue #41).
+    """
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
+
+    columns = view()
+    entries = (item("short.txt"), item("h" * 90 + ".mp4"))
+    columns.render((section(entries, header="Сегодня"),))
+
+    window = Gtk.Window()
+    window.set_default_size(900, 800)
+    window.set_child(columns.widget)
+    window.present()
+
+    try:
+        assert _pump_until(
+            lambda: (
+                len(
+                    [
+                        w
+                        for w in _by_class(columns._list, "volna-col-item")
+                        if w.get_mapped()
+                    ]
+                )
+                >= 2
+            )
+        )
+        _pump(0.3)
+        rows = [
+            row
+            for row in _by_class(columns._list, "volna-col-item")
+            if row.get_mapped()
+        ]
+        heights = {
+            round(row.compute_bounds(columns._list)[1].get_height()) for row in rows
+        }
+        assert len(heights) == 1, heights
+    finally:
+        window.destroy()
+
+
+def test_long_names_do_not_overflow_the_band(gtk_display, project_theme) -> None:
+    """Long names stay inside the band: no vertical scrollbar, no clipped row."""
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
+
+    columns = view()
+    entries = tuple(item("h" * 90 + f"-{index}") for index in range(20))
+    columns.render((section(entries, header="Сегодня"),))
+
+    window = Gtk.Window()
+    window.set_default_size(900, 400)
+    window.set_child(columns.widget)
+    window.present()
+
+    try:
+        assert _pump_until(
+            lambda: columns._rows_per_column > 0 and columns.store.get_n_items() > 1
+        )
+        _pump(0.3)
+
+        adjustment = columns._scroller.get_vadjustment()
+        assert adjustment is not None
+        assert adjustment.get_upper() <= adjustment.get_page_size(), (
+            adjustment.get_upper(),
+            adjustment.get_page_size(),
+        )
+
+        rows = [
+            row
+            for row in _by_class(columns._list, "volna-col-item")
+            if row.get_mapped()
+        ]
+        assert rows
+        bottom = max(
+            row.compute_bounds(columns._list)[1].get_y()
+            + row.compute_bounds(columns._list)[1].get_height()
+            for row in rows
+        )
+        assert bottom <= adjustment.get_page_size(), bottom
+    finally:
+        window.destroy()
+
+
+def test_scrolled_columns_show_their_items(gtk_display, project_theme) -> None:
+    """Unmapped columns are filled lazily; a visible column must show its group."""
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
+
+    columns = view()
+    entries = tuple(item(f"f{index:03d}") for index in range(500))
+    columns.render((section(entries, header="Сегодня"),))
+
+    window = Gtk.Window()
+    window.set_default_size(900, 800)
+    window.set_child(columns.widget)
+    window.present()
+
+    try:
+        assert _pump_until(lambda: columns.store.get_n_items() > 1)
+        _pump(0.4)
+        adjustment = columns._scroller.get_hadjustment()
+        assert adjustment is not None
+        adjustment.set_value(adjustment.get_upper() * 0.5)
+        _pump(1.0)
+
+        checked = 0
+        bad: list[tuple[object, object]] = []
+        for column in _by_class(columns._list, "volna-col"):
+            if not column.get_mapped():
+                continue
+
+            group = column.volna_group
+            rows = [
+                row for row in _by_class(column, "volna-col-item") if row.get_mapped()
+            ]
+            if group is None or len(rows) != len(group.items):
+                bad.append((group, len(rows)))
+            else:
+                for row, entry in zip(rows, group.items, strict=True):
+                    if row.volna_item is not entry:
+                        bad.append((row.volna_item, entry))
+                        break
+
+            band = column.volna_caption
+            if group is not None and group.header is not None:
+                titles = [
+                    label.get_text() for label in _by_class(band, "volna-group-title")
+                ]
+                if not band.get_visible() or titles != [group.header]:
+                    bad.append((titles, group.header))
+
+            checked += 1
+
+        assert checked > 0
+        assert bad == [], bad
+    finally:
+        window.destroy()
+
+
+def test_scrolling_fills_only_visible_columns(gtk_display, monkeypatch) -> None:
+    """A scroll tick rebinds ~19 pooled columns; only mapped ones are filled."""
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
+
+    from volna.views import columns as columns_module
+
+    filled = [0]
+    original = columns_module.ColumnsView._fill_row
+
+    def counting(self, row, entry, icon_size):
+        filled[0] += 1
+        original(self, row, entry, icon_size)
+
+    monkeypatch.setattr(columns_module.ColumnsView, "_fill_row", counting)
+
+    columns = view()
+    entries = tuple(item(f"f{index:03d}") for index in range(2000))
+    columns.render((section(entries),))
+
+    window = Gtk.Window()
+    window.set_default_size(900, 400)
+    window.set_child(columns.widget)
+    window.present()
+
+    try:
+        assert _pump_until(lambda: columns._rows_per_column > 0)
+        _pump(0.4)
+        adjustment = columns._scroller.get_hadjustment()
+        assert adjustment is not None
+
+        filled[0] = 0
+        adjustment.set_value(adjustment.get_value() + adjustment.get_page_size() / 4)
+        _pump(0.3)
+
+        assert filled[0] <= columns._rows_per_column * 2, (
+            filled[0],
+            columns._rows_per_column,
+        )
+    finally:
+        window.destroy()

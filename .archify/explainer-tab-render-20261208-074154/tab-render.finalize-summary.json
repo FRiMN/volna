@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "explainer",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/frimn/volna/.archify/explainer-tab-render-20261208-074154/candidate.archify.md",
+    "sha256": "b88a8494d20fc5942829b89129f1bc871b42b711d58d77ed3c18381e7265eb07",
+    "bytes": 11263
+  },
+  "artifact": {
+    "path": "/home/frimn/volna/.archify/explainer-tab-render-20261208-074154/tab-render.html",
+    "sha256": "c85218cc8da932bf9655361517ef45b30c8021c4942b32dc926b2ea3ce3da086",
+    "bytes": 1708700
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "not-run"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/frimn/volna/.archify/explainer-tab-render-20261208-074154/tab-render.finalize.json",
+    "summaryReceipt": "/home/frimn/volna/.archify/explainer-tab-render-20261208-074154/tab-render.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 1998,
+  "browserCheck": {
+    "requested": false,
+    "ran": false
+  }
+}

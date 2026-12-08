@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "d15a3455-980e-4bdb-881b-41799b8c83b2",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "/home/frimn/volna/.archify/explainer-tab-render-20261208-074154/candidate.archify.md",
+  "output": "/home/frimn/volna/.archify/explainer-tab-render-20261208-074154/tab-render.html",
+  "specification": {
+    "sha256": "b88a8494d20fc5942829b89129f1bc871b42b711d58d77ed3c18381e7265eb07",
+    "bytes": 11263
+  },
+  "artifact": {
+    "sha256": "c85218cc8da932bf9655361517ef45b30c8021c4942b32dc926b2ea3ce3da086",
+    "bytes": 1708700
+  },
+  "explainer": {
+    "preparedSha256": "9c52bb81b595a7ec38ccba26153d3818d67e2762ba1915f16a047900d6bd78a4",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "tab-pipeline",
+        "inline": true,
+        "sha256": "6b48a026394327dbec3ba2844321312c32e031dbf1e0c0d4c3d022f40eeabd8e",
+        "bytes": 1161
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "details-render",
+        "inline": true,
+        "sha256": "babecb0edd1986c00c5ed4457d826411f1f55b8f5212cf6b413de69abd3e5818",
+        "bytes": 1080
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "icons-render",
+        "inline": true,
+        "sha256": "09930d0ed0613cb0c02c641478f3fbb8d1bc59aab80a097b924cdf8db76190ab",
+        "bytes": 879
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "columns-render",
+        "inline": true,
+        "sha256": "238dd310fcc043035fde49817f0aa7865a904024817fed87f7b31b65d849e735",
+        "bytes": 1008
+      }
+    ]
+  }
+}

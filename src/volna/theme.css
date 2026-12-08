@@ -648,9 +648,12 @@ popover.volna-menu > contents {
 .volna-col-name {
   color: #dfe1e5;
   font-size: 1em;
-  /* two-line reservation: the row height feeds the height-driven chunking
-     (views/columns.py), so all rows in a column must measure the same */
-  min-height: 2.5143em;
+  /* Two-line reservation: the row height feeds the height-driven chunking
+     (views/columns.py), so all rows in a column must measure the same. 2.8em
+     is the measured height of a wrapped two-line name at the 14 px root; at
+     2.5143em a wrapped row was 4 px taller than a one-line row and the last
+     row of a column could cross the band's bottom edge (issue #41). */
+  min-height: 2.8em;
 }
 
 .volna-col-name.volna-col-name-full {
@@ -1368,7 +1371,8 @@ window.volna-preset-dialog-window {
 
 .volna-density-compact .volna-col-name {
   font-size: 0.8571em;
-  min-height: 2.2857em;
+  /* The same two-line reservation at the compact 12 px root (issue #41). */
+  min-height: 2.8em;
 }
 
 .volna-density-compact .volna-col-name.volna-col-name-full {

@@ -252,12 +252,23 @@ class IconsView(ListingView):
         self._tile_width = _TILE_MIN
         self._width = 0
         self._rechunk_scheduled = False
+        self._reflow_held = False
         self._fill_scheduled = False
         self._fresh_layout = False
 
     @property
     def widget(self) -> Gtk.Widget:
         return self._scroller
+
+    def hold_reflow(self) -> None:
+        self._reflow_held = True
+
+    def release_reflow(self) -> None:
+        if not self._reflow_held:
+            return
+
+        self._reflow_held = False
+        self._schedule_rechunk()
 
     @property
     def _show_full_names(self) -> bool:
@@ -553,7 +564,10 @@ class IconsView(ListingView):
 
     def _on_width_changed(self, width: int) -> None:
         self._width = width
-        if not self._grouped or width <= 0:
+        # The panel reveal resizes the editor over a few frames; laying out
+        # every intermediate column count misses the animation's deadline.
+        # The final width is re-chunked by release_reflow().
+        if self._reflow_held or not self._grouped or width <= 0:
             return
 
         if _columns_for(width, full_names=self._show_full_names) == self._columns:

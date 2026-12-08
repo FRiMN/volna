@@ -111,6 +111,7 @@ class DirectoryTab:
         # cannot collapse an unrelated group.
         self._collapsed_groups: set[str] = set()
         self._context_popover: Gtk.Popover | None = None
+        self._reflow_view: ListingView | None = None
 
         self.model.subscribe(Event.ITEM_BATCH, self._schedule_refresh)
         self.model.subscribe(Event.ORDER_CHANGED, self._schedule_refresh)
@@ -170,6 +171,21 @@ class DirectoryTab:
         self._column_widths = widths.normalized()
         for view in self._views.values():
             view.apply_column_widths(self._column_widths)
+
+    def hold_reflow(self) -> None:
+        """A window panel animation is about to resize this tab's editor."""
+        if self._reflow_view is not None:
+            return
+
+        self._reflow_view = self._active_view
+        self._active_view.hold_reflow()
+
+    def release_reflow(self) -> None:
+        """The animation settled: reflow the view that was held, not the new one."""
+        view = self._reflow_view
+        self._reflow_view = None
+        if view is not None:
+            view.release_reflow()
 
     def _on_column_widths_changed(self, widths: ColumnWidths) -> None:
         """A drag in this tab's table: publish it, the window fans it out."""

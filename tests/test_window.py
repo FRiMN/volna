@@ -696,6 +696,32 @@ def test_history_rail_switches_the_left_panel_section(
         _close(window)
 
 
+def test_the_left_panel_holds_the_editor_reflow_until_the_reveal_settles(
+    gtk_display, tmp_path: Path
+) -> None:
+    """The reveal would stutter if the listing re-chunked on every frame.
+
+    The active tab holds its reflow while the panel slides and re-chunks once at
+    the final width (the toggle existed before but was slow).
+    """
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        assert _pump_until(window.get_mapped)
+
+        window._set_left_open(False)
+        assert _pump_until(lambda: window._reflow_tab is None)
+
+        window._set_left_open(True)
+        assert window._reflow_tab is not None
+        assert window._active_tab._reflow_view is not None
+
+        assert _pump_until(lambda: window._reflow_tab is None)
+        assert window._active_tab._reflow_view is None
+    finally:
+        _close(window)
+
+
 def test_history_rail_button_hides_the_panel_showing_history(
     gtk_display, tmp_path: Path
 ) -> None:

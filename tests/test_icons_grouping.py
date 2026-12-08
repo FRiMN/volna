@@ -1139,6 +1139,35 @@ def test_pooled_rows_keep_a_single_template_tile(gtk_display) -> None:
         assert pooled_tiles <= limit, (pooled_tiles, pooled, mapped_rows)
 
 
+def test_hold_reflow_defers_the_rechunk_until_release(gtk_display) -> None:
+    """A panel reveal animates the width; re-chunk once it has settled.
+
+    Re-chunking every intermediate column count made the reveal miss frames
+    (the panel toggle lag). The view keeps the old bands while held and lays
+    out the final width when the window releases it.
+    """
+    from volna.views.base import Section
+    from volna.views.icons import _columns_for
+
+    with _opened_view(width=1200, height=600) as harness:
+        harness.render((Section(items=_items(200), header="Сегодня"),))
+        _settle(harness.view)
+        before = harness.view._columns
+
+        harness.view.hold_reflow()
+        harness.window.set_default_size(700, 600)
+        _pump(0.4)
+
+        assert harness.view._width < 800, harness.view._width
+        assert harness.view._columns == before
+
+        harness.view.release_reflow()
+        assert _pump_until(
+            lambda: harness.view._columns == _columns_for(harness.view._width)
+        )
+        assert harness.view._columns < before
+
+
 def test_a_template_band_measures_the_whole_row(gtk_display) -> None:
     """One template tile must still report the width of all ``count`` tiles.
 

@@ -386,6 +386,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self._left_section = panels.left_section
         self._left_open = panels.left_open
         self._rail_buttons: dict[str, Gtk.Button] = {}
+        # The reveal animates the editor's width; the active view holds its
+        # reflow until the transition settles (see _set_left_open).
+        self._reflow_tab: DirectoryTab | None = None
+        self._reflow_timeout: int | None = None
         self._bottom_open = panels.bottom_open
         # The status bar's device block: the mount lookup is cached per path,
         # the free space is refreshed on every status update.
@@ -1462,6 +1466,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._left_revealer.set_transition_duration(120)
         self._left_revealer.set_child(left_panel)
         self._left_revealer.set_reveal_child(self._left_open)
+        self._left_revealer.connect("notify::child-revealed", self._on_left_revealed)
 
         editor = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         editor.add_css_class("volna-editor")
@@ -1531,6 +1536,7 @@ class MainWindow(Gtk.ApplicationWindow):
         if open_ == self._left_open:
             return
 
+        self._hold_left_reflow()
         self._left_open = open_
         self._left_revealer.set_reveal_child(open_)
         self._left_header_revealer.set_reveal_child(open_)
@@ -1539,6 +1545,45 @@ class MainWindow(Gtk.ApplicationWindow):
         if not open_:
             # Focus was on a control in the header that is going away.
             self._rail_buttons[self._left_section].grab_focus()
+
+    def _hold_left_reflow(self) -> None:
+        """Defer the editor's reflow until the panel reveal has settled.
+
+        The reveal resizes the editor over a handful of frames; re-chunking on
+        each intermediate column count made the slide miss its frame deadline.
+        The view re-chunks once at the final width instead.
+        """
+        if self._reflow_tab is not None or self._active_tab is None:
+            return
+
+        self._reflow_tab = self._active_tab
+        self._active_tab.hold_reflow()
+        # A revealer that is not mapped, or a transition interrupted by another
+        # toggle, may never report the settled state: release on a timer.
+        self._reflow_timeout = GLib.timeout_add(500, self._release_left_reflow)
+
+    def _on_left_revealed(
+        self, revealer: Gtk.Revealer, _pspec: object | None = None
+    ) -> None:
+        if self._reflow_tab is None:
+            return
+        if revealer.get_child_revealed() != self._left_open:
+            return
+
+        self._release_left_reflow()
+
+    def _release_left_reflow(self) -> bool:
+        timeout = self._reflow_timeout
+        self._reflow_timeout = None
+        if timeout is not None:
+            GLib.source_remove(timeout)
+
+        tab = self._reflow_tab
+        self._reflow_tab = None
+        if tab is not None:
+            tab.release_reflow()
+
+        return False
 
     def _on_trash_clicked(self) -> None:
         """Open the virtual trash location in the active tab.
@@ -2512,6 +2557,10 @@ class MainWindow(Gtk.ApplicationWindow):
         if self._note_timeout is not None:
             GLib.source_remove(self._note_timeout)
             self._note_timeout = None
+        if self._reflow_timeout is not None:
+            GLib.source_remove(self._reflow_timeout)
+            self._reflow_timeout = None
+        self._reflow_tab = None
         if self._trash_refresh_timeout is not None:
             GLib.source_remove(self._trash_refresh_timeout)
             self._trash_refresh_timeout = None

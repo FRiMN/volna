@@ -221,6 +221,15 @@ class ListingView(abc.ABC):
         """React to display settings (density); the default re-render uses it."""
         self._settings = settings
 
+    # A window panel reveal animates the editor's width over a few frames. A
+    # width-driven mode would reflow on each of them and miss the frame
+    # deadline; it holds the reflow until the animation has settled instead.
+    def hold_reflow(self) -> None:  # noqa: B027
+        """A container animation is resizing the view; reflow after it settles."""
+
+    def release_reflow(self) -> None:  # noqa: B027
+        """The animation settled; reflow to the width it left behind."""
+
     # Modes without numeric columns have no widths; the table overrides this.
     def apply_column_widths(self, widths: ColumnWidths) -> None:  # noqa: B027
         """React to the shared «Подробности» column widths."""

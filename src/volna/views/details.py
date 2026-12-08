@@ -21,7 +21,7 @@ from ..display import (  # noqa: E402
     GroupAction,
     ViewMode,
 )
-from ..glyph import icon_path  # noqa: E402
+from ..glyph import adapt_icon, icon_path  # noqa: E402
 from ..size import px, to_base  # noqa: E402
 from .base import ListingView, Section  # noqa: E402
 from .group_header import GroupHeader  # noqa: E402
@@ -195,6 +195,7 @@ class _NameCell(Gtk.Box):
     def _show_entry(self, row: ListingItem) -> None:
         self.remove_css_class(_GROUP_CELL)
         self.picture.set_from_file(str(icon_path(row.icon_name, px(16))))
+        adapt_icon(self.picture, row.icon_name)
         # The icon is the only type cue in the table, so give it a name for AT.
         self.picture.update_property([Gtk.AccessibleProperty.LABEL], [row.icon_label])
         self.text.set_name(row.name)
@@ -226,6 +227,7 @@ class DetailsView(ListingView):
         self.store = Gio.ListStore.new(GObject.Object)
         selection = Gtk.NoSelection(model=self.store)
         self._column_view = Gtk.ColumnView(model=selection)
+        self._column_view.add_css_class("volna-details-view")
         self._column_view.set_show_column_separators(True)
         self._column_view.set_show_row_separators(False)
         # GTK enables header reordering by default (GtkColumnView:reorderable

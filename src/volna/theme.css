@@ -1,5 +1,7 @@
-/* Волна — design direction C (Dolphin × JetBrains), dark theme.
-   Tokens: design/spec/tokens.json.
+/* Волна — design direction C (Dolphin × JetBrains).
+   Tokens: design/spec/tokens.json. Colours are @define-color names; the app
+   loads palette-dark.css or palette-light.css after this sheet, and the
+   fallbacks below keep the sheet usable on its own (widget tests).
 
    Метрики — компактная сетка дизайна (100 %) в em: 1em = 14 px при системном
    кегле 10 pt. Корневой кегль задаёт size.py по настройкам рабочего стола
@@ -7,21 +9,72 @@
    без второго набора правил. 1px-линии и радиусы не масштабируются
    (design/spec/02 §10). */
 
+
+/* ---- palette fallbacks ------------------------------------------------
+   The app loads palette-dark.css / palette-light.css after this sheet, and a
+   later provider wins the @define-color name. The dark values here keep the
+   sheet self-contained for widget tests and for a missing palette file. */
+@define-color volna_bg_canvas #1e1f22;
+@define-color volna_bg_chrome #2b2d30;
+@define-color volna_bg_inset #26282d;
+@define-color volna_bg_field #1e1f22;
+@define-color volna_hover #393b40;
+@define-color volna_hover_strong #4a4d52;
+@define-color volna_hover_subtle #34363a;
+@define-color volna_hover_inset #26282c;
+@define-color volna_tab_hover #232529;
+@define-color volna_selected #43454a;
+@define-color volna_selected_soft #34373c;
+@define-color volna_line #393b40;
+@define-color volna_line_gap #1e1f22;
+@define-color volna_line_hover #4d5057;
+@define-color volna_text_primary #dfe1e5;
+@define-color volna_text_secondary #9da0a8;
+@define-color volna_text_muted #6f737a;
+@define-color volna_text_on_accent #ffffff;
+@define-color volna_icon_primary #ced0d6;
+@define-color volna_control_border #6f737a;
+@define-color volna_accent #3574f0;
+@define-color volna_accent_hover #2f66d0;
+@define-color volna_accent_soft #25324d;
+@define-color volna_accent_text_hover #6ea0ff;
+@define-color volna_error #db5c5c;
+@define-color volna_warning_text #f2c55c;
+@define-color volna_bar_track #3c3f44;
+@define-color volna_scrollbar #5b5d5f;
+@define-color volna_scrollbar_hover #6f737a;
+@define-color volna_bg_toolbar #2b2d30;
+@define-color volna_bg_toolbar_field #26282d;
+@define-color volna_bg_toolbar_invalid #3d2b2f;
+@define-color volna_toolbar_text #dfe1e5;
+@define-color volna_toolbar_icon #ced0d6;
+@define-color volna_toolbar_hover #393b40;
+@define-color volna_toolbar_line #393b40;
+
 .volna-window {
-  background-color: #1e1f22;
-  color: #dfe1e5;
+  background-color: @volna_bg_canvas;
+  color: @volna_text_primary;
 }
 
 /* ---- toolbar (band 1) ------------------------------------------------ */
 .volna-toolbar {
-  background-color: #2b2d30;
+  background-color: @volna_bg_toolbar;
+  color: @volna_toolbar_text;
   padding-left: 0.2857em;
   padding-right: 0.2857em;
   min-height: 2.8571em;
 }
 
+/* The header follows the theme; its controls take the toolbar tokens so the
+   dark and light toolbars can differ without duplicating rules. */
+.volna-toolbar .volna-icon,
+.volna-toolbar .volna-view,
+.volna-toolbar .volna-win {
+  color: @volna_toolbar_icon;
+}
+
 .volna-sep {
-  background-color: #393b40;
+  background-color: @volna_toolbar_line;
 }
 
 .volna-icon,
@@ -38,7 +91,7 @@
   border-radius: 4px;
   box-shadow: none;
   padding: 0;
-  color: #ced0d6;
+  color: @volna_icon_primary;
 }
 
 .volna-icon:hover,
@@ -46,8 +99,8 @@
 .volna-panel-title:hover,
 .volna-rail-btn:hover,
 .volna-win:hover {
-  background-color: #393b40;
-  color: #dfe1e5;
+  background-color: @volna_hover;
+  color: @volna_text_primary;
 }
 
 /* GTK dims insensitive controls to 50 %: 0.84 * 0.5 is the design's 42 %. */
@@ -55,14 +108,28 @@
   opacity: 0.84;
 }
 
-.volna-win-close:hover {
-  background-color: #db5c5c;
-  color: #ffffff;
+.volna-toolbar .volna-icon:hover,
+.volna-toolbar .volna-view:hover,
+.volna-toolbar .volna-win:hover {
+  background-color: @volna_toolbar_hover;
+  color: @volna_toolbar_text;
+}
+
+.volna-win-close:hover,
+.volna-toolbar .volna-win-close:hover {
+  background-color: @volna_error;
+  color: @volna_text_on_accent;
+}
+
+/* The close glyph is a file-backed SVG, so `color` cannot whiten it; the
+   light-theme ink filter needs a matching override on the red hover. */
+.volna-win-close:hover image {
+  filter: brightness(0) invert(1);
 }
 
 .volna-rail-btn.is-active {
-  background-color: #43454a;
-  color: #dfe1e5;
+  background-color: @volna_selected;
+  color: @volna_text_primary;
 }
 
 /* view widget */
@@ -72,22 +139,22 @@
 }
 
 .volna-view-label {
-  color: #dfe1e5;
+  color: @volna_toolbar_text;
   font-size: 1em;
 }
 
 /* path widget */
 .volna-path {
-  background-color: #26282d;
-  border: 1px solid #393b40;
+  background-color: @volna_bg_toolbar_field;
+  border: 1px solid @volna_toolbar_line;
   border-radius: 4px;
   min-height: 2em;
   transition: background-color 280ms ease, border-color 280ms ease;
 }
 
 .volna-path.is-invalid {
-  background-color: #3d2b2f;
-  border-color: #db5c5c;
+  background-color: @volna_bg_toolbar_invalid;
+  border-color: @volna_error;
 }
 
 .volna-path-btn {
@@ -97,11 +164,11 @@
 }
 
 .volna-path-btn:hover {
-  background-color: #393b40;
+  background-color: @volna_toolbar_hover;
 }
 
 .volna-path-label {
-  color: #dfe1e5;
+  color: @volna_toolbar_text;
   font-size: 1em;
 }
 
@@ -116,7 +183,7 @@
 }
 
 .volna-path-menu > button:hover {
-  background-color: #393b40;
+  background-color: @volna_toolbar_hover;
 }
 
 .volna-path-entry {
@@ -126,14 +193,14 @@
   box-shadow: none;
   padding: 0 0.4571em;
   min-height: 0;
-  color: #dfe1e5;
+  color: @volna_toolbar_text;
   font-size: 1em;
-  caret-color: #3574f0;
+  caret-color: @volna_accent;
 }
 
 .volna-path-entry:focus {
   outline: none;
-  box-shadow: inset 0 0 0 1px #3574f0;
+  box-shadow: inset 0 0 0 1px @volna_accent;
   border-radius: 4px;
 }
 
@@ -143,7 +210,7 @@
 
 /* ---- header band (band 3) ------------------------------------------- */
 .volna-panel-header {
-  background-color: #2b2d30;
+  background-color: @volna_bg_chrome;
   padding: 0 0.5714em;
   min-height: 2.8571em;
 }
@@ -154,36 +221,36 @@
 }
 
 .volna-panel-title-label {
-  color: #dfe1e5;
+  color: @volna_text_primary;
   font-size: 1em;
   font-weight: 600;
 }
 
 .volna-band {
-  background-color: #1e1f22;
+  background-color: @volna_bg_canvas;
 }
 
 .volna-tab-strip {
-  background-color: #1e1f22;
+  background-color: @volna_bg_canvas;
 }
 
 .volna-tab {
   padding: 0 0.6857em;
   min-height: 2.8571em;
   border-radius: 0;
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-size: 1em;
 }
 
 .volna-tab:hover {
-  background-color: #232529;
-  color: #dfe1e5;
+  background-color: @volna_tab_hover;
+  color: @volna_text_primary;
 }
 
 .volna-tab.is-active {
-  background-color: #1e1f22;
-  color: #dfe1e5;
-  box-shadow: inset 0 -3px #3574f0;
+  background-color: @volna_bg_canvas;
+  color: @volna_text_primary;
+  box-shadow: inset 0 -3px @volna_accent;
 }
 
 .volna-tab-label {
@@ -211,7 +278,7 @@
 }
 
 .volna-tab-close:hover {
-  background-color: #4a4d52;
+  background-color: @volna_hover_strong;
 }
 
 .volna-tab.is-active .volna-tab-close,
@@ -227,8 +294,8 @@ popover.volna-menu {
 }
 
 popover.volna-menu > contents {
-  background-color: #2b2d30;
-  border: 1px solid #393b40;
+  background-color: @volna_bg_chrome;
+  border: 1px solid @volna_line;
   border-radius: 8px;
   padding: 0.2857em;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
@@ -246,17 +313,17 @@ popover.volna-menu > contents {
   padding: 0 0.5714em;
   min-height: 1.7143em;
   border-radius: 4px;
-  color: #dfe1e5;
+  color: @volna_text_primary;
   font-size: 1em;
 }
 
 .volna-menu-item:hover {
-  background-color: #393b40;
+  background-color: @volna_hover;
 }
 
 .volna-menu-item:disabled {
   background: transparent;
-  color: #6f737a;
+  color: @volna_text_muted;
 }
 
 .volna-menu-label {
@@ -265,16 +332,16 @@ popover.volna-menu > contents {
 }
 
 .volna-menu-shortcut {
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-size: 0.8571em;
 }
 
 .volna-menu-item:disabled .volna-menu-shortcut {
-  color: #6f737a;
+  color: @volna_text_muted;
 }
 
 .volna-menu-sep {
-  background-color: #393b40;
+  background-color: @volna_line;
   min-height: 1px;
   margin: 0.2857em 0.4571em;
 }
@@ -288,23 +355,23 @@ popover.volna-menu > contents {
 }
 
 .volna-menu-button:hover > button {
-  background-color: #393b40;
+  background-color: @volna_toolbar_hover;
   border-radius: 4px;
 }
 
 /* ---- hairlines ------------------------------------------------------- */
 .hairline {
-  background-color: #1e1f22;
+  background-color: @volna_line_gap;
   min-height: 1px;
 }
 
 .hairline.strong {
-  background-color: #393b40;
+  background-color: @volna_line;
 }
 
 /* ---- body: rails, panels, editor ------------------------------------ */
 .volna-rail {
-  background-color: #2b2d30;
+  background-color: @volna_bg_chrome;
   padding: 0.2857em 0;
 }
 
@@ -314,14 +381,14 @@ popover.volna-menu > contents {
 }
 
 .volna-rail-sep {
-  background-color: #393b40;
+  background-color: @volna_line;
   min-width: 1.4286em;
   min-height: 1px;
   margin: 0.2857em 0;
 }
 
 .volna-panel {
-  background-color: #2b2d30;
+  background-color: @volna_bg_chrome;
 }
 
 .volna-panel-left {
@@ -347,20 +414,20 @@ popover.volna-menu > contents {
   padding: 0 0.2857em;
   min-height: 1.7143em;
   border-radius: 4px;
-  color: #dfe1e5;
+  color: @volna_text_primary;
   font-size: 1em;
 }
 
 .volna-history-row:hover {
-  background-color: #393b40;
+  background-color: @volna_hover;
 }
 
 .volna-history-row.is-current {
-  background-color: #43454a;
+  background-color: @volna_selected;
 }
 
 .volna-history-row:focus-visible {
-  outline: 1px solid #3574f0;
+  outline: 1px solid @volna_accent;
   outline-offset: -1px;
 }
 
@@ -384,16 +451,16 @@ popover.volna-menu > contents {
   padding: 0 0.7143em 0 0.2857em;
   min-height: 1.8571em;
   border-radius: 4px;
-  color: #dfe1e5;
+  color: @volna_text_primary;
   font-size: 1em;
 }
 
 .volna-device-row:hover {
-  background-color: #393b40;
+  background-color: @volna_hover;
 }
 
 .volna-device-row:focus-visible {
-  outline: 1px solid #3574f0;
+  outline: 1px solid @volna_accent;
   outline-offset: -1px;
 }
 
@@ -407,12 +474,12 @@ popover.volna-menu > contents {
   min-width: 5.1429em;
   min-height: 0.2143em;
   border-radius: 2px;
-  background-color: #3c3f44;
+  background-color: @volna_bar_track;
 }
 
 .volna-device-bar-fill {
   min-height: 0.2143em;
-  background-color: #db5c5c;
+  background-color: @volna_error;
   background-image: none;
   border: none;
 }
@@ -433,16 +500,16 @@ popover.volna-menu > contents {
   padding: 0 0.7143em 0 0.2857em;
   min-height: 1.7143em;
   border-radius: 4px;
-  color: #dfe1e5;
+  color: @volna_text_primary;
   font-size: 1em;
 }
 
 .volna-network-row:hover {
-  background-color: #393b40;
+  background-color: @volna_hover;
 }
 
 .volna-network-row:focus-visible {
-  outline: 1px solid #3574f0;
+  outline: 1px solid @volna_accent;
   outline-offset: -1px;
 }
 
@@ -452,7 +519,7 @@ popover.volna-menu > contents {
 }
 
 .volna-network-detail {
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-size: 0.9286em;
 }
 
@@ -461,13 +528,13 @@ popover.volna-menu > contents {
 }
 
 .volna-network-empty-title {
-  color: #dfe1e5;
+  color: @volna_text_primary;
   font-size: 1em;
   font-weight: 600;
 }
 
 .volna-network-empty-hint {
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-size: 0.9286em;
 }
 
@@ -476,12 +543,12 @@ popover.volna-menu > contents {
    Gtk.TreeExpander. The ListView would paint the toolkit's view background
    and selection colour, so both are pinned to the panel tokens (like D28). */
 .volna-files {
-  background-color: #2b2d30;
+  background-color: @volna_bg_chrome;
 }
 
 .volna-files listview {
-  background-color: #2b2d30;
-  color: #dfe1e5;
+  background-color: @volna_bg_chrome;
+  color: @volna_text_primary;
 }
 
 .volna-files listview > row {
@@ -493,15 +560,15 @@ popover.volna-menu > contents {
 }
 
 .volna-files listview > row:hover {
-  background-color: #393b40;
+  background-color: @volna_hover;
 }
 
 .volna-files listview > row:selected {
-  background-color: #43454a;
+  background-color: @volna_selected;
 }
 
 .volna-files listview > row:focus-visible {
-  outline: 1px solid #3574f0;
+  outline: 1px solid @volna_accent;
   outline-offset: -1px;
 }
 
@@ -510,21 +577,21 @@ popover.volna-menu > contents {
 }
 
 .volna-files-name {
-  color: #dfe1e5;
+  color: @volna_text_primary;
   font-size: 1em;
 }
 
 .volna-editor {
-  background-color: #1e1f22;
+  background-color: @volna_bg_canvas;
 }
 
 .volna-editor-header {
-  background-color: #2b2d30;
+  background-color: @volna_bg_chrome;
   min-height: 2.2857em;
 }
 
 .volna-editor-counts {
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-size: 0.8em;
 }
 
@@ -532,39 +599,50 @@ popover.volna-menu > contents {
 .volna-trash-action {
   background: transparent;
   background-image: none;
-  border: 1px solid #393b40;
+  border: 1px solid @volna_line;
   border-radius: 4px;
   box-shadow: none;
   padding: 0 0.5714em;
   min-height: 1.7143em;
-  color: #dfe1e5;
+  color: @volna_text_primary;
   font-size: 0.8571em;
 }
 
 .volna-trash-action:hover {
-  background-color: #393b40;
+  background-color: @volna_hover;
 }
 
 .volna-trash-action:disabled {
-  color: #6f737a;
+  color: @volna_text_muted;
 }
 
 .volna-trash-action.is-danger {
-  color: #db5c5c;
+  color: @volna_error;
 }
 
 .volna-trash-action.is-danger:disabled {
-  color: #6f737a;
+  color: @volna_text_muted;
 }
 
 /* details table: name 14 primary, size/date mono 13 secondary (design rev. 6) */
 .volna-dt-name {
-  color: #dfe1e5;
+  color: @volna_text_primary;
   font-size: 1em;
 }
 
+/* «Подробности»: the ColumnView row is the item. The toolkit's default hover
+   is a blue selection band; use the same neutral row token as the other
+   modes instead. */
+.volna-details-view listview > row:hover {
+  background-color: @volna_hover;
+}
+
+.volna-details-view listview > row:selected {
+  background-color: @volna_selected;
+}
+
 .volna-dt-num {
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;
   font-size: 0.8em;
 }
@@ -581,22 +659,44 @@ popover.volna-menu > contents {
 .volna-editor columnview,
 .volna-editor gridview,
 .volna-editor listview {
-  background-color: #1e1f22;
+  background-color: @volna_bg_canvas;
   /* The labels carry their own colours; this is the fallback for the text that
      inherits (the column titles), so it stays readable on the dark canvas. */
-  color: #dfe1e5;
+  color: @volna_text_primary;
 }
 
-/* The column header's strip is painted by its buttons, not by the view: the
-   toolkit covers them with the theme's header colour, so the strip needs its
-   own rule. The titles are secondary text (design/artifacts/variant-c.html,
-   .details-head). */
+/* The column header's strip is painted by the toolkit header and its title
+   buttons. Both nodes need the canvas colour: styling only the button left the
+   dark theme's header showing through under the light palette, and a
+   background-image from the theme would cover the colour again. The titles are
+   secondary text (design/artifacts/variant-c.html, .details-head). */
+.volna-editor columnview > header,
 .volna-editor columnview > header > button {
-  background-color: #1e1f22;
-  color: #9da0a8;
+  background-color: @volna_bg_canvas;
+  background-image: none;
+  box-shadow: none;
+  color: @volna_text_secondary;
 }
 
 /* mode «Значки»: tiles follow the mockup's icon-grid (design 04 §6.2) */
+/* «Значки»: the ListView/GridView row is a band or a tile container, not the
+   item. Its theme hover would draw a frame around the tile band; the target
+   is the tile itself, so the row stays transparent. */
+.volna-icons-grid > child,
+.volna-icons-grid > child:hover,
+.volna-icons-grid > child:selected,
+.volna-icons-grid > row,
+.volna-icons-grid > row:hover,
+.volna-icons-grid > row:selected,
+.volna-icons-list > row,
+.volna-icons-list > row:hover,
+.volna-icons-list > row:selected {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+}
+
 .volna-icons-tile {
   min-width: 10.7429em;
   min-height: 10.7429em;
@@ -608,18 +708,18 @@ popover.volna-menu > contents {
 }
 
 .volna-icons-tile:hover {
-  background-color: #393b40;
+  background-color: @volna_hover;
 }
 
 .volna-icons-name {
-  color: #dfe1e5;
+  color: @volna_text_primary;
   font-size: 1em;
   /* two-line reservation, so metadata rows line up across tiles */
   min-height: 2.5143em;
 }
 
 .volna-icons-meta {
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;
   font-size: 0.8em;
 }
@@ -631,7 +731,20 @@ popover.volna-menu > contents {
 .volna-col {
   min-width: 14.5714em;
   padding: 0.2857em;
-  border-right: 1px solid #393b40;
+  border-right: 1px solid @volna_line;
+}
+
+/* A GtkListView row in this mode is a whole column, not an item: the toolkit
+   paints its hover/selection as a blue frame around the column. The hovered
+   thing is the row inside it (`.volna-col-item`), so the list row stays
+   transparent and frameless. */
+.volna-columns-list > row,
+.volna-columns-list > row:hover,
+.volna-columns-list > row:selected {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
 }
 
 .volna-col-item {
@@ -642,11 +755,11 @@ popover.volna-menu > contents {
 }
 
 .volna-col-item:hover {
-  background-color: #393b40;
+  background-color: @volna_hover;
 }
 
 .volna-col-name {
-  color: #dfe1e5;
+  color: @volna_text_primary;
   font-size: 1em;
   /* Two-line reservation: the row height feeds the height-driven chunking
      (views/columns.py), so all rows in a column must measure the same. 2.8em
@@ -662,20 +775,20 @@ popover.volna-menu > contents {
 }
 
 .volna-col-meta {
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;
   font-size: 0.8em;
 }
 
 /* ---- bottom window (band 7) ----------------------------------------- */
 .volna-bottom {
-  background-color: #1e1f22;
+  background-color: @volna_bg_canvas;
   /* Collapsed, only the 40 px header remains (design/spec 05 §14). */
   min-height: 2.8571em;
 }
 
 .volna-bottom-header {
-  background-color: #2b2d30;
+  background-color: @volna_bg_chrome;
   min-height: 2.8571em;
 }
 
@@ -685,38 +798,42 @@ popover.volna-menu > contents {
   border: 0;
   border-radius: 0;
   outline: none;
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-size: 1em;
 }
 
 .volna-bottom-tab:focus-visible {
-  outline: 1px solid #3574f0;
+  outline: 1px solid @volna_accent;
   outline-offset: -1px;
 }
 
 .volna-bottom-tab:hover {
-  background-color: #34363a;
-  color: #dfe1e5;
+  background-color: @volna_hover_subtle;
+  color: @volna_text_primary;
 }
 
 .volna-bottom-tab.is-active {
-  color: #dfe1e5;
-  box-shadow: inset 0 -3px #3574f0;
+  color: @volna_text_primary;
+  box-shadow: inset 0 -3px @volna_accent;
 }
 
 .volna-bottom-content {
+  /* The stack itself has no design class of its own: without an explicit
+     background the GTK theme paints it, which is what made the operations
+     pane stay dark under the light palette. */
+  background-color: @volna_bg_canvas;
   min-height: 10em;
   padding: 0.6857em 0.8571em;
 }
 
 /* ---- journal (bottom panel, tab «Журнал») ---------------------------- */
 .volna-journal {
-  background-color: #1e1f22;
+  background-color: @volna_bg_canvas;
 }
 
 .volna-journal listview {
-  background-color: #1e1f22;
-  color: #dfe1e5;
+  background-color: @volna_bg_canvas;
+  color: @volna_text_primary;
 }
 
 .volna-journal listview > row {
@@ -728,15 +845,15 @@ popover.volna-menu > contents {
 }
 
 .volna-journal listview > row:hover {
-  background-color: #26282c;
+  background-color: @volna_hover_inset;
 }
 
 .volna-journal listview > row:selected {
-  background-color: #34373c;
+  background-color: @volna_selected_soft;
 }
 
 .volna-journal listview > row:focus-visible {
-  outline: 1px solid #3574f0;
+  outline: 1px solid @volna_accent;
   outline-offset: -1px;
 }
 
@@ -745,28 +862,28 @@ popover.volna-menu > contents {
 }
 
 .volna-journal-time {
-  color: #6f737a;
+  color: @volna_text_muted;
   font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;
   font-size: 0.9286em;
 }
 
 .volna-journal-source {
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-size: 0.9286em;
 }
 
 .volna-journal-message {
-  color: #dfe1e5;
+  color: @volna_text_primary;
   font-size: 0.9286em;
 }
 
 .volna-journal-row.is-warning .volna-journal-source {
-  color: #f2c55c;
+  color: @volna_warning_text;
 }
 
 .volna-journal-row.is-error .volna-journal-source,
 .volna-journal-row.is-error .volna-journal-message {
-  color: #db5c5c;
+  color: @volna_error;
 }
 
 .volna-journal-controls {
@@ -776,19 +893,19 @@ popover.volna-menu > contents {
 .volna-journal-search {
   min-height: 1.8571em;
   padding: 0 0.5em;
-  background-color: #1e1f22;
-  border: 1px solid #393b40;
+  background-color: @volna_bg_field;
+  border: 1px solid @volna_line;
   border-radius: 4px;
-  color: #dfe1e5;
+  color: @volna_text_primary;
   font-size: 0.9286em;
 }
 
 .volna-journal-search:focus {
-  border-color: #3574f0;
+  border-color: @volna_accent;
 }
 
 .volna-journal-count {
-  color: #6f737a;
+  color: @volna_text_muted;
   font-size: 0.8571em;
 }
 
@@ -797,22 +914,22 @@ popover.volna-menu > contents {
   padding: 0 0.6429em;
   background: transparent;
   background-image: none;
-  border: 1px solid #393b40;
+  border: 1px solid @volna_line;
   border-radius: 4px;
   box-shadow: none;
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-size: 0.8571em;
 }
 
 .volna-journal-filter:hover {
-  background-color: #393b40;
-  color: #dfe1e5;
+  background-color: @volna_hover;
+  color: @volna_text_primary;
 }
 
 .volna-journal-filter:checked {
-  background-color: #2f3a4d;
-  border-color: #3574f0;
-  color: #dfe1e5;
+  background-color: @volna_accent_soft;
+  border-color: @volna_accent;
+  color: @volna_text_primary;
 }
 
 .volna-journal-clear:disabled {
@@ -820,7 +937,7 @@ popover.volna-menu > contents {
 }
 
 .volna-journal-empty {
-  color: #6f737a;
+  color: @volna_text_muted;
   font-size: 0.9286em;
 }
 
@@ -829,50 +946,50 @@ popover.volna-menu > contents {
   background-image: none;
   border: none;
   box-shadow: none;
-  color: #3574f0;
+  color: @volna_accent;
   font-size: 0.8571em;
 }
 
 .volna-journal-reset:hover {
-  color: #6ea0ff;
+  color: @volna_accent_text_hover;
 }
 
 .volna-journal-new {
   min-height: 1.7143em;
   padding: 0 0.7143em;
-  background-color: #3574f0;
+  background-color: @volna_accent;
   background-image: none;
   border: none;
   border-radius: 1em;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
-  color: #ffffff;
+  color: @volna_text_on_accent;
   font-size: 0.8571em;
 }
 
 .volna-journal-new:hover {
-  background-color: #2f66d0;
+  background-color: @volna_accent_hover;
 }
 
 
 /* ---- status bar (band 9) -------------------------------------------- */
 .volna-statusbar {
-  background-color: #2b2d30;
+  background-color: @volna_bg_chrome;
   min-height: 2em;
   padding: 0 0.5714em;
 }
 
 .volna-status {
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-size: 0.8em;
 }
 
 .volna-status-item {
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-size: 0.8em;
 }
 
 .volna-status-sep {
-  color: #6f737a;
+  color: @volna_text_muted;
   font-size: 0.8em;
 }
 
@@ -907,7 +1024,7 @@ scrollbar trough {
 }
 
 scrollbar slider {
-  background-color: #5b5d5f;
+  background-color: @volna_scrollbar;
   background-image: none;
   border: none;
   border-radius: 0.2857em;
@@ -922,7 +1039,7 @@ scrollbar.horizontal slider {
 }
 
 scrollbar slider:hover {
-  background-color: #6f737a;
+  background-color: @volna_scrollbar_hover;
 }
 
 /* ---- borderless window resize edges --------------------------------- */
@@ -944,7 +1061,7 @@ windowhandle {
 }
 
 .volna-view-trigger > button:focus-visible {
-  outline: 1px solid #3574f0;
+  outline: 1px solid @volna_accent;
   outline-offset: -1px;
 }
 
@@ -956,8 +1073,8 @@ popover.volna-view-popover {
 }
 
 popover.volna-view-popover > contents {
-  background-color: #2b2d30;
-  border: 1px solid #393b40;
+  background-color: @volna_bg_chrome;
+  border: 1px solid @volna_line;
   border-radius: 8px;
   padding: 0.8571em;
   /* GTK builds the popup surface around the shadow: the blur becomes a
@@ -989,7 +1106,7 @@ popover.volna-view-popover > contents > scrolledwindow {
 }
 
 .volna-view-section-title {
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-size: 0.8571em;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -997,7 +1114,7 @@ popover.volna-view-popover > contents > scrolledwindow {
 }
 
 .volna-view-separator {
-  background-color: #393b40;
+  background-color: @volna_line;
   min-height: 1px;
 }
 
@@ -1016,19 +1133,19 @@ popover.volna-view-popover > contents > scrolledwindow {
   min-height: 1.8571em;
   border-radius: 4px;
   border-spacing: 0.5714em;
-  color: #dfe1e5;
+  color: @volna_text_primary;
   font-size: 1em;
   outline: none;
 }
 
 .volna-radio:hover,
 .volna-check:hover {
-  background-color: #393b40;
+  background-color: @volna_hover;
 }
 
 .volna-radio:focus-visible,
 .volna-check:focus-visible {
-  outline: 1px solid #3574f0;
+  outline: 1px solid @volna_accent;
   outline-offset: -1px;
 }
 
@@ -1037,7 +1154,7 @@ popover.volna-view-popover > contents > scrolledwindow {
   min-width: 1.0286em;
   min-height: 1.0286em;
   padding: 0;
-  border: 1.5px solid #6f737a;
+  border: 1.5px solid @volna_control_border;
   border-radius: 50%;
   background-image: none;
   background-color: transparent;
@@ -1047,11 +1164,11 @@ popover.volna-view-popover > contents > scrolledwindow {
 }
 
 .volna-radio > radio:checked {
-  border-color: #3574f0;
-  background-color: #3574f0;
+  border-color: @volna_accent;
+  background-color: @volna_accent;
   background-image: none;
   -gtk-icon-source: none;
-  box-shadow: inset 0 0 0 3px #2b2d30;
+  box-shadow: inset 0 0 0 3px @volna_bg_chrome;
   color: transparent;
 }
 
@@ -1059,7 +1176,7 @@ popover.volna-view-popover > contents > scrolledwindow {
   min-width: 1.0286em;
   min-height: 1.0286em;
   padding: 0;
-  border: 1.5px solid #6f737a;
+  border: 1.5px solid @volna_control_border;
   border-radius: 3px;
   background-image: none;
   background-color: transparent;
@@ -1069,17 +1186,17 @@ popover.volna-view-popover > contents > scrolledwindow {
 
 /* Keep the theme's white check glyph: only the box is restyled. */
 .volna-check > check:checked {
-  border-color: #3574f0;
-  background-color: #3574f0;
+  border-color: @volna_accent;
+  background-color: @volna_accent;
   background-image: none;
   box-shadow: none;
-  color: #ffffff;
+  color: @volna_text_on_accent;
 }
 
 /* Segmented direction control: a ToggleButton's CSS node is `button.toggle`. */
 .volna-seg {
-  background-color: #1e1f22;
-  border: 1px solid #393b40;
+  background-color: @volna_bg_field;
+  border: 1px solid @volna_line;
   border-radius: 6px;
   padding: 0.1714em;
 }
@@ -1092,33 +1209,33 @@ popover.volna-view-popover > contents > scrolledwindow {
   background: transparent;
   background-image: none;
   box-shadow: none;
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-size: 1em;
   outline: none;
 }
 
 .volna-seg button.toggle:hover {
-  background-color: #2b2d30;
-  color: #dfe1e5;
+  background-color: @volna_bg_chrome;
+  color: @volna_text_primary;
 }
 
 .volna-seg button.toggle:checked {
-  background-color: #393b40;
+  background-color: @volna_hover;
   background-image: none;
-  color: #dfe1e5;
+  color: @volna_text_primary;
 }
 
 .volna-seg button.toggle:focus-visible {
-  outline: 1px solid #3574f0;
+  outline: 1px solid @volna_accent;
   outline-offset: -1px;
 }
 
 .volna-view-footer {
-  color: #6f737a;
+  color: @volna_text_muted;
   font-size: 0.8571em;
   margin-top: 0.4571em;
   padding-top: 0.5714em;
-  border-top: 1px solid #393b40;
+  border-top: 1px solid @volna_line;
 }
 
 /* ---- presets (View panel «Пресеты», design/spec/04 §2) -------------- */
@@ -1129,40 +1246,53 @@ popover.volna-view-popover > contents > scrolledwindow {
 .volna-preset-select > button {
   min-height: 2em;
   padding: 0 0.5714em;
-  background-color: #1e1f22;
+  background-color: @volna_bg_field;
   background-image: none;
-  border: 1px solid #393b40;
+  border: 1px solid @volna_line;
   border-radius: 4px;
   box-shadow: none;
-  color: #dfe1e5;
+  color: @volna_text_primary;
   font-size: 1em;
 }
 
 .volna-preset-select > button:hover {
-  background-color: #26282d;
-  border-color: #4d5057;
+  background-color: @volna_bg_inset;
+  border-color: @volna_line_hover;
 }
+/* Gtk.MenuButton's internal toggle paints its own background on a
+   ``contents`` node below a box, not on the button node. Without this rule the
+   GTK theme's button fill (dark from the default theme) showed as a black
+   field under the light palette; the border stayed on the button itself. */
+.volna-preset-select button contents {
+  background-color: @volna_bg_field;
+  background-image: none;
+}
+
+.volna-preset-select button:hover contents {
+  background-color: @volna_bg_inset;
+}
+
 
 .volna-preset-select > button:checked,
 .volna-preset-select > button:focus-visible {
-  border-color: #3574f0;
+  border-color: @volna_accent;
 }
 
 .volna-preset-save {
   min-width: 2em;
   min-height: 2em;
   padding: 0;
-  background-color: #1e1f22;
+  background-color: @volna_bg_field;
   background-image: none;
-  border: 1px solid #393b40;
+  border: 1px solid @volna_line;
   border-radius: 4px;
   box-shadow: none;
-  color: #9da0a8;
+  color: @volna_text_secondary;
 }
 
 .volna-preset-save:hover {
-  background-color: #393b40;
-  color: #dfe1e5;
+  background-color: @volna_hover;
+  color: @volna_text_primary;
 }
 
 /* The list is the field's dropdown menu, a popup surface of its own: it is not
@@ -1174,8 +1304,8 @@ popover.volna-preset-menu-popover {
 }
 
 popover.volna-preset-menu-popover > contents {
-  background-color: #1e1f22;
-  border: 1px solid #393b40;
+  background-color: @volna_bg_field;
+  border: 1px solid @volna_line;
   border-radius: 6px;
   padding: 0.1429em;
   /* The text field is the panel content minus the 4 px gap and the 28 px save
@@ -1192,8 +1322,8 @@ popover.volna-preset-menu-popover > contents {
    capped box (design 04 §2.2: rows 24 px, max-height 144 px). */
 .volna-preset-list-scroller {
   padding: 0.1429em;
-  background-color: #1e1f22;
-  border: 1px solid #393b40;
+  background-color: @volna_bg_field;
+  border: 1px solid @volna_line;
   border-radius: 6px;
 }
 
@@ -1209,13 +1339,13 @@ popover.volna-preset-menu-popover > contents {
   border: none;
   border-radius: 4px;
   box-shadow: none;
-  color: #dfe1e5;
+  color: @volna_text_primary;
 }
 
 .volna-preset-existing-row:hover,
 .volna-preset-existing-row:focus-visible {
-  background-color: #393b40;
-  color: #dfe1e5;
+  background-color: @volna_hover;
+  color: @volna_text_primary;
 }
 
 .volna-preset-menu > row {
@@ -1225,7 +1355,7 @@ popover.volna-preset-menu-popover > contents {
 }
 
 .volna-preset-menu > row:hover {
-  background-color: #393b40;
+  background-color: @volna_hover;
 }
 
 .volna-preset-item.is-current .volna-preset-item-name {
@@ -1241,52 +1371,52 @@ popover.volna-preset-menu-popover > contents {
   border: none;
   border-radius: 4px;
   box-shadow: none;
-  color: #9da0a8;
+  color: @volna_text_secondary;
 }
 
 .volna-preset-act:hover,
 .volna-preset-act:focus-visible {
-  background-color: #4a4d52;
-  color: #dfe1e5;
+  background-color: @volna_hover_strong;
+  color: @volna_text_primary;
 }
 
 .volna-preset-act.is-danger:hover {
-  color: #db5c5c;
+  color: @volna_error;
 }
 
 .volna-preset-hint {
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-size: 0.8571em;
 }
 
 .volna-preset-hint.is-warning {
-  color: #e0a84f;
+  color: @volna_warning_text;
 }
 
 /* Dialogs are small modal windows: only their card repaints, so opening one
    never re-snapshots the main window and the panel comes back at once. */
 window.volna-preset-dialog-window {
-  background-color: #2b2d30;
+  background-color: @volna_bg_chrome;
 }
 
 .volna-preset-dialog {
   min-width: 26.4em;
   padding: 1.1429em;
-  background-color: #2b2d30;
-  border: 1px solid #393b40;
+  background-color: @volna_bg_chrome;
+  border: 1px solid @volna_line;
   border-radius: 8px;
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
 }
 
 .volna-preset-dialog-title {
-  color: #dfe1e5;
+  color: @volna_text_primary;
   font-size: 1em;
   font-weight: 600;
   margin-bottom: 0.9em;
 }
 
 .volna-preset-dialog-label {
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-size: 0.8571em;
   font-weight: 600;
   margin-bottom: 0.4286em;
@@ -1295,18 +1425,18 @@ window.volna-preset-dialog-window {
 .volna-preset-dialog-entry {
   min-height: 2em;
   padding: 0 0.5714em;
-  background-color: #1e1f22;
-  border: 1px solid #393b40;
+  background-color: @volna_bg_field;
+  border: 1px solid @volna_line;
   border-radius: 4px;
-  color: #dfe1e5;
+  color: @volna_text_primary;
 }
 
 .volna-preset-dialog-entry:focus {
-  border-color: #3574f0;
+  border-color: @volna_accent;
 }
 
 .volna-preset-dialog-text {
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-size: 0.9em;
   margin-bottom: 1.2857em;
 }
@@ -1315,19 +1445,19 @@ window.volna-preset-dialog-window {
   min-height: 2.2857em;
   padding: 0 1em;
   background: transparent;
-  border: 1px solid #393b40;
+  border: 1px solid @volna_line;
   border-radius: 4px;
-  color: #dfe1e5;
+  color: @volna_text_primary;
 }
 
 .volna-preset-dialog-button:hover {
-  background-color: #393b40;
+  background-color: @volna_hover;
 }
 
 .volna-preset-dialog-button.is-primary {
-  background-color: #3574f0;
-  border-color: #3574f0;
-  color: #ffffff;
+  background-color: @volna_accent;
+  border-color: @volna_accent;
+  color: @volna_text_on_accent;
 }
 
 .volna-preset-dialog-button.is-primary:disabled {
@@ -1335,9 +1465,9 @@ window.volna-preset-dialog-window {
 }
 
 .volna-preset-dialog-button.is-danger {
-  background-color: #db5c5c;
-  border-color: #db5c5c;
-  color: #ffffff;
+  background-color: @volna_error;
+  border-color: @volna_error;
+  color: @volna_text_on_accent;
 }
 
 /* Compact density (window class set by the tab): details rows and mode cells shrink. */
@@ -1389,11 +1519,11 @@ window.volna-preset-dialog-window {
    and background (mode classes below). */
 .volna-group-header {
   min-height: 2em;
-  border-bottom: 1px solid #393b40;
+  border-bottom: 1px solid @volna_line;
 }
 
 .volna-group-title {
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-size: 0.8em;
   font-weight: 600;
 }
@@ -1401,14 +1531,14 @@ window.volna-preset-dialog-window {
 /* The group summary reads like the editor header's counters (`.volna-editor-counts`),
    scoped to one date group. */
 .volna-group-stats {
-  color: #9da0a8;
+  color: @volna_text_secondary;
   font-size: 0.8em;
 }
 
 /* «Столбцы» keep the compact count: a column caption is too narrow for the
    full folders/files/size summary. */
 .volna-group-count {
-  color: #6f737a;
+  color: @volna_text_muted;
   font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;
   font-size: 0.8571em;
 }
@@ -1424,7 +1554,7 @@ window.volna-preset-dialog-window {
 .volna-col-head {
   min-height: 2em;
   padding: 0 0.5714em;
-  background-color: #1e1f22;
+  background-color: @volna_bg_canvas;
 }
 
 /* A continued section paints the same band without its caption, so every
@@ -1438,9 +1568,9 @@ window.volna-preset-dialog-window {
    the name cell carries the title and count. */
 .volna-dt-group {
   min-height: 2em;
-  background-color: #26282d;
-  border-top: 1px solid #393b40;
-  border-bottom: 1px solid #393b40;
+  background-color: @volna_bg_inset;
+  border-top: 1px solid @volna_line;
+  border-bottom: 1px solid @volna_line;
   /* Adwaita pads every ColumnView cell child by 6px: pull the cell background
      out to the cell edges and pad the content back, so a group strip reads as
      one continuous band instead of cells with view-background slits. */
@@ -1484,7 +1614,7 @@ window.volna-preset-dialog-window {
 }
 
 .volna-group-chevron:hover:not(:disabled) {
-  background-color: #393b40;
+  background-color: @volna_hover;
 }
 
 .volna-group-chevron > * {
@@ -1493,4 +1623,29 @@ window.volna-preset-dialog-window {
 
 .volna-group-collapsed .volna-group-chevron > * {
   transform: rotate(-90deg);
+}
+
+/* ---- application settings window ------------------------------------ */
+/* The gear's modeless window is the one surface that is not a preset dialog:
+   application settings live here, per-view display settings stay in «Вид». */
+.volna-settings-window {
+  background-color: @volna_bg_chrome;
+  color: @volna_text_primary;
+}
+
+.volna-settings {
+  padding: 1.1429em;
+}
+
+.volna-settings-title {
+  color: @volna_text_secondary;
+  font-size: 0.8571em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  margin-bottom: 0.2857em;
+}
+
+.volna-settings-hint {
+  color: @volna_text_muted;
+  font-size: 0.8571em;
 }

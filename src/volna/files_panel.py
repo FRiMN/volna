@@ -24,7 +24,7 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
-from .glyph import icon_path  # noqa: E402
+from .glyph import adapt_icon, icon_path  # noqa: E402
 from .naming import tab_title  # noqa: E402
 from .size import px  # noqa: E402
 from .trash import is_trash_location  # noqa: E402
@@ -238,14 +238,10 @@ class FilesPanel:
         glyph: Gtk.Image = expander._volna_glyph
         name: Gtk.Label = expander._volna_name
         name.set_text(tab_title(node.path))
-        glyph.set_from_file(
-            str(
-                icon_path(
-                    "home" if node.path == Path.home() else "folder-filled", px(16)
-                )
-            )
-        )
+        glyph_name = "home" if node.path == Path.home() else "folder-filled"
+        glyph.set_from_file(str(icon_path(glyph_name, px(16))))
         glyph.set_pixel_size(px(16))
+        adapt_icon(glyph, glyph_name)
 
         tooltip = str(node.path)
         expander.set_tooltip_text(tooltip)

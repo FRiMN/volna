@@ -16,6 +16,37 @@ from ..core import SortKey
 from .grouping import Grouping
 
 
+class Theme(StrEnum):
+    """Application colour theme; persisted once, outside the per-tab snapshot."""
+
+    DARK = "dark"
+    LIGHT = "light"
+
+    @property
+    def label(self) -> str:
+        """Display name for the settings window."""
+        return _THEME_LABELS[self]
+
+    @classmethod
+    def from_value(cls, raw: object) -> Theme:
+        """Decode a stored value; unknown data falls back to the default."""
+        if isinstance(raw, str):
+            try:
+                return cls(raw)
+            except ValueError:
+                pass
+
+        return DEFAULT_THEME
+
+
+_THEME_LABELS: dict[Theme, str] = {
+    Theme.DARK: "Тёмная",
+    Theme.LIGHT: "Светлая",
+}
+
+DEFAULT_THEME = Theme.DARK
+
+
 class ViewMode(StrEnum):
     """Listing renderer; each mode is one module in ``volna.views``."""
 

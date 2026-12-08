@@ -1,0 +1,49 @@
+/* Dark palette — design direction C (design/spec/tokens.json, theme «dark»).
+   Loaded after theme.css: the application provider overrides the fallback
+   @define-color values there. theme.css stays loadable on its own (widget
+   tests), so every token has a dark fallback next to its use. */
+
+@define-color volna_bg_canvas #1e1f22;
+@define-color volna_bg_chrome #2b2d30;
+@define-color volna_bg_inset #26282d;
+@define-color volna_bg_field #1e1f22;
+
+@define-color volna_hover #393b40;
+@define-color volna_hover_strong #4a4d52;
+@define-color volna_hover_subtle #34363a;
+@define-color volna_hover_inset #26282c;
+@define-color volna_tab_hover #232529;
+@define-color volna_selected #43454a;
+@define-color volna_selected_soft #34373c;
+@define-color volna_line #393b40;
+@define-color volna_line_gap #1e1f22;
+@define-color volna_line_hover #4d5057;
+
+@define-color volna_text_primary #dfe1e5;
+@define-color volna_text_secondary #9da0a8;
+@define-color volna_text_muted #6f737a;
+@define-color volna_text_on_accent #ffffff;
+@define-color volna_icon_primary #ced0d6;
+@define-color volna_control_border #6f737a;
+
+@define-color volna_accent #3574f0;
+@define-color volna_accent_hover #2f66d0;
+@define-color volna_accent_soft #25324d;
+@define-color volna_accent_text_hover #6ea0ff;
+
+@define-color volna_error #db5c5c;
+@define-color volna_warning_text #f2c55c;
+
+@define-color volna_bar_track #3c3f44;
+@define-color volna_scrollbar #5b5d5f;
+@define-color volna_scrollbar_hover #6f737a;
+
+/* The header has its own token set, so the two themes can choose different
+   toolbar surfaces without duplicating rules. */
+@define-color volna_bg_toolbar #2b2d30;
+@define-color volna_bg_toolbar_field #26282d;
+@define-color volna_bg_toolbar_invalid #3d2b2f;
+@define-color volna_toolbar_text #dfe1e5;
+@define-color volna_toolbar_icon #ced0d6;
+@define-color volna_toolbar_hover #393b40;
+@define-color volna_toolbar_line #393b40;

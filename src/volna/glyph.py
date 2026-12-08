@@ -24,6 +24,13 @@ from .size import px  # noqa: E402
 
 ICONS_DIR = Path(__file__).resolve().parent / "icons"
 
+# The light palette darkens neutral glyphs through this class (file-backed SVGs
+# cannot be recoloured by GTK; see palette-light.css). The filled folder is the
+# one saturated content glyph and keeps its own colours.
+LIGHT_SURFACE_CLASS = "volna-icon-on-light"
+
+_COLOURED_ICONS = frozenset({"folder-filled"})
+
 _ICON_SIZES: tuple[int, ...] | None = None
 
 # Decoded glyphs by (name, pixel size). ``Gtk.Image.set_from_file`` decodes the
@@ -67,6 +74,18 @@ def texture(name: str, size: int = px(16)) -> Gdk.Texture:
     return found
 
 
+def adapt_icon(image: Gtk.Image, name: str) -> None:
+    """Mark the glyph for the light-theme filter.
+
+    Recycled rows call this on every bind: the same image may show a folder
+    (no filter) and then a file (filter) without being recreated.
+    """
+    if name in _COLOURED_ICONS:
+        image.remove_css_class(LIGHT_SURFACE_CLASS)
+    else:
+        image.add_css_class(LIGHT_SURFACE_CLASS)
+
+
 def icon(name: str, size: int = px(16), *, dim: bool = False) -> Gtk.Image:
     """A ``Gtk.Image`` with the ``name`` glyph drawn at ``size`` px."""
     image = Gtk.Image.new_from_file(str(icon_path(name, size)))
@@ -78,4 +97,5 @@ def icon(name: str, size: int = px(16), *, dim: bool = False) -> Gtk.Image:
     image.set_valign(Gtk.Align.CENTER)
     if dim:
         image.add_css_class("volna-icon-dim")
+    adapt_icon(image, name)
     return image

@@ -21,7 +21,7 @@ gi.require_version("Graphene", "1.0")
 from gi.repository import Gio, GLib, GObject, Graphene, Gsk, Gtk, Pango  # noqa: E402
 
 from ..display import ColumnWidths, GroupAction, ViewMode  # noqa: E402
-from ..glyph import texture  # noqa: E402
+from ..glyph import adapt_icon, texture  # noqa: E402
 from ..size import px  # noqa: E402
 from .base import ListingView, Section  # noqa: E402
 from .group_header import GroupHeader  # noqa: E402
@@ -222,6 +222,7 @@ class IconsView(ListingView):
             model=Gtk.NoSelection(model=self._grid_store),
             factory=grid_factory,
         )
+        self._grid.add_css_class("volna-icons-grid")
         self._grid.connect("activate", self._activate_tile)
 
         self._rows = Gio.ListStore.new(IconsRow)
@@ -234,6 +235,7 @@ class IconsView(ListingView):
             model=Gtk.NoSelection(model=self._rows),
             factory=rows_factory,
         )
+        self._list.add_css_class("volna-icons-list")
         self._list.set_show_separators(False)
 
         self._scroller = Gtk.ScrolledWindow(vexpand=True)
@@ -840,6 +842,7 @@ def _make_tile() -> Gtk.Box:
 def _fill_tile(tile: Gtk.Widget, entry: ListingItem, *, full_names: bool) -> None:
     picture, name, size, date = _children(tile)
     picture.set_from_paintable(texture(entry.icon_name, _TILE_ICON))
+    adapt_icon(picture, entry.icon_name)
     picture.set_pixel_size(_TILE_ICON)
     # The tile shows no other type cue, so give the glyph a name for AT.
     picture.update_property([Gtk.AccessibleProperty.LABEL], [entry.icon_label])

@@ -96,8 +96,11 @@ def _main_window(
     trash_probe=None,
     journal=None,
     startup_issues=(),
+    settings_store=None,
+    theme=None,
+    theme_manager=None,
 ):
-    from volna.display import MemoryViewSettingsStore, ViewSettings
+    from volna.display import MemoryViewSettingsStore, Theme, ViewSettings
     from volna.launch import LaunchKind, LaunchResult
     from volna.window import MainWindow
 
@@ -118,7 +121,9 @@ def _main_window(
         start_path=path,
         initial_settings=ViewSettings(),
         initial_panels=panels,
-        settings_store=MemoryViewSettingsStore(),
+        initial_theme=Theme.DARK if theme is None else theme,
+        theme_manager=theme_manager,
+        settings_store=settings_store or MemoryViewSettingsStore(),
         # Never call the desktop from a widget test: only opener tests may.
         launcher=launcher or opened,
         journal=journal,
@@ -2276,7 +2281,7 @@ def _gear_button(window: object) -> object:
     raise AssertionError("the settings gear button is missing")
 
 
-def test_opening_settings_shows_an_empty_window(gtk_display, tmp_path: Path) -> None:
+def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) -> None:
     window = _main_window(tmp_path)
     try:
         window.present()
@@ -2288,10 +2293,61 @@ def test_opening_settings_shows_an_empty_window(gtk_display, tmp_path: Path) -> 
         settings = window._settings_window
         assert settings is not None
         assert settings.get_visible()
-        # Empty for now: the shell has a box but no controls yet.
-        assert settings.get_child().get_first_child() is None
+        rows = _by_class(settings, "volna-radio")
+        assert [row.get_label() for row in rows] == ["Тёмная", "Светлая"]
+        assert rows[0].get_active()
     finally:
         _close(window)
+
+
+def test_switching_to_light_theme_applies_and_persists(
+    gtk_display, tmp_path: Path
+) -> None:
+    """One radio click is the whole switch: it applies at once and is stored."""
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
+
+    from volna.appearance import ThemeManager
+    from volna.display import MemoryViewSettingsStore, Theme
+
+    store = MemoryViewSettingsStore()
+    manager = ThemeManager()
+    window = _main_window(tmp_path, settings_store=store, theme_manager=manager)
+    try:
+        window.present()
+        _pump_seconds(0.1)
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+
+        settings = window._settings_window
+        assert settings is not None
+        light = next(
+            row
+            for row in _by_class(settings, "volna-radio")
+            if row.get_label() == "Светлая"
+        )
+        light.set_active(True)
+        _pump_seconds(0.05)
+
+        assert window._theme is Theme.LIGHT
+        assert manager.theme is Theme.LIGHT
+        assert store.load().theme is Theme.LIGHT
+        gtk_settings = Gtk.Settings.get_default()
+        assert gtk_settings is not None
+        assert gtk_settings.get_property("gtk-application-prefer-dark-theme") is False
+
+        # Closing and reopening the settings window shows the stored choice.
+        window._settings_window.close()
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.05)
+        reopened = window._settings_window
+        assert reopened is not None
+        assert reopened._theme is Theme.LIGHT
+    finally:
+        _close(window)
+        manager.apply(Theme.DARK)
 
 
 def _hex(colour: tuple[int, int, int]) -> str:

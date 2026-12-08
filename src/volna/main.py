@@ -18,6 +18,7 @@ gi.require_version("Graphene", "1.0")
 from gi.repository import Gdk, GLib, Graphene, Gtk  # noqa: E402
 
 from . import size  # noqa: E402
+from .appearance import ThemeManager  # noqa: E402
 from .display import (  # noqa: E402
     DEFAULT_CAPABILITIES,
     SettingsPaths,
@@ -48,7 +49,9 @@ class VolnaApplication(Gtk.Application):
         )
         self._initial_columns = document.columns
         self._initial_panels = document.panels
+        self._initial_theme = document.theme
         self._startup_issues = document.issues
+        self._theme_manager = ThemeManager()
         self._preset_store = create_preset_store(SettingsPaths.default())
         self._journal = Journal(create_journal_store())
         self._journal.record(Level.INFO, "app", "Волна запущена")
@@ -80,10 +83,6 @@ class VolnaApplication(Gtk.Application):
         sys.excepthook = hook
 
     def _on_startup(self, _application: Gtk.Application) -> None:
-        settings = Gtk.Settings.get_default()
-        if settings is not None:
-            settings.set_property("gtk-application-prefer-dark-theme", True)
-
         # Desktop settings are readable only now, and every later px()/CSS
         # metric derives from the scale resolved here.
         size.configure()
@@ -110,6 +109,10 @@ class VolnaApplication(Gtk.Application):
                     css_provider,
                     Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
                 )
+            # The palette goes last: a later provider wins a @define-color name.
+            self._theme_manager.install(display, self._initial_theme)
+        else:
+            self._theme_manager.apply(self._initial_theme)
 
     def _on_activate(self, _application: Gtk.Application) -> None:
         from .window import MainWindow
@@ -119,6 +122,8 @@ class VolnaApplication(Gtk.Application):
             initial_settings=self._initial_settings,
             initial_columns=self._initial_columns,
             initial_panels=self._initial_panels,
+            initial_theme=self._initial_theme,
+            theme_manager=self._theme_manager,
             settings_store=self._settings_store,
             startup_issues=self._startup_issues,
             preset_store=self._preset_store,

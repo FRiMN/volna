@@ -382,9 +382,17 @@ def test_scrolling_reuses_band_tiles(gtk_display, monkeypatch) -> None:
         _pump(0.6)
         at_middle = len(created)
 
-        # The jump may recycle the one caption slot as a band (at most one
-        # band); a step inside the same region must not create any tile at all.
-        assert at_middle - previous <= harness.view._columns
+        # A jump to a region that was never on screen may materialise the tiles
+        # of the bands it makes visible — the rows are created lazily on their
+        # first fill. What it must not do is rebuild the pooled rows that stay
+        # off screen.
+        visible_rows = 0
+        child = harness.view._list.get_first_child()
+        while child is not None:
+            if child.get_mapped():
+                visible_rows += 1
+            child = child.get_next_sibling()
+        assert at_middle - previous <= visible_rows * harness.view._columns
 
         adjustment.set_value(adjustment.get_value() + adjustment.get_page_size() / 8)
         _pump(0.3)
@@ -521,7 +529,7 @@ def test_narrow_band_clips_tiles_instead_of_squeezing_them(
         None,
     )
     try:
-        band = TileBand(tile_width=_TILE_MIN)
+        band = TileBand(tile_width=_TILE_MIN, count=2)
         for _ in range(2):
             band.append(_make_tile())
 
@@ -910,7 +918,7 @@ class CountedTile(Gtk.Box):
 
 # 1. A band discarded without ever being rooted: GtkWidget unroots a widget only
 #    if it had a root, so unroot alone would never release such a band's tiles.
-orphan = TileBand(tile_width=px(150))
+orphan = TileBand(tile_width=px(150), count=2)
 tiles = [CountedTile(), CountedTile()]
 gone = [weakref.ref(tile) for tile in tiles]
 for tile in tiles:
@@ -1089,3 +1097,67 @@ def test_scrolling_fills_only_visible_rows(gtk_display, monkeypatch) -> None:
             filled[0],
             harness.view._columns,
         )
+
+
+def test_pooled_rows_keep_a_single_template_tile(gtk_display) -> None:
+    """Only a row that reaches the screen may materialise a full band.
+
+    The ListView binds its whole ~200-row pool when the model is spliced, and a
+    panel toggle re-chunks (splices) the model. Creating every band's tiles at
+    bind time made one re-chunk cost about 1400 tiles and a second of main-loop
+    time on a 5.3k catalog.
+    """
+    from volna.views.base import Section
+    from volna.views.icons import TileBand, TileRow
+
+    with _opened_view(width=900, height=600) as harness:
+        harness.render((Section(items=_items(2000), header="Сегодня"),))
+        _settle(harness.view)
+
+        pooled = 0
+        pooled_tiles = 0
+        mapped_rows = 0
+        child = harness.view._list.get_first_child()
+        while child is not None:
+            box = child.get_first_child()
+            row = getattr(box, "icon_row", None)
+            if isinstance(row, TileRow):
+                band = box.get_first_child()
+                assert isinstance(band, TileBand)
+                if child.get_mapped():
+                    mapped_rows += 1
+                else:
+                    pooled += 1
+                    pooled_tiles += len(band._tiles)
+
+            child = child.get_next_sibling()
+
+        assert pooled > 0, "the catalog is too small to have pooled rows"
+        # A transient map may have filled a few rows before the layout unmapped
+        # them; what matters is that the pool did not materialise every band.
+        limit = pooled + 4 * mapped_rows * harness.view._columns
+        assert pooled_tiles <= limit, (pooled_tiles, pooled, mapped_rows)
+
+
+def test_a_template_band_measures_the_whole_row(gtk_display) -> None:
+    """One template tile must still report the width of all ``count`` tiles.
+
+    The band reports a zero minimum (the window must be able to shrink) and a
+    natural width for the row it stands for, not for the tiles it happens to
+    hold.
+    """
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
+
+    from volna.views.icons import _GAP, TileBand, _make_tile
+
+    band = TileBand(tile_width=150, count=7)
+    band.append(_make_tile())
+
+    minimum, natural, _minimum_baseline, _natural_baseline = band.measure(
+        Gtk.Orientation.HORIZONTAL, -1
+    )
+    assert minimum == 0
+    assert natural == 7 * 150 + 6 * _GAP

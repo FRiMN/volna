@@ -39,6 +39,7 @@ gi.require_version("Pango", "1.0")
 
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
+from .appearance import ThemeManager  # noqa: E402
 from .core import Event, ScanState  # noqa: E402
 from .devices import Mount, free_space, mount_for  # noqa: E402
 from .display import (  # noqa: E402
@@ -53,13 +54,14 @@ from .display import (  # noqa: E402
     PresetBook,
     PresetError,
     PresetStore,
+    Theme,
     ViewCapabilities,
     ViewSettings,
     ViewSettingsStore,
     settings_fields,
 )
 from .geometry import edge_at as geometry_edge_at  # noqa: E402
-from .glyph import icon, icon_path  # noqa: E402
+from .glyph import adapt_icon, icon, icon_path  # noqa: E402
 from .journal import Journal, Level, MemoryJournalStore  # noqa: E402
 from .journal_panel import JournalPanel  # noqa: E402
 from .launch import Launcher, LaunchKind  # noqa: E402
@@ -350,6 +352,8 @@ class MainWindow(Gtk.ApplicationWindow):
         settings_store: ViewSettingsStore,
         initial_columns: ColumnWidths | None = None,
         initial_panels: PanelState | None = None,
+        initial_theme: Theme = Theme.DARK,
+        theme_manager: ThemeManager | None = None,
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
         startup_issues: tuple[str, ...] = (),
         preset_store: PresetStore | None = None,
@@ -394,6 +398,8 @@ class MainWindow(Gtk.ApplicationWindow):
         self._initial_settings = initial_settings.normalized(capabilities)
         self._column_widths = (initial_columns or ColumnWidths()).normalized()
         self._settings_store = settings_store
+        self._theme = initial_theme
+        self._theme_manager = theme_manager
         self._startup_issues = startup_issues
         self._launcher = launcher or launch_entry
         self._restorer = restorer or restore_targets
@@ -620,8 +626,24 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _open_settings(self) -> None:
         if self._settings_window is None:
-            self._settings_window = SettingsWindow(self)
+            self._settings_window = SettingsWindow(
+                self, theme=self._theme, on_theme_change=self._apply_theme
+            )
+        else:
+            self._settings_window.sync(self._theme)
         self._settings_window.open()
+
+    def _apply_theme(self, theme: Theme) -> None:
+        """Apply a theme from the settings window and persist the choice."""
+        if theme is self._theme:
+            return
+
+        self._theme = theme
+        _LOG.info("theme changed to %s", theme.value)
+        if self._theme_manager is not None:
+            self._theme_manager.apply(theme)
+        if self._active_tab is not None:
+            self._save_settings()
 
     def open_delete_dialog(self, preset_id: str) -> None:
         preset = self._presets.find(preset_id)
@@ -1009,6 +1031,7 @@ class MainWindow(Gtk.ApplicationWindow):
         if tab_icon is not None:
             tab_icon.set_from_file(str(self._tab_icon_file(tab)))
             tab_icon.set_pixel_size(px(16))
+            adapt_icon(tab_icon, tab.icon_name)
 
         widget = self._tab_widgets.get(tab)
         if widget is not None:
@@ -1036,7 +1059,10 @@ class MainWindow(Gtk.ApplicationWindow):
         controls = hbox(0)
 
         minimize = icon_stub(
-            "min", size=px(40), tooltip="Свернуть", extra_class="volna-win"
+            "min",
+            size=px(40),
+            tooltip="Свернуть",
+            extra_class="volna-win",
         )
         make_clickable(minimize, self.minimize)
 
@@ -1049,7 +1075,10 @@ class MainWindow(Gtk.ApplicationWindow):
         make_clickable(maximize, self._toggle_maximize)
 
         close = icon_stub(
-            "close", size=px(40), tooltip="Закрыть", extra_class="volna-win"
+            "close",
+            size=px(40),
+            tooltip="Закрыть",
+            extra_class="volna-win",
         )
         close.add_css_class("volna-win-close")
         make_clickable(close, self.close)
@@ -1719,6 +1748,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._trash_icon_name = name
         self._trash_icon.set_from_file(str(icon_path(name, px(20))))
         self._trash_icon.set_pixel_size(px(20))
+        adapt_icon(self._trash_icon, name)
 
     def _on_rail_clicked(self, section: str) -> None:
         """A rail button: show its section, or hide the panel already showing it."""
@@ -2534,7 +2564,7 @@ class MainWindow(Gtk.ApplicationWindow):
             return
 
         if not self._settings_store.save(
-            tab.view_settings, self._column_widths, self._panel_state()
+            tab.view_settings, self._column_widths, self._panel_state(), self._theme
         ):
             _LOG.warning("cannot save the window state; the session keeps it")
             self._journal.record(

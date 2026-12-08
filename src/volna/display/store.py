@@ -19,7 +19,7 @@ from typing import Protocol
 from .column_widths import ColumnWidths
 from .files import preserve_invalid, write_atomically
 from .panels import PanelState
-from .settings import ViewSettings
+from .settings import DEFAULT_THEME, Theme, ViewSettings
 
 SCHEMA_VERSION = 1
 
@@ -54,6 +54,9 @@ class SettingsPaths:
 @dataclass(frozen=True, slots=True)
 class SettingsDocument:
     view: ViewSettings | None = None
+    # Application appearance, outside the per-tab snapshot and the presets:
+    # one choice for the whole app (product/light-theme-switch.md).
+    theme: Theme = DEFAULT_THEME
     # Global table layout, outside the per-tab view snapshot (D30). A file
     # without the key reads as the design defaults.
     columns: ColumnWidths = field(default_factory=ColumnWidths)
@@ -67,10 +70,14 @@ class ViewSettingsStore(Protocol):
     def load(self) -> SettingsDocument: ...
 
     def save(
-        self, view: ViewSettings, columns: ColumnWidths, panels: PanelState
+        self,
+        view: ViewSettings,
+        columns: ColumnWidths,
+        panels: PanelState,
+        theme: Theme,
     ) -> bool:
-        """Persist the last view, the shared column widths and the panel
-        layout; ``False`` means the caller stays in memory."""
+        """Persist the last view, the column widths, the panel layout and the
+        theme; ``False`` means the caller stays in memory."""
         ...
 
 
@@ -83,11 +90,13 @@ class MemoryViewSettingsStore:
         columns: ColumnWidths | None = None,
         panels: PanelState | None = None,
         *,
+        theme: Theme = DEFAULT_THEME,
         issues: tuple[str, ...] = (),
     ) -> None:
         self._view = view
         self._columns = columns or ColumnWidths()
         self._panels = panels or PanelState()
+        self._theme = theme
         self._issues = issues
 
     def load(self) -> SettingsDocument:
@@ -95,15 +104,21 @@ class MemoryViewSettingsStore:
             view=self._view,
             columns=self._columns,
             panels=self._panels,
+            theme=self._theme,
             issues=self._issues,
         )
 
     def save(
-        self, view: ViewSettings, columns: ColumnWidths, panels: PanelState
+        self,
+        view: ViewSettings,
+        columns: ColumnWidths,
+        panels: PanelState,
+        theme: Theme,
     ) -> bool:
         self._view = view
         self._columns = columns
         self._panels = panels
+        self._theme = theme
         return True
 
 
@@ -139,13 +154,17 @@ class JsonViewSettingsStore:
         return self._decode(raw)
 
     def save(
-        self, view: ViewSettings, columns: ColumnWidths, panels: PanelState
+        self,
+        view: ViewSettings,
+        columns: ColumnWidths,
+        panels: PanelState,
+        theme: Theme,
     ) -> bool:
         if self._read_only:
             _LOG.warning("settings are read-only: %s", self._paths.file)
             return False
 
-        payload = _encode(view, columns, panels)
+        payload = _encode(view, columns, panels, theme)
         if payload == self._last_payload:
             return True
 
@@ -184,15 +203,20 @@ class JsonViewSettingsStore:
             self._read_only = True
             return SettingsDocument(issues=(_NEWER,))
 
+        # Theme is independent of the view: a file whose view block is missing
+        # or unusable still carries the user's appearance choice.
+        theme = Theme.from_value(raw.get("theme"))
         view_raw = raw.get("view")
         if not isinstance(view_raw, Mapping):
             return SettingsDocument(
+                theme=theme,
                 columns=ColumnWidths.from_mapping(raw.get("columns")),
                 panels=PanelState.from_mapping(raw.get("panels")),
             )
 
         return SettingsDocument(
             view=ViewSettings.from_mapping(view_raw),
+            theme=theme,
             columns=ColumnWidths.from_mapping(raw.get("columns")),
             panels=PanelState.from_mapping(raw.get("panels")),
         )
@@ -219,9 +243,15 @@ def create_store(paths: SettingsPaths | None) -> ViewSettingsStore:
     return JsonViewSettingsStore(paths)
 
 
-def _encode(view: ViewSettings, columns: ColumnWidths, panels: PanelState) -> str:
+def _encode(
+    view: ViewSettings,
+    columns: ColumnWidths,
+    panels: PanelState,
+    theme: Theme,
+) -> str:
     document = {
         "schema_version": SCHEMA_VERSION,
+        "theme": theme.value,
         "view": view.to_mapping(),
         "columns": columns.to_mapping(),
         "panels": panels.to_mapping(),

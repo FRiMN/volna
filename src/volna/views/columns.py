@@ -17,7 +17,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 from ..display import ColumnWidths, GroupAction, ViewMode  # noqa: E402
-from ..glyph import texture  # noqa: E402
+from ..glyph import adapt_icon, texture  # noqa: E402
 from ..size import px  # noqa: E402
 from .base import ListingView, Section  # noqa: E402
 from .group_header import count_label, title_label  # noqa: E402
@@ -126,6 +126,7 @@ class ColumnsView(ListingView):
             factory=factory,
         )
         self._list.set_orientation(Gtk.Orientation.HORIZONTAL)
+        self._list.add_css_class("volna-columns-list")
         # A tab can become visible at a size it never laid out while hidden;
         # re-measure when it appears so the height-driven chunking is current.
         self._list.connect("map", self._on_map)
@@ -539,6 +540,7 @@ class ColumnsView(ListingView):
     def _fill_row(self, row: Gtk.Widget, entry: ListingItem, icon_size: int) -> None:
         picture = row.volna_picture
         picture.set_from_paintable(texture(entry.icon_name, icon_size))
+        adapt_icon(picture, entry.icon_name)
         picture.set_pixel_size(icon_size)
         # The row shows no other type cue, so give the glyph a name for AT.
         picture.update_property([Gtk.AccessibleProperty.LABEL], [entry.icon_label])

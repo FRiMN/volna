@@ -98,17 +98,30 @@ class TileBand(Gtk.Widget):
     makes it warn on finalization while leaking the tile. The view keeps a band
     while its row stays in the ListView pool and releases it only when the row
     is rebound to another shape or dropped; a released band is not re-used.
+
+    ``count`` is the row's shape (how many tiles the band represents), not the
+    number of widgets it currently holds: the ListView pools ~200 rows and
+    measures every band on each layout pass, but only the handful it maps is
+    ever painted. The view therefore creates only one tile here — enough to
+    measure the uniform tile height — and materialises the rest when the row
+    is on screen. Measuring a band is then O(1): it measures the template, not
+    the row's tiles.
     """
 
     __gtype_name__ = "VolnaTileBand"
 
-    def __init__(self, *, tile_width: int) -> None:
+    def __init__(self, *, tile_width: int, count: int) -> None:
         super().__init__()
         self._tiles: list[Gtk.Widget] = []
+        self._count = count
         self._tile_width = tile_width
         self.set_halign(Gtk.Align.START)
         self.set_valign(Gtk.Align.START)
         self.connect("destroy", self._on_destroy)
+
+    @property
+    def count(self) -> int:
+        return self._count
 
     def append(self, tile: Gtk.Widget) -> None:
         tile.set_parent(self)
@@ -150,9 +163,8 @@ class TileBand(Gtk.Widget):
         self.release()
 
     def do_measure(self, orientation: int, for_size: int) -> tuple[int, int, int, int]:
-        count = len(self._tiles)
         if orientation == Gtk.Orientation.HORIZONTAL:
-            natural = count * self._tile_width + max(0, count - 1) * _GAP
+            natural = self._count * self._tile_width + max(0, self._count - 1) * _GAP
             return 0, natural, -1, -1
 
         height = 0
@@ -240,11 +252,23 @@ class IconsView(ListingView):
         self._tile_width = _TILE_MIN
         self._width = 0
         self._rechunk_scheduled = False
+        self._reflow_held = False
+        self._fill_scheduled = False
         self._fresh_layout = False
 
     @property
     def widget(self) -> Gtk.Widget:
         return self._scroller
+
+    def hold_reflow(self) -> None:
+        self._reflow_held = True
+
+    def release_reflow(self) -> None:
+        if not self._reflow_held:
+            return
+
+        self._reflow_held = False
+        self._schedule_rechunk()
 
     @property
     def _show_full_names(self) -> bool:
@@ -323,13 +347,16 @@ class IconsView(ListingView):
         self._rows.splice(0, self._rows.get_n_items(), self._build_rows())
 
     def _band_width(self) -> int:
-        """The width available to the rows: the list, else the scroller.
+        """The width available to the rows: the latest reported width first.
 
         The list is not allocated yet on the first grouped render, while the
         scroller usually is (the flat grid was on screen) — using it avoids
-        chunking the whole listing into single-tile bands first.
+        chunking the whole listing into single-tile bands first. During a resize
+        the allocation vfunc has already reported the new width, while
+        ``get_width()`` can still be the previous one; preferring the reported
+        value keeps a re-chunk from laying out the old column count once more.
         """
-        return self._list.get_width() or self._scroller.get_width() or self._width
+        return self._width or self._list.get_width() or self._scroller.get_width()
 
     def _build_rows(self) -> list[IconsRow]:
         rows: list[IconsRow] = []
@@ -382,17 +409,21 @@ class IconsView(ListingView):
         # fresh band, seven tiles and seven gestures per bind were the cost of a
         # scroll tick on a 6000-file catalog (issue #41). A band is rebuilt only
         # when the row itself changes shape or the number of tiles changes.
+        #
+        # A bind is not a map: the ListView pools ~200 rows and binds all of
+        # them after a re-chunk, while a handful is on screen. The band is
+        # created with one template tile so it can measure the uniform tile
+        # height; the remaining tiles appear when the row is filled for the
+        # screen. Creating seven widgets per pooled row made one re-chunk cost
+        # ~1400 tiles, all measured on every layout pass.
         band = box.get_first_child()
-        created = not isinstance(band, TileBand) or len(band._tiles) != len(row.items)
+        created = not isinstance(band, TileBand) or band.count != len(row.items)
         if created:
             _clear(box)
-            band = TileBand(tile_width=self._tile_width)
+            band = TileBand(tile_width=self._tile_width, count=len(row.items))
             box.append(band)
-            for entry in row.items:
-                tile = self._new_tile()
-                tile.volna_item = entry
-                _fill_tile(tile, entry, full_names=self._show_full_names)
-                band.append(tile)
+            if row.items:
+                band.append(self._new_tile())
 
         band.set_tile_width(self._tile_width)
         if not getattr(box, "volna_map_connected", False):
@@ -402,20 +433,63 @@ class IconsView(ListingView):
         # The ListView binds ~24 pooled rows per scroll tick, but only the
         # visible ones need their text and icons refreshed; an unmapped row
         # keeps the previous content (same row height) until it maps. Filling
-        # every bound row was the remaining scroll cost (issue #41).
-        box.volna_filled = created
-        if not created and box.get_mapped():
-            self._fill_row(box, row)
+        # every bound row was the remaining scroll cost (issue #41). A row
+        # rebound while already mapped (a scroll tick reuses visible rows in
+        # place) does not emit map again, so schedule the fill directly.
+        box.volna_filled = False
+        if box.get_mapped():
+            self._schedule_fill()
 
     def _on_row_map(self, box: Gtk.Widget) -> None:
-        row = getattr(box, "icon_row", None)
-        if isinstance(row, TileRow) and not getattr(box, "volna_filled", False):
-            self._fill_row(box, row)
+        if isinstance(getattr(box, "icon_row", None), TileRow):
+            self._schedule_fill()
+
+    def _schedule_fill(self) -> None:
+        """Fill the rows that survive the layout, not every row that mapped.
+
+        A model splice maps the whole ListView pool (~200 rows) before layout;
+        only the handful the layout keeps mapped is on screen. Creating tiles
+        and content at map time therefore paid for all 200 rows on every
+        re-chunk. The idle runs after the layout, when the pool has
+        unmapped the off-screen rows, and fills just the visible ones.
+        """
+        if self._fill_scheduled:
+            return
+
+        self._fill_scheduled = True
+        GLib.idle_add(self._fill_visible)
+
+    def _fill_visible(self) -> bool:
+        self._fill_scheduled = False
+        child = self._list.get_first_child()
+        while child is not None:
+            # The list parents a GtkListItemWidget; the row box it wraps is
+            # where the factory keeps the band and ``icon_row``.
+            box = child.get_first_child()
+            row = getattr(box, "icon_row", None)
+            if (
+                isinstance(row, TileRow)
+                and child.get_mapped()
+                and not getattr(box, "volna_filled", False)
+            ):
+                self._fill_row(box, row)
+
+            child = child.get_next_sibling()
+
+        return False
 
     def _fill_row(self, box: Gtk.Widget, row: TileRow) -> None:
+        if getattr(box, "volna_filled", False):
+            return
+
         band = box.get_first_child()
         if not isinstance(band, TileBand):
             return
+
+        # The band carries one template tile until its row is actually on
+        # screen; materialise the rest now.
+        while len(band._tiles) < len(row.items):
+            band.append(self._new_tile())
 
         for tile, entry in zip(band._tiles, row.items, strict=True):
             tile.volna_item = entry
@@ -490,7 +564,10 @@ class IconsView(ListingView):
 
     def _on_width_changed(self, width: int) -> None:
         self._width = width
-        if not self._grouped or width <= 0:
+        # The panel reveal resizes the editor over a few frames; laying out
+        # every intermediate column count misses the animation's deadline.
+        # The final width is re-chunked by release_reflow().
+        if self._reflow_held or not self._grouped or width <= 0:
             return
 
         if _columns_for(width, full_names=self._show_full_names) == self._columns:

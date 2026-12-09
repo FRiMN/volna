@@ -2281,6 +2281,33 @@ def _gear_button(window: object) -> object:
     raise AssertionError("the settings gear button is missing")
 
 
+def test_a_main_popup_dismisses_the_settings_window(
+    gtk_display, tmp_path: Path
+) -> None:
+    """A popover grabs the seat, so a second toplevel cannot be clicked.
+
+    The modeless settings window must not stay open under a main-window popup:
+    clicks on it are swallowed by the grab and neither surface can be closed.
+    """
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        _pump_seconds(0.1)
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+
+        settings = window._settings_window
+        assert settings is not None
+        assert settings.get_visible()
+
+        window._view_panel.open()
+        _pump_seconds(0.1)
+
+        assert window._view_panel.popover.get_visible()
+        assert not settings.get_visible()
+    finally:
+        window._view_panel.close()
+        _close(window)
 def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) -> None:
     window = _main_window(tmp_path)
     try:

@@ -26,6 +26,7 @@ from gi.repository import Gtk, Pango  # noqa: E402
 from ..display import GroupAction  # noqa: E402
 from ..glyph import icon  # noqa: E402
 from ..size import px  # noqa: E402
+from ..widgets import dismiss_on_outside_click  # noqa: E402
 
 
 def title_label(text: str) -> Gtk.Label:
@@ -185,6 +186,7 @@ class GroupHeader(Gtk.Box):
         # open/close).
         menu = Gtk.Popover()
         menu.add_css_class("volna-menu")
+        dismiss_on_outside_click(menu)
 
         items = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
         items.add_css_class("volna-menu-box")

@@ -13,10 +13,63 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 
-from gi.repository import Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from .glyph import icon  # noqa: E402
 from .size import px  # noqa: E402
+
+
+def dismiss_on_outside_click(popover: Gtk.Popover) -> Gtk.GestureClick:
+    """Close ``popover`` on a press outside it, without GTK's autohide.
+
+    GTK's own autohide does not fire for this app's popovers: the press is
+    routed through the popover's grab window, so the window's controllers never
+    see it, while the popover's own autohide gesture does not close it either.
+    A capture-phase click on the popover itself does see the press; the event's
+    surface tells an inside click (a popup) from the window behind it (a
+    toplevel). Claiming the outside press keeps the trigger from reopening the
+    popover in the same click.
+    """
+    gesture = Gtk.GestureClick()
+    gesture.set_button(1)
+    gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+    gesture.connect("pressed", _on_popover_press)
+    popover.add_controller(gesture)
+    return gesture
+
+
+def _on_popover_press(
+    gesture: Gtk.GestureClick,
+    _n_press: int,
+    _x: float,
+    _y: float,
+) -> None:
+    popover = gesture.get_widget()
+    event = gesture.get_current_event()
+    surface = event.get_surface() if event is not None else None
+    if popover is None or surface is None:
+        return
+
+    # A popup is this popover or a child menu; a toplevel is the window behind.
+    if isinstance(surface, Gdk.Popup):
+        return
+
+    gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+    if isinstance(popover, Gtk.Popover):
+        # Tearing the popup down inside its own capture gesture re-enters the
+        # grab; let the press finish first.
+        GLib.idle_add(_dismiss_popover, popover)
+
+
+def _dismiss_popover(popover: Gtk.Popover) -> bool:
+    popover.popdown()
+    # A MenuButton toggles itself around the popover, and a popdown from a
+    # claimed outside press does not reach it: clear the toggle, or the next
+    # click on the trigger only clears the stale active state.
+    anchor = popover.get_parent()
+    if isinstance(anchor, Gtk.MenuButton):
+        anchor.set_active(False)
+    return False
 
 
 def label(

@@ -36,6 +36,7 @@ from .views.base import ListingView, Section
 from .views.format import format_counters, format_date, format_size
 from .views.item import ListingItem
 from .views.registry import VIEWS_BY_MODE
+from .widgets import dismiss_on_outside_click  # noqa: E402
 
 
 class DirectoryTab:
@@ -320,6 +321,7 @@ class DirectoryTab:
         popover = Gtk.Popover()
         popover.add_css_class("volna-menu")
         popover.set_has_arrow(False)
+        dismiss_on_outside_click(popover)
         popover.set_parent(self._active_view.widget)
         rect = Gdk.Rectangle()
         rect.x = int(x)

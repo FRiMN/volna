@@ -23,7 +23,7 @@ from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 from .dialogs import dialog_button, dialog_card, escape_cancels  # noqa: E402
 from .journal import Event, Journal, Level, source_label  # noqa: E402
 from .size import px  # noqa: E402
-from .widgets import hbox, icon_button, label, vbox  # noqa: E402
+from .widgets import dismiss_on_outside_click, hbox, icon_button, label, vbox  # noqa: E402
 
 _LEVEL_TEXT = {
     Level.INFO: "",
@@ -301,6 +301,7 @@ class _JournalContextMenu:
         popover = Gtk.Popover()
         popover.add_css_class("volna-menu")
         popover.set_has_arrow(False)
+        dismiss_on_outside_click(popover)
         popover.set_parent(self._view)
         rect = Gdk.Rectangle()
         rect.x = int(x)

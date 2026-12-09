@@ -12,6 +12,7 @@ SOURCE_LABELS: dict[str, str] = {
     "journal": "Журнал",
     "launch": "Запуск",
     "network": "Сеть",
+    "preview": "Превью",
     "scan": "Каталог",
     "settings": "Настройки",
     "trash": "Корзина",

@@ -242,14 +242,14 @@ def test_two_viewers_share_one_generation(
     image = _image_file(tmp_path / "photo.png")
     mtime = image.stat().st_mtime
     rendered: list[str] = []
-    original = ServiceThumbnailer._render_file
+    original = ServiceThumbnailer._render
 
-    def counting(self: Any, path: str, kind: Any, target: int) -> Any:
-        rendered.append(path)
+    def counting(self: Any, job: Any) -> Any:
+        rendered.append(job.path)
         time.sleep(0.05)
-        return original(self, path, kind, target)
+        return original(self, job)
 
-    monkeypatch.setattr(ServiceThumbnailer, "_render_file", counting)
+    monkeypatch.setattr(ServiceThumbnailer, "_render", counting)
 
     delivered: list[Any] = []
     thumbnailer = Thumbnailer(_cache(tmp_path))
@@ -492,3 +492,182 @@ def test_a_preview_keeps_the_tile_size(gtk_display) -> None:
     assert with_preview.measure(Gtk.Orientation.VERTICAL, -1) == (
         plain.measure(Gtk.Orientation.VERTICAL, -1)
     )
+
+
+# -- the journal -------------------------------------------------------------
+
+
+class _FakeJournal:
+    """Records what the thumbnailer writes, without a store or a clock."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[object, str, str, str]] = []
+
+    def record(
+        self, level: object, source: str, message: str, detail: str = ""
+    ) -> None:
+        self.events.append((level, source, message, detail))
+
+
+def test_a_broken_file_lands_in_the_journal(gtk_display, tmp_path: Path) -> None:
+    from volna.journal import Level
+    from volna.thumbnails import Thumbnailer
+
+    broken = tmp_path / "broken.jpg"
+    broken.write_bytes(b"not an image at all")
+    journal = _FakeJournal()
+    thumbnailer = Thumbnailer(_cache(tmp_path), journal=journal)  # type: ignore[arg-type]
+    try:
+        thumbnailer.request(str(broken), broken.stat().st_mtime, 60, lambda _t: None)
+        assert _pump_until(lambda: bool(journal.events))
+    finally:
+        thumbnailer.close()
+
+    level, source, message, detail = journal.events[0]
+    assert level is Level.WARNING
+    assert source == "preview"
+    assert "broken.jpg" in message
+    assert str(broken) in detail
+    assert "распознан" in detail
+
+
+def test_a_missing_video_generator_is_explained(gtk_display, tmp_path: Path) -> None:
+    from volna.thumbnails import ThumbnailCache, Thumbnailer
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00" * 64)
+    journal = _FakeJournal()
+    thumbnailer = Thumbnailer(
+        ThumbnailCache(tmp_path / "cache"),
+        journal=journal,  # type: ignore[arg-type]
+    )
+    thumbnailer._video_generator = None
+    try:
+        thumbnailer.request(str(clip), clip.stat().st_mtime, 60, lambda _t: None)
+        assert _pump_until(lambda: bool(journal.events))
+    finally:
+        thumbnailer.close()
+
+    assert "ffmpegthumbnailer" in journal.events[0][3]
+
+
+def test_each_file_is_reported_once(gtk_display, tmp_path: Path) -> None:
+    from volna.thumbnails import Thumbnailer
+
+    broken = tmp_path / "broken.jpg"
+    broken.write_bytes(b"not an image at all")
+    journal = _FakeJournal()
+    thumbnailer = Thumbnailer(_cache(tmp_path), journal=journal)  # type: ignore[arg-type]
+    mtime = broken.stat().st_mtime
+    try:
+        thumbnailer.request(str(broken), mtime, 60, lambda _t: None)
+        assert _pump_until(lambda: len(journal.events) == 1)
+        # Another slot size is another cache entry, but not another record.
+        thumbnailer.request(str(broken), mtime, 300, lambda _t: None)
+        _pump(0.5)
+    finally:
+        thumbnailer.close()
+
+    assert len(journal.events) == 1
+
+
+def test_the_journal_stops_after_the_session_cap(gtk_display, tmp_path: Path) -> None:
+    from volna.thumbnails import Thumbnailer
+
+    journal = _FakeJournal()
+    thumbnailer = Thumbnailer(_cache(tmp_path), journal=journal, workers=4)  # type: ignore[arg-type]
+    broken = []
+    for index in range(55):
+        path = tmp_path / f"broken-{index:02d}.jpg"
+        path.write_bytes(b"not an image at all")
+        broken.append(path)
+
+    try:
+        for path in broken:
+            thumbnailer.request(str(path), path.stat().st_mtime, 60, lambda _t: None)
+        assert _pump_until(lambda: len(journal.events) >= 51, timeout=20)
+        _pump(0.5)
+    finally:
+        thumbnailer.close()
+
+    assert len(journal.events) == 51
+    assert (
+        "предел" in journal.events[-1][2].lower() or "больше" in journal.events[-1][3]
+    )
+
+
+def test_an_unwritable_cache_is_reported_once(gtk_display, tmp_path: Path) -> None:
+    import os
+
+    from volna.thumbnails import ThumbnailCache, Thumbnailer
+
+    if os.geteuid() == 0:
+        pytest.skip("root ignores directory permissions")
+
+    root = tmp_path / "cache"
+    (root / "normal").mkdir(parents=True)
+    (root / "normal").chmod(0o500)
+    journal = _FakeJournal()
+    thumbnailer = Thumbnailer(ThumbnailCache(root), journal=journal)  # type: ignore[arg-type]
+    delivered: list[Any] = []
+    images = [_image_file(tmp_path / "one.png"), _image_file(tmp_path / "two.png")]
+    try:
+        for image in images:
+            thumbnailer.request(str(image), image.stat().st_mtime, 60, delivered.append)
+        assert _pump_until(lambda: len(delivered) == 2)
+        _pump(0.3)
+    finally:
+        thumbnailer.close()
+        (root / "normal").chmod(0o700)
+
+    assert [event[2] for event in journal.events] == ["Превью не сохраняются в кэш"]
+    assert delivered, "the preview must still be shown for this session"
+
+
+def test_a_successful_generation_stays_out_of_the_journal(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.thumbnails import Thumbnailer
+
+    image = _image_file(tmp_path / "photo.png")
+    journal = _FakeJournal()
+    thumbnailer = Thumbnailer(_cache(tmp_path), journal=journal)  # type: ignore[arg-type]
+    delivered: list[Any] = []
+    try:
+        thumbnailer.request(str(image), image.stat().st_mtime, 60, delivered.append)
+        assert _pump_until(lambda: bool(delivered))
+    finally:
+        thumbnailer.close()
+
+    assert journal.events == []
+
+
+def test_a_full_queue_is_explained(gtk_display, tmp_path: Path, monkeypatch) -> None:
+    from volna.thumbnails import Thumbnailer
+    from volna.thumbnails.service import Thumbnailer as ServiceThumbnailer
+
+    images = [_image_file(tmp_path / f"photo-{index}.png") for index in range(4)]
+    journal = _FakeJournal()
+    original = ServiceThumbnailer._render
+
+    def slow(self: Any, job: Any) -> Any:
+        time.sleep(0.4)
+        return original(self, job)
+
+    monkeypatch.setattr(ServiceThumbnailer, "_render", slow)
+
+    thumbnailer = Thumbnailer(
+        _cache(tmp_path),
+        journal=journal,  # type: ignore[arg-type]
+        workers=1,
+        queue_limit=1,
+    )
+    try:
+        for index in range(4):
+            image = images[index]
+            thumbnailer.request(str(image), image.stat().st_mtime, 60, lambda _t: None)
+        assert _pump_until(
+            lambda: any("Очередь" in event[2] for event in journal.events)
+        )
+    finally:
+        thumbnailer.close()

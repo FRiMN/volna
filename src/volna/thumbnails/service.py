@@ -15,6 +15,11 @@ video generator, an unwritable cache directory and a full queue all end with
 the glyph still on screen (R-DEGRADE). Failures are remembered per file and
 size for the session so a directory of broken media does not keep re-decoding
 itself on every scroll.
+
+Every failed generation also reaches the journal (R-LOGS): a user who sees a
+file without a preview can read the reason instead of guessing. One record per
+file and modification time, and a session cap, so one directory of broken files
+cannot bury the feed; the technical detail stays in the record and in the log.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 
 import gi
@@ -37,6 +43,7 @@ gi.require_version("GdkPixbuf", "2.0")
 
 from gi.repository import Gdk, GdkPixbuf, GLib  # noqa: E402
 
+from ..journal import Journal, Level  # noqa: E402
 from .cache import (  # noqa: E402
     CachedThumbnail,
     ThumbnailCache,
@@ -55,10 +62,40 @@ MAX_IMAGE_PIXELS = 80_000_000
 
 _READ_CHUNK = 1 << 16
 _FAILURE_LIMIT = 4096
+# «Превью» in the journal: the source key stays ASCII, the panel translates it.
+_JOURNAL_SOURCE = "preview"
+# A directory of unsupported files must not bury the feed; past this many
+# records the journal gets one notice and the log keeps the rest.
+_REPORT_LIMIT = 50
 # Composed squares (a preview fitted into the slot) by (cache file, mtime,
 # device px): the same 128 px thumbnail is asked for again on every bind, and
 # composing it anew would cost a scale and a composite per row.
 _SQUARE_LIMIT = 128
+
+
+class FailureReason(StrEnum):
+    """Why a preview was not produced, in the journal's user-facing terms."""
+
+    UNRECOGNIZED = "unrecognized"
+    UNREADABLE = "unreadable"
+    TOO_LARGE = "too_large"
+    NOT_MEDIA = "not_media"
+    VIDEO_GENERATOR_MISSING = "video_generator_missing"
+    VIDEO_FAILED = "video_failed"
+    VIDEO_TIMEOUT = "video_timeout"
+    CACHE_UNWRITABLE = "cache_unwritable"
+
+
+_REASON_TEXT: dict[FailureReason, str] = {
+    FailureReason.UNRECOGNIZED: "формат не распознан или для него нет декодера",
+    FailureReason.UNREADABLE: "файл повреждён или не читается",
+    FailureReason.TOO_LARGE: "изображение слишком большое для превью",
+    FailureReason.NOT_MEDIA: "тип файла не считается медиа",
+    FailureReason.VIDEO_GENERATOR_MISSING: "не установлен ffmpegthumbnailer",
+    FailureReason.VIDEO_FAILED: "ffmpegthumbnailer не смог открыть файл",
+    FailureReason.VIDEO_TIMEOUT: "ffmpegthumbnailer не уложился в таймаут",
+    FailureReason.CACHE_UNWRITABLE: "не удалось записать превью в общий кэш",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,10 +125,17 @@ class Thumbnailer:
         cache: ThumbnailCache,
         *,
         workers: int = 2,
-        queue_limit: int = 96,
+        # Deep enough that a fast scroll through a large directory does not
+        # drop visible tiles: a dropped request only comes back on the next
+        # bind, so the tile would sit on its glyph.
+        queue_limit: int = 256,
         video_timeout: float = 10.0,
+        journal: Journal | None = None,
     ) -> None:
         self._cache = cache
+        # Optional so tests and a headless build need no journal; the app hands
+        # its own over in ``main.py``.
+        self._journal = journal
         self._worker_count = max(1, workers)
         self._queue_limit = max(1, queue_limit)
         self._video_timeout = video_timeout
@@ -106,6 +150,10 @@ class Thumbnailer:
         self._failures: dict[tuple[str, ThumbnailSize], int] = {}
         self._squares: OrderedDict[tuple[str, float, int], Gdk.Texture] = OrderedDict()
         self._corrupt: set[Path] = set()
+        self._reported: set[tuple[str, int]] = set()
+        self._report_capped = False
+        self._cache_reported = False
+        self._queue_reported = False
         self._threads: list[threading.Thread] = []
         self._video_lock = threading.Lock()
         self._lock = threading.Lock()
@@ -179,6 +227,7 @@ class Thumbnailer:
                 self._pending.pop(key, None)
             ticket.cancelled = True
             _LOG.debug("thumbnail queue is full, keeping the glyph for %s", path)
+            self._report_queue()
 
         return ticket
 
@@ -249,48 +298,52 @@ class Thumbnailer:
                     self._pending.pop(key, None)
                     continue
 
-            pixbuf = self._render(job)
+            pixbuf, reason = self._render(job)
             if pixbuf is None:
                 self._remember_failure(job)
+                self._report_failure(job, reason)
             GLib.idle_add(self._deliver, key, pixbuf, job.device_px)
 
-    def _render(self, job: _Job) -> GdkPixbuf.Pixbuf | None:
+    def _render(
+        self, job: _Job
+    ) -> tuple[GdkPixbuf.Pixbuf | None, FailureReason | None]:
         kind = media_kind(job.path)
         if kind is None:
-            return None
+            return None, FailureReason.NOT_MEDIA
 
-        pixbuf = self._render_file(job.path, kind, job.size.pixels)
-        if pixbuf is not None:
-            self._remember_thumbnail(job, pixbuf)
-
-        return pixbuf
-
-    def _render_file(
-        self, path: str, kind: MediaKind, target: int
-    ) -> GdkPixbuf.Pixbuf | None:
         try:
             if kind is MediaKind.IMAGE:
-                return self._render_image(path, target)
-            return self._render_video(path, target)
+                pixbuf, reason = self._render_image(job.path, job.size.pixels)
+            else:
+                pixbuf, reason = self._render_video(job.path, job.size.pixels)
         except (GLib.Error, OSError, ValueError):
-            _LOG.debug("cannot render a preview for %s", path, exc_info=True)
-            return None
+            _LOG.debug("cannot render a preview for %s", job.path, exc_info=True)
+            return None, FailureReason.UNREADABLE
 
-    def _render_image(self, path: str, target: int) -> GdkPixbuf.Pixbuf | None:
+        if pixbuf is None:
+            return None, reason or FailureReason.UNREADABLE
+
+        self._remember_thumbnail(job, pixbuf)
+        return pixbuf, None
+
+    def _render_image(
+        self, path: str, target: int
+    ) -> tuple[GdkPixbuf.Pixbuf | None, FailureReason | None]:
         format_info = GdkPixbuf.Pixbuf.get_file_info(path)
         if format_info is None:
-            return None
+            return None, FailureReason.UNRECOGNIZED
 
         image_format, width, height = format_info
         if image_format is None:
-            return None
+            return None, FailureReason.UNRECOGNIZED
 
         if width <= 0 or height <= 0:
-            return GdkPixbuf.Pixbuf.new_from_file_at_scale(path, target, target, True)
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, target, target, True)
+            return pixbuf, None
 
         if width * height > MAX_IMAGE_PIXELS:
             _LOG.debug("image too large for a preview: %s (%dx%d)", path, width, height)
-            return None
+            return None, FailureReason.TOO_LARGE
 
         scaled_width, scaled_height = _fit(width, height, target)
         # ``set_size`` lets a loader that can (libjpeg) decode at the target
@@ -303,12 +356,18 @@ class Thumbnailer:
                 loader.write(chunk)
         loader.close()
 
-        return loader.get_pixbuf()
+        pixbuf = loader.get_pixbuf()
+        if pixbuf is None:
+            return None, FailureReason.UNREADABLE
 
-    def _render_video(self, path: str, target: int) -> GdkPixbuf.Pixbuf | None:
+        return pixbuf, None
+
+    def _render_video(
+        self, path: str, target: int
+    ) -> tuple[GdkPixbuf.Pixbuf | None, FailureReason | None]:
         generator = self._video_generator
         if generator is None:
-            return None
+            return None, FailureReason.VIDEO_GENERATOR_MISSING
 
         # One video decoder at a time: ffmpeg peaks at tens of megabytes, and
         # two at once would make the preview fill compete with the scan.
@@ -325,10 +384,13 @@ class Thumbnailer:
                     timeout=self._video_timeout,
                 )
 
-                return GdkPixbuf.Pixbuf.new_from_file(str(output))
+                return GdkPixbuf.Pixbuf.new_from_file(str(output)), None
+            except subprocess.TimeoutExpired:
+                _LOG.debug("video preview timed out: %s", path)
+                return None, FailureReason.VIDEO_TIMEOUT
             except (OSError, subprocess.SubprocessError, GLib.Error):
                 _LOG.debug("cannot thumbnail the video %s", path, exc_info=True)
-                return None
+                return None, FailureReason.VIDEO_FAILED
             finally:
                 output.unlink(missing_ok=True)
 
@@ -340,8 +402,12 @@ class Thumbnailer:
             return
 
         png = _encode(pixbuf, uri, job.mtime)
-        if png is not None:
-            self._cache.store(job.path, job.mtime, job.size, png)
+        if png is None:
+            _LOG.debug("cannot encode a preview for %s", job.path)
+            return
+
+        if self._cache.store(job.path, job.mtime, job.size, png) is None:
+            self._report_cache()
 
     def _decode(self, found: CachedThumbnail) -> GdkPixbuf.Pixbuf | None:
         with self._lock:
@@ -364,6 +430,82 @@ class Thumbnailer:
         self._squares[key] = texture
         while len(self._squares) > _SQUARE_LIMIT:
             self._squares.popitem(last=False)
+
+    def _report_failure(self, job: _Job, reason: FailureReason | None) -> None:
+        """One journal record per file and mtime; past the cap, only the log."""
+        reason = reason or FailureReason.UNREADABLE
+        _LOG.warning("no preview for %s: %s", job.path, reason.value)
+
+        journal = self._journal
+        if journal is None:
+            return
+
+        key = (job.path, int(job.mtime))
+        with self._lock:
+            if key in self._reported:
+                return
+            self._reported.add(key)
+            if len(self._reported) > _REPORT_LIMIT:
+                if self._report_capped:
+                    return
+                self._report_capped = True
+                first_over = True
+            else:
+                first_over = False
+
+        if first_over:
+            journal.record(
+                Level.WARNING,
+                _JOURNAL_SOURCE,
+                "Ошибок превью больше предела",
+                f"больше {_REPORT_LIMIT} за сессию, дальше только в лог",
+            )
+            return
+
+        journal.record(
+            Level.WARNING,
+            _JOURNAL_SOURCE,
+            f"Не удалось создать превью: {Path(job.path).name}",
+            f"{_REASON_TEXT[reason]}\n{job.path}",
+        )
+
+    def _report_queue(self) -> None:
+        """Explain a dropped request once; a scroll will ask again anyway."""
+        with self._lock:
+            if self._queue_reported:
+                return
+            self._queue_reported = True
+
+        journal = self._journal
+        if journal is None:
+            return
+
+        journal.record(
+            Level.WARNING,
+            _JOURNAL_SOURCE,
+            "Очередь превью переполнена",
+            "часть плиток осталась без превью; они появятся при следующей прокрутке",
+        )
+
+    def _report_cache(self) -> None:
+        """Say once that previews are not being reused, not once per file."""
+        with self._lock:
+            if self._cache_reported:
+                return
+            self._cache_reported = True
+
+        _LOG.warning("cannot write previews to the shared cache")
+        journal = self._journal
+        if journal is None:
+            return
+
+        journal.record(
+            Level.WARNING,
+            _JOURNAL_SOURCE,
+            "Превью не сохраняются в кэш",
+            "каталог общего кэша недоступен для записи: превью будут "
+            "создаваться заново",
+        )
 
     def _remember_failure(self, job: _Job) -> None:
         with self._lock:

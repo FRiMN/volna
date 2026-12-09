@@ -16,13 +16,14 @@ from .cache import (
     thumbnail_uri,
 )
 from .media import IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, MediaKind, media_kind
-from .service import MAX_IMAGE_PIXELS, Thumbnailer, Ticket
+from .service import MAX_IMAGE_PIXELS, FailureReason, Thumbnailer, Ticket
 
 __all__ = [
     "IMAGE_EXTENSIONS",
     "MAX_IMAGE_PIXELS",
     "VIDEO_EXTENSIONS",
     "CachedThumbnail",
+    "FailureReason",
     "MediaKind",
     "ThumbnailCache",
     "ThumbnailSize",

@@ -19,6 +19,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
 
 from ..display import ColumnWidths, GroupAction, ViewMode, ViewSettings  # noqa: E402
+from ..thumbnails import Thumbnailer  # noqa: E402
 from .group_header import GroupHeader  # noqa: E402
 from .item import ListingItem  # noqa: E402
 
@@ -55,12 +56,16 @@ class ListingView(abc.ABC):
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
         on_context: Callable[[ListingItem, float, float], bool] | None = None,
+        thumbnails: Thumbnailer | None = None,
     ) -> None:
         self._on_activate = on_activate
         self._on_group_action = on_group_action or (lambda *_args: None)
         self._on_context = on_context or (lambda *_args: False)
         # Widths are a global layout setting; only the table reports drags.
         self._on_column_widths = on_column_widths or (lambda _widths: None)
+        # Injected from the application root; ``None`` (tests, a build without
+        # previews) keeps every view on glyphs.
+        self._thumbnails = thumbnails
         self._settings = ViewSettings()
         # Group-menu sensitivity, recomputed from the sections on every render
         # (design/grouping.md D14): a view cannot see the whole group set from a
@@ -74,6 +79,11 @@ class ListingView(abc.ABC):
         # Captions by group key: ``Gtk.ListView`` recycles row widgets, and the
         # details table hosts a caption only in its first column.
         self._headers: dict[str, GroupHeader] = {}
+
+    @property
+    def _previews(self) -> Thumbnailer | None:
+        """The thumbnailer, or ``None`` while «Превью медиафайлов» is off."""
+        return self._thumbnails if self._settings.show_thumbnails else None
 
     @property
     @abc.abstractmethod

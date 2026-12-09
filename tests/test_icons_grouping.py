@@ -1077,9 +1077,9 @@ def test_scrolling_fills_only_visible_rows(gtk_display, monkeypatch) -> None:
     filled = [0]
     original = icons._fill_tile
 
-    def counting(tile, entry, *, full_names):
+    def counting(tile, entry, *, full_names, thumbnails=None):
         filled[0] += 1
-        original(tile, entry, full_names=full_names)
+        original(tile, entry, full_names=full_names, thumbnails=thumbnails)
 
     monkeypatch.setattr(icons, "_fill_tile", counting)
 

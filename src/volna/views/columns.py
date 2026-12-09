@@ -17,12 +17,13 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 from ..display import ColumnWidths, GroupAction, ViewMode  # noqa: E402
-from ..glyph import adapt_icon, texture  # noqa: E402
 from ..size import px  # noqa: E402
+from ..thumbnails import Thumbnailer  # noqa: E402
 from .base import ListingView, Section  # noqa: E402
 from .group_header import count_label, title_label  # noqa: E402
 from .item import ListingItem  # noqa: E402
 from .name_label import NameLabel  # noqa: E402
+from .preview import show as show_preview  # noqa: E402
 
 # Rows per column until the first row is allocated and can be measured.
 # The store must contain a column before the ListView lays out a row, and an
@@ -100,6 +101,7 @@ class ColumnsView(ListingView):
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
         on_context: Callable[[ListingItem, float, float], bool] | None = None,
+        thumbnails: Thumbnailer | None = None,
     ) -> None:
         # The callback is stored contract-wide but unused here: «Столбцы» keep
         # static captions — collapsing groups is a «Подробности»/«Значки»
@@ -109,6 +111,7 @@ class ColumnsView(ListingView):
             on_group_action=on_group_action,
             on_column_widths=on_column_widths,
             on_context=on_context,
+            thumbnails=thumbnails,
         )
         self.store = Gio.ListStore.new(ColumnGroup)
         self._sections: tuple[Section, ...] = ()
@@ -538,12 +541,10 @@ class ColumnsView(ListingView):
         return row
 
     def _fill_row(self, row: Gtk.Widget, entry: ListingItem, icon_size: int) -> None:
-        picture = row.volna_picture
-        picture.set_from_paintable(texture(entry.icon_name, icon_size))
-        adapt_icon(picture, entry.icon_name)
-        picture.set_pixel_size(icon_size)
-        # The row shows no other type cue, so give the glyph a name for AT.
-        picture.update_property([Gtk.AccessibleProperty.LABEL], [entry.icon_label])
+        # The row shows no other type cue, so the glyph (or the preview standing
+        # in for it) carries a name for AT; ``show_preview`` sets it on the
+        # visible widget.
+        show_preview(row.volna_picture, entry, self._previews, size=icon_size)
 
         name = row.volna_name
         name.set_name(entry.name)

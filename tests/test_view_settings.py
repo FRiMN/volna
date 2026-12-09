@@ -49,6 +49,7 @@ def test_defaults() -> None:
     assert settings.folders_first is True
     assert settings.show_hidden is False
     assert settings.show_full_names is False
+    assert settings.show_thumbnails is True
     assert settings.compact is False
     assert settings.zoom == 50
 
@@ -73,6 +74,7 @@ def test_to_mapping_has_the_documented_keys() -> None:
         "folders_first",
         "show_hidden",
         "show_full_names",
+        "show_thumbnails",
         "compact",
         "zoom",
     }
@@ -92,6 +94,7 @@ def test_to_mapping_has_the_documented_keys() -> None:
             folders_first=False,
             show_hidden=True,
             show_full_names=True,
+            show_thumbnails=False,
             compact=True,
             zoom=85,
         ),
@@ -193,6 +196,7 @@ def test_bool_fields_accept_json_booleans_and_int_flags() -> None:
             "folders_first": 0,
             "show_hidden": True,
             "show_full_names": 1,
+            "show_thumbnails": 0,
             "compact": 0,
         }
     )
@@ -201,7 +205,18 @@ def test_bool_fields_accept_json_booleans_and_int_flags() -> None:
     assert settings.folders_first is False
     assert settings.show_hidden is True
     assert settings.show_full_names is True
+    assert settings.show_thumbnails is False
     assert settings.compact is False
+
+
+def test_old_configuration_without_show_thumbnails_reads_as_on() -> None:
+    # Stored before the field existed: the missing key shows previews, because
+    # the glyph is painted first and a preview is an addition, not a wait
+    # (design/decisions/view/thumbnails.md).
+    old = ViewSettings().to_mapping()
+    del old["show_thumbnails"]
+
+    assert ViewSettings.from_mapping(old).show_thumbnails is True
 
 
 def test_old_configuration_without_show_full_names_reads_as_cut() -> None:
@@ -228,6 +243,8 @@ def test_bool_fields_fall_back_on_junk(raw: object, expected: bool) -> None:
     assert (
         ViewSettings.from_mapping({"show_full_names": raw}).show_full_names is expected
     )
+    # Junk falls back to the field's own default, which is «on» here.
+    assert ViewSettings.from_mapping({"show_thumbnails": raw}).show_thumbnails is True
 
 
 @pytest.mark.parametrize(

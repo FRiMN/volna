@@ -1,0 +1,441 @@
+"""Generate previews off the main thread and hand them to the views.
+
+The contract with a view is deliberately simple and cheap:
+
+* :meth:`Thumbnailer.lookup` answers from a warm cache in a fraction of a
+  millisecond and is safe to call in a bind;
+* :meth:`Thumbnailer.request` queues generation for a miss and calls back once,
+  on the main loop, with a texture;
+* a :class:`Ticket` can be cancelled by whoever asked. A recycled row cancels
+  the ticket it no longer needs, so scrolling does not leave a queue of work
+  for tiles that are already showing something else (R-REBIND).
+
+Failure is a missing preview, never an exception: a broken file, an absent
+video generator, an unwritable cache directory and a full queue all end with
+the glyph still on screen (R-DEGRADE). Failures are remembered per file and
+size for the session so a directory of broken media does not keep re-decoding
+itself on every scroll.
+"""
+
+from __future__ import annotations
+
+import logging
+import queue
+import shutil
+import subprocess
+import tempfile
+import threading
+from collections import OrderedDict
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gdk", "4.0")
+gi.require_version("GdkPixbuf", "2.0")
+
+from gi.repository import Gdk, GdkPixbuf, GLib  # noqa: E402
+
+from .cache import (  # noqa: E402
+    CachedThumbnail,
+    ThumbnailCache,
+    ThumbnailSize,
+    thumbnail_uri,
+)
+from .media import MediaKind, media_kind  # noqa: E402
+
+_LOG = logging.getLogger("volna.thumbnails")
+
+VIDEO_GENERATOR = "ffmpegthumbnailer"
+
+# A preview of a 90-megapixel panorama is not worth a 360 MB decoded pixbuf on
+# a file manager's worker; the glyph stays instead.
+MAX_IMAGE_PIXELS = 80_000_000
+
+_READ_CHUNK = 1 << 16
+_FAILURE_LIMIT = 4096
+# Composed squares (a preview fitted into the slot) by (cache file, mtime,
+# device px): the same 128 px thumbnail is asked for again on every bind, and
+# composing it anew would cost a scale and a composite per row.
+_SQUARE_LIMIT = 128
+
+
+@dataclass(frozen=True, slots=True)
+class _Job:
+    path: str
+    mtime: float
+    size: ThumbnailSize
+    device_px: int
+
+
+@dataclass(slots=True)
+class Ticket:
+    """One caller's request; cancelling it suppresses the callback."""
+
+    path: str
+    size: ThumbnailSize
+    device_px: int
+    callback: Callable[[Gdk.Texture], None]
+    cancelled: bool = False
+
+
+class Thumbnailer:
+    """Cache lookups on the caller's thread, generation on worker threads."""
+
+    def __init__(
+        self,
+        cache: ThumbnailCache,
+        *,
+        workers: int = 2,
+        queue_limit: int = 96,
+        video_timeout: float = 10.0,
+    ) -> None:
+        self._cache = cache
+        self._worker_count = max(1, workers)
+        self._queue_limit = max(1, queue_limit)
+        self._video_timeout = video_timeout
+        self._video_generator = shutil.which(VIDEO_GENERATOR)
+        if self._video_generator is None:
+            _LOG.info("%s is not installed: videos get no previews", VIDEO_GENERATOR)
+
+        self._jobs: queue.Queue[_Job | None] = queue.Queue(maxsize=self._queue_limit)
+        # Requests by (path, size): two views asking for the same file share
+        # one generation, and each keeps its own callback.
+        self._pending: dict[tuple[str, ThumbnailSize, int], list[Ticket]] = {}
+        self._failures: dict[tuple[str, ThumbnailSize], int] = {}
+        self._squares: OrderedDict[tuple[str, float, int], Gdk.Texture] = OrderedDict()
+        self._corrupt: set[Path] = set()
+        self._threads: list[threading.Thread] = []
+        self._video_lock = threading.Lock()
+        self._lock = threading.Lock()
+        self._closed = False
+
+    # -- caller side ---------------------------------------------------------
+
+    def lookup(self, path: str, mtime: float, device_px: int) -> Gdk.Texture | None:
+        """A ready preview of exactly ``device_px`` square, or ``None``.
+
+        Square on purpose: the view draws it with ``Gtk.Image``, which measures
+        at its pixel size whatever the texture is, and the preview fits inside
+        the square without touching the layout around it.
+        """
+        found = self._cache.lookup(path, mtime, self._cache.size_for(device_px))
+        if found is None:
+            return None
+
+        key = (str(found.path), mtime, device_px)
+        ready = self._squares.get(key)
+        if ready is not None:
+            self._squares.move_to_end(key)
+            return ready
+
+        pixbuf = self._decode(found)
+        if pixbuf is None:
+            return None
+
+        ready = Gdk.Texture.new_for_pixbuf(_square(pixbuf, device_px))
+        self._remember_square(key, ready)
+        return ready
+
+    def request(
+        self,
+        path: str,
+        mtime: float,
+        device_px: int,
+        callback: Callable[[Gdk.Texture], None],
+    ) -> Ticket:
+        """Queue a preview generation; ``callback`` runs once, on the main loop."""
+        ticket = Ticket(
+            path=path,
+            size=self._cache.size_for(device_px),
+            device_px=device_px,
+            callback=callback,
+        )
+        if self._closed:
+            ticket.cancelled = True
+            return ticket
+
+        key = (path, ticket.size, device_px)
+        with self._lock:
+            if self._failures.get((path, ticket.size)) == int(mtime):
+                ticket.cancelled = True
+                return ticket
+
+            waiting = self._pending.get(key)
+            if waiting is not None:
+                waiting.append(ticket)
+                return ticket
+
+            self._pending[key] = [ticket]
+
+        self._start_workers()
+        try:
+            self._jobs.put_nowait(
+                _Job(path=path, mtime=mtime, size=ticket.size, device_px=device_px)
+            )
+        except queue.Full:
+            with self._lock:
+                self._pending.pop(key, None)
+            ticket.cancelled = True
+            _LOG.debug("thumbnail queue is full, keeping the glyph for %s", path)
+
+        return ticket
+
+    def cancel(self, ticket: Ticket) -> None:
+        """Drop the callback of a request nobody needs any more."""
+        ticket.cancelled = True
+        key = (ticket.path, ticket.size, ticket.device_px)
+        with self._lock:
+            waiting = self._pending.get(key)
+            if waiting is None:
+                return
+            if all(entry.cancelled for entry in waiting):
+                self._pending.pop(key, None)
+
+    def close(self) -> None:
+        """Stop the workers; pending callbacks are suppressed."""
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            threads = self._threads
+            self._threads = []
+            for group in self._pending.values():
+                for ticket in group:
+                    ticket.cancelled = True
+            self._pending.clear()
+
+        for _thread in threads:
+            try:
+                self._jobs.put_nowait(None)
+            except queue.Full:
+                break
+
+        for thread in threads:
+            thread.join(timeout=0.5)
+
+    # -- worker side ---------------------------------------------------------
+
+    def _start_workers(self) -> None:
+        with self._lock:
+            if self._threads or self._closed:
+                return
+
+            for index in range(self._worker_count):
+                self._threads.append(
+                    threading.Thread(
+                        target=self._work,
+                        name=f"volna-thumb-{index}",
+                        daemon=True,
+                    )
+                )
+
+        for thread in self._threads:
+            thread.start()
+
+    def _work(self) -> None:
+        while True:
+            job = self._jobs.get()
+            if job is None:
+                return
+
+            key = (job.path, job.size, job.device_px)
+            with self._lock:
+                waiting = self._pending.get(key)
+                if not waiting:
+                    continue
+                if all(ticket.cancelled for ticket in waiting):
+                    self._pending.pop(key, None)
+                    continue
+
+            pixbuf = self._render(job)
+            if pixbuf is None:
+                self._remember_failure(job)
+            GLib.idle_add(self._deliver, key, pixbuf, job.device_px)
+
+    def _render(self, job: _Job) -> GdkPixbuf.Pixbuf | None:
+        kind = media_kind(job.path)
+        if kind is None:
+            return None
+
+        pixbuf = self._render_file(job.path, kind, job.size.pixels)
+        if pixbuf is not None:
+            self._remember_thumbnail(job, pixbuf)
+
+        return pixbuf
+
+    def _render_file(
+        self, path: str, kind: MediaKind, target: int
+    ) -> GdkPixbuf.Pixbuf | None:
+        try:
+            if kind is MediaKind.IMAGE:
+                return self._render_image(path, target)
+            return self._render_video(path, target)
+        except (GLib.Error, OSError, ValueError):
+            _LOG.debug("cannot render a preview for %s", path, exc_info=True)
+            return None
+
+    def _render_image(self, path: str, target: int) -> GdkPixbuf.Pixbuf | None:
+        format_info = GdkPixbuf.Pixbuf.get_file_info(path)
+        if format_info is None:
+            return None
+
+        image_format, width, height = format_info
+        if image_format is None:
+            return None
+
+        if width <= 0 or height <= 0:
+            return GdkPixbuf.Pixbuf.new_from_file_at_scale(path, target, target, True)
+
+        if width * height > MAX_IMAGE_PIXELS:
+            _LOG.debug("image too large for a preview: %s (%dx%d)", path, width, height)
+            return None
+
+        scaled_width, scaled_height = _fit(width, height, target)
+        # ``set_size`` lets a loader that can (libjpeg) decode at the target
+        # size; the others decode fully and scale, which the pixel budget above
+        # keeps survivable.
+        loader = GdkPixbuf.PixbufLoader()
+        loader.set_size(scaled_width, scaled_height)
+        with open(path, "rb") as stream:
+            while chunk := stream.read(_READ_CHUNK):
+                loader.write(chunk)
+        loader.close()
+
+        return loader.get_pixbuf()
+
+    def _render_video(self, path: str, target: int) -> GdkPixbuf.Pixbuf | None:
+        generator = self._video_generator
+        if generator is None:
+            return None
+
+        # One video decoder at a time: ffmpeg peaks at tens of megabytes, and
+        # two at once would make the preview fill compete with the scan.
+        with self._video_lock:
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as handle:
+                output = Path(handle.name)
+
+            try:
+                subprocess.run(
+                    [generator, "-i", path, "-o", str(output), "-s", str(target), "-f"],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=self._video_timeout,
+                )
+
+                return GdkPixbuf.Pixbuf.new_from_file(str(output))
+            except (OSError, subprocess.SubprocessError, GLib.Error):
+                _LOG.debug("cannot thumbnail the video %s", path, exc_info=True)
+                return None
+            finally:
+                output.unlink(missing_ok=True)
+
+    # -- cache ---------------------------------------------------------------
+
+    def _remember_thumbnail(self, job: _Job, pixbuf: GdkPixbuf.Pixbuf) -> None:
+        uri = thumbnail_uri(job.path)
+        if uri is None:
+            return
+
+        png = _encode(pixbuf, uri, job.mtime)
+        if png is not None:
+            self._cache.store(job.path, job.mtime, job.size, png)
+
+    def _decode(self, found: CachedThumbnail) -> GdkPixbuf.Pixbuf | None:
+        with self._lock:
+            if found.path in self._corrupt:
+                return None
+
+        try:
+            return GdkPixbuf.Pixbuf.new_from_file(str(found.path))
+        except GLib.Error as error:
+            _LOG.warning("unreadable thumbnail %s: %s", found.path, error)
+            with self._lock:
+                if len(self._corrupt) >= _FAILURE_LIMIT:
+                    self._corrupt.clear()
+                self._corrupt.add(found.path)
+            return None
+
+    def _remember_square(
+        self, key: tuple[str, float, int], texture: Gdk.Texture
+    ) -> None:
+        self._squares[key] = texture
+        while len(self._squares) > _SQUARE_LIMIT:
+            self._squares.popitem(last=False)
+
+    def _remember_failure(self, job: _Job) -> None:
+        with self._lock:
+            if len(self._failures) >= _FAILURE_LIMIT:
+                self._failures.clear()
+            self._failures[(job.path, job.size)] = int(job.mtime)
+
+    def _deliver(
+        self,
+        key: tuple[str, ThumbnailSize, int],
+        pixbuf: GdkPixbuf.Pixbuf | None,
+        device_px: int,
+    ) -> bool:
+        with self._lock:
+            tickets = self._pending.pop(key, [])
+
+        if pixbuf is None:
+            return False
+
+        texture = Gdk.Texture.new_for_pixbuf(_square(pixbuf, device_px))
+        for ticket in tickets:
+            if ticket.cancelled:
+                continue
+
+            try:
+                ticket.callback(texture)
+            except Exception:  # a view bug must not stop the other callbacks
+                _LOG.exception("preview callback failed for %s", ticket.path)
+
+        return False
+
+
+def _square(pixbuf: GdkPixbuf.Pixbuf, size: int) -> GdkPixbuf.Pixbuf:
+    """``pixbuf`` fitted and centred on a transparent ``size`` square.
+
+    The composited square is what a ``Gtk.Image`` can show without growing: the
+    preview keeps its aspect, and the widget's measured size stays the slot's.
+    """
+    width, height = _fit(pixbuf.get_width(), pixbuf.get_height(), size)
+    canvas = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, size, size)
+    canvas.fill(0x00000000)
+
+    if width == size and height == size:
+        return pixbuf
+
+    scaled = pixbuf.scale_simple(width, height, GdkPixbuf.InterpType.BILINEAR)
+    x = (size - width) // 2
+    y = (size - height) // 2
+    scaled.composite(
+        canvas, x, y, width, height, x, y, 1.0, 1.0, GdkPixbuf.InterpType.NEAREST, 255
+    )
+
+    return canvas
+
+
+def _fit(width: int, height: int, target: int) -> tuple[int, int]:
+    """The image's size scaled into a ``target`` square, aspect preserved."""
+    if width <= target and height <= target:
+        return width, height
+
+    if width >= height:
+        return target, max(1, round(target * height / width))
+
+    return max(1, round(target * width / height)), target
+
+
+def _encode(pixbuf: GdkPixbuf.Pixbuf, uri: str, mtime: float) -> bytes | None:
+    """PNG bytes carrying the standard's metadata, or ``None`` on failure."""
+    written, data = pixbuf.save_to_bufferv(
+        "png",
+        ["tEXt::Thumb::URI", "tEXt::Thumb::MTime", "tEXt::Software"],
+        [uri, str(int(mtime)), "volna"],
+    )
+
+    return data if written else None

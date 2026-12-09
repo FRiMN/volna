@@ -31,6 +31,7 @@ from .display import (
 from .history import NavigationHistory
 from .naming import location_label, tab_icon, tab_title
 from .size import px
+from .thumbnails import Thumbnailer, media_kind
 from .trash import TRASH_URI, is_trash_location
 from .views.base import ListingView, Section
 from .views.format import format_counters, format_date, format_size
@@ -55,6 +56,7 @@ class DirectoryTab:
         on_file_activated: Callable[[Path, Path], None] | None = None,
         on_restore: Callable[[Sequence[ListingItem]], None] | None = None,
         trash_uri: str = TRASH_URI,
+        thumbnails: Thumbnailer | None = None,
     ) -> None:
         self.path = path
         self._history = NavigationHistory(path)
@@ -89,6 +91,7 @@ class DirectoryTab:
                 on_group_action=self._on_group_action,
                 on_column_widths=self._on_column_widths_changed,
                 on_context=self._on_item_context,
+                thumbnails=thumbnails,
             )
             for mode, factory in VIEWS_BY_MODE.items()
             if mode in capabilities.modes
@@ -461,4 +464,6 @@ class DirectoryTab:
             entry.is_dir,
             entry.is_executable,
             origin=entry.origin,
+            mtime=entry.mtime,
+            media=media_kind(entry.path),
         )

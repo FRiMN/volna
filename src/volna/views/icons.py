@@ -21,12 +21,13 @@ gi.require_version("Graphene", "1.0")
 from gi.repository import Gio, GLib, GObject, Graphene, Gsk, Gtk, Pango  # noqa: E402
 
 from ..display import ColumnWidths, GroupAction, ViewMode  # noqa: E402
-from ..glyph import adapt_icon, texture  # noqa: E402
 from ..size import px  # noqa: E402
+from ..thumbnails import Thumbnailer  # noqa: E402
 from .base import ListingView, Section  # noqa: E402
 from .group_header import GroupHeader  # noqa: E402
 from .item import ListingItem  # noqa: E402
 from .name_label import NameLabel  # noqa: E402
+from .preview import show as show_preview  # noqa: E402
 
 # Tile icon from the mockup at the default zoom: ``--tile-icon`` = 60 base px,
 # scaled by the wide preset (px()).
@@ -204,12 +205,14 @@ class IconsView(ListingView):
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
         on_context: Callable[[ListingItem, float, float], bool] | None = None,
+        thumbnails: Thumbnailer | None = None,
     ) -> None:
         super().__init__(
             on_activate=on_activate,
             on_group_action=on_group_action,
             on_column_widths=on_column_widths,
             on_context=on_context,
+            thumbnails=thumbnails,
         )
 
         self._grid_store = Gio.ListStore.new(ListingItem)
@@ -320,7 +323,12 @@ class IconsView(ListingView):
     ) -> None:
         tile = item.get_child()
         tile.volna_item = item.get_item()
-        _fill_tile(tile, item.get_item(), full_names=self._show_full_names)
+        _fill_tile(
+            tile,
+            item.get_item(),
+            full_names=self._show_full_names,
+            thumbnails=self._previews,
+        )
 
     # -- bands ----------------------------------------------------------------
 
@@ -495,7 +503,9 @@ class IconsView(ListingView):
 
         for tile, entry in zip(band._tiles, row.items, strict=True):
             tile.volna_item = entry
-            _fill_tile(tile, entry, full_names=self._show_full_names)
+            _fill_tile(
+                tile, entry, full_names=self._show_full_names, thumbnails=self._previews
+            )
 
         box.volna_filled = True
 
@@ -839,20 +849,22 @@ def _make_tile() -> Gtk.Box:
     return tile
 
 
-def _fill_tile(tile: Gtk.Widget, entry: ListingItem, *, full_names: bool) -> None:
+def _fill_tile(
+    tile: Gtk.Widget,
+    entry: ListingItem,
+    *,
+    full_names: bool,
+    thumbnails: Thumbnailer | None = None,
+) -> None:
     picture, name, size, date = _children(tile)
-    picture.set_from_paintable(texture(entry.icon_name, _TILE_ICON))
-    adapt_icon(picture, entry.icon_name)
-    picture.set_pixel_size(_TILE_ICON)
-    # The tile shows no other type cue, so give the glyph a name for AT.
-    picture.update_property([Gtk.AccessibleProperty.LABEL], [entry.icon_label])
+    show_preview(picture, entry, thumbnails, size=_TILE_ICON)
     name.set_lines(4 if full_names else 2)
     name.set_name(entry.name)
     size.set_text(entry.size_text)
     date.set_text(entry.date_text)
 
 
-def _children(tile: Gtk.Widget) -> tuple[Gtk.Widget, Gtk.Label, Gtk.Label, Gtk.Label]:
+def _children(tile: Gtk.Widget) -> tuple[Gtk.Image, Gtk.Label, Gtk.Label, Gtk.Label]:
     picture = tile.get_first_child()
     name = picture.get_next_sibling()
     size = name.get_next_sibling()

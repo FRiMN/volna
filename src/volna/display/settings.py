@@ -249,6 +249,11 @@ class ViewSettings:
     # «Показывать имена целиком» (design/decisions/view/name-ellipsis.md). The flag
     # only affects «Столбцы» and «Значки»; the details table always truncates.
     show_full_names: bool = False
+    # «Превью медиафайлов» (design/decisions/view/thumbnails.md): the glyph is
+    # replaced by the file's preview in «Значках» и «Столбцах». On by default —
+    # the glyph is painted first, so a preview that never comes costs a queue
+    # slot, not a blank tile.
+    show_thumbnails: bool = True
     compact: bool = False
     zoom: int = 50  # 0..100; 50 renders as "100 %"
 
@@ -277,6 +282,7 @@ class ViewSettings:
             "folders_first": self.folders_first,
             "show_hidden": self.show_hidden,
             "show_full_names": self.show_full_names,
+            "show_thumbnails": self.show_thumbnails,
             "compact": self.compact,
             "zoom": self.zoom,
         }
@@ -297,6 +303,7 @@ class ViewSettings:
             folders_first=_bool(raw.get("folders_first"), defaults.folders_first),
             show_hidden=_bool(raw.get("show_hidden"), defaults.show_hidden),
             show_full_names=_bool(raw.get("show_full_names"), defaults.show_full_names),
+            show_thumbnails=_bool(raw.get("show_thumbnails"), defaults.show_thumbnails),
             compact=_bool(raw.get("compact"), defaults.compact),
             zoom=_zoom(raw.get("zoom"), defaults.zoom),
         )

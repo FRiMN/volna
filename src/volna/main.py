@@ -28,6 +28,7 @@ from .display import (  # noqa: E402
 )
 from .journal import Journal, Level, create_journal_store  # noqa: E402
 from .requirements import gtk_requirement, gtk_version_supported  # noqa: E402
+from .thumbnails import ThumbnailCache, Thumbnailer, cache_root  # noqa: E402
 from .trash.scan import has_trash_items  # noqa: E402
 
 if TYPE_CHECKING:
@@ -51,6 +52,10 @@ class VolnaApplication(Gtk.Application):
         self._initial_panels = document.panels
         self._initial_theme = document.theme
         self._startup_issues = document.issues
+        # Previews: the shared freedesktop cache is read and written, the
+        # generation runs on the thumbnailer's own workers
+        # (design/decisions/view/thumbnails.md).
+        self._thumbnails = Thumbnailer(ThumbnailCache(cache_root()))
         self._theme_manager = ThemeManager()
         self._preset_store = create_preset_store(SettingsPaths.default())
         self._journal = Journal(create_journal_store())
@@ -129,6 +134,7 @@ class VolnaApplication(Gtk.Application):
             preset_store=self._preset_store,
             journal=self._journal,
             trash_probe=has_trash_items,
+            thumbnails=self._thumbnails,
         )
         self.window.present()
         if self.screenshot:

@@ -141,8 +141,10 @@ def test_name_label_tooltip_follows_real_clipping(gtk_display) -> None:
         assert _pump_until(lambda: long.get_width() > 0 and short.get_width() > 0)
         _pump(0.2)
 
-        assert long.get_tooltip_text() == LONG_NAME
-        assert short.get_tooltip_text() is None
+        assert long._tooltip_text == LONG_NAME
+        assert short._tooltip_text is None
+        assert long.get_has_tooltip()
+        assert long.get_tooltip_text() is None
         assert long.get_layout().is_ellipsized()
         assert not short.get_layout().is_ellipsized()
         assert long.get_ellipsize() is Pango.EllipsizeMode.MIDDLE
@@ -193,13 +195,10 @@ def test_details_tooltip_only_when_the_name_is_clipped(gtk_display) -> None:
     with _presented(view, width=380):
         assert _pump_until(
             lambda: (
-                [
-                    label.get_tooltip_text()
-                    for label in _labels(view.widget, "volna-dt-name")
-                ]
+                [label._tooltip_text for label in _labels(view.widget, "volna-dt-name")]
                 == [LONG_NAME, None]
             )
-        ), [label.get_tooltip_text() for label in _labels(view.widget, "volna-dt-name")]
+        ), [label._tooltip_text for label in _labels(view.widget, "volna-dt-name")]
 
 
 def test_details_keeps_names_with_unusual_shapes(gtk_display) -> None:
@@ -308,7 +307,7 @@ def test_columns_cut_mode_shows_two_lines_before_clipping(gtk_display) -> None:
         assert layout is not None
         assert 1 < layout.get_line_count() <= 2, layout.get_line_count()
         assert not layout.is_ellipsized()
-        assert label.get_tooltip_text() is None
+        assert label._tooltip_text is None
 
 
 def test_columns_cut_mode_clips_the_third_line_and_shows_the_tooltip(
@@ -328,14 +327,14 @@ def test_columns_cut_mode_clips_the_third_line_and_shows_the_tooltip(
         layout = label.get_layout()
         assert layout is not None
         assert layout.is_ellipsized()
-        assert label.get_tooltip_text() == three_lines
+        assert label._tooltip_text == three_lines
 
     with _presented(full):
         label = _labels(full.widget, "volna-col-name")[0]
         layout = label.get_layout()
         assert layout is not None
         assert not layout.is_ellipsized()
-        assert label.get_tooltip_text() is None
+        assert label._tooltip_text is None
 
 
 # -- «Значки» -----------------------------------------------------------------
@@ -396,15 +395,12 @@ def test_icons_tooltip_appears_when_the_name_is_really_clipped(gtk_display) -> N
         assert _pump_until(
             lambda: (
                 [
-                    label.get_tooltip_text()
+                    label._tooltip_text
                     for label in _labels(view.widget, "volna-icons-name")
                 ]
                 == [HUGE_NAME, None]
             )
-        ), [
-            label.get_tooltip_text()
-            for label in _labels(view.widget, "volna-icons-name")
-        ]
+        ), [label._tooltip_text for label in _labels(view.widget, "volna-icons-name")]
 
 
 def test_icons_full_mode_tile_width_grows_to_the_ceiling(gtk_display) -> None:

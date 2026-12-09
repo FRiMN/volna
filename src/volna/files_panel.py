@@ -24,7 +24,7 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
-from .glyph import adapt_icon, icon, icon_path  # noqa: E402
+from .glyph import adapt_icon, icon, texture  # noqa: E402
 from .naming import tab_title  # noqa: E402
 from .size import px  # noqa: E402
 from .trash import is_trash_location  # noqa: E402
@@ -252,6 +252,13 @@ class FilesPanel:
         content.append(name)
 
         node_row.append(content)
+        # A path tooltip is asked for only while the pointer is over the row:
+        # set_tooltip_text() per bind makes GTK create an accessible tooltip
+        # object for every new row, and 500 children then spent 2.8 s in the
+        # bind of 178 visible rows alone (R-GTK-FACTORY).
+        content.set_has_tooltip(True)
+        content.connect("query-tooltip", self._on_row_tooltip)
+
         # Row widgets are recycled: keep the parts reachable from the binding.
         node_row._volna_indent = indent
         node_row._volna_twisty = twisty
@@ -289,20 +296,51 @@ class FilesPanel:
 
         glyph: Gtk.Image = node_row._volna_glyph
         name: Gtk.Label = node_row._volna_name
-        name.set_text(tab_title(node.path))
-        glyph_name = "home" if node.path == Path.home() else "folder-filled"
-        glyph.set_from_file(str(icon_path(glyph_name, px(16))))
-        glyph.set_pixel_size(px(16))
-        adapt_icon(glyph, glyph_name)
+        title = tab_title(node.path)
+        if name.get_text() != title:
+            name.set_text(title)
 
-        # The path tooltip belongs to the row content: on the twisty it would
-        # hang over the control the user is aiming at.
-        content: Gtk.Box = node_row._volna_content
-        tooltip = str(node.path)
-        content.set_tooltip_text(tooltip)
+        glyph_name = "home" if node.path == Path.home() else "folder-filled"
+        # Setting the same paintable again invalidates the row's measure; the
+        # ListView then re-binds every row, and an expansion of 500 children
+        # turned into 232 000 binds (R-GTK-FACTORY, R-REBIND).
+        if getattr(glyph, "_volna_glyph", None) != glyph_name:
+            glyph._volna_glyph = glyph_name
+            glyph.set_from_paintable(texture(glyph_name, px(16)))
+            glyph.set_pixel_size(px(16))
+            adapt_icon(glyph, glyph_name)
 
         row._volna_node_row = node_row
         self._sync_twisty(node_row, row)
+
+    def _on_row_tooltip(
+        self,
+        widget: Gtk.Widget,
+        _x: int,
+        _y: int,
+        _keyboard: bool,
+        tooltip: Gtk.Tooltip,
+    ) -> bool:
+        path = self._tooltip_path(widget)
+        if path is None:
+            return False
+
+        tooltip.set_text(path)
+        return True
+
+    def _tooltip_path(self, widget: Gtk.Widget) -> str | None:
+        """The path of the row whose content is ``widget``, if any."""
+        node_row = widget.get_parent()
+        if not isinstance(node_row, Gtk.Box):
+            return None
+
+        twisty = getattr(node_row, "_volna_twisty", None)
+        row = getattr(twisty, "_volna_row", None)
+        if not isinstance(row, Gtk.TreeListRow):
+            return None
+
+        node = row.get_item()
+        return str(node.path) if isinstance(node, DirectoryNode) else None
 
     def _unbind_row(
         self, _factory: Gtk.SignalListItemFactory, item: Gtk.ListItem

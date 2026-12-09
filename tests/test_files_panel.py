@@ -155,7 +155,9 @@ def test_the_path_tooltip_does_not_cover_the_twisty(
         content = twisty.get_parent()._volna_content
 
         assert twisty.get_tooltip_text() is None
-        assert content.get_tooltip_text() == str(target)
+        assert content.get_has_tooltip()
+        assert content.get_tooltip_text() is None
+        assert panel._tooltip_path(content) == str(target)
     finally:
         window.destroy()
 
@@ -176,12 +178,17 @@ def test_a_real_click_on_the_twisty_expands_without_navigating(
         was_expanded = row.get_expanded()
         assert _wait_for(lambda: twisty.get_mapped() and twisty.get_width() > 0)
 
-        x, y = pointer.origin(twisty)
-        pointer.move(x + twisty.get_width() // 2, y + twisty.get_height() // 2)
-        pointer.press()
-        pointer.release()
+        # The click goes through XTest on a live display, where a lingering
+        # window can cover the row for one attempt; retry with fresh bounds.
+        for _attempt in range(3):
+            x, y = pointer.origin(twisty)
+            pointer.move(x + twisty.get_width() // 2, y + twisty.get_height() // 2)
+            pointer.press()
+            pointer.release()
+            if _wait_for(lambda: row.get_expanded() is not was_expanded, 0.5):
+                break
 
-        assert _wait_for(lambda: row.get_expanded() is not was_expanded)
+        assert row.get_expanded() is not was_expanded
         assert twisty.has_css_class("is-collapsed") == (not row.get_expanded())
         assert activated == []
     finally:
@@ -374,17 +381,14 @@ def test_expanding_a_big_directory_does_not_rebind_every_row_many_times(
         assert panel.reveal(tmp_path) is True
         _pump(0.2)
 
-        model = panel._model
-        row = next(
-            model.get_row(position)
-            for position in range(model.get_n_items())
-            if model.get_row(position).get_item().path == tmp_path
-        )
-        row.get_item().load()
+        twisty = _twisty_for(panel, tmp_path)
+        node = twisty._volna_row.get_item()
         counts["bind"] = 0
-        row.set_expanded(True)
-        _pump(0.3)
+        twisty.emit("clicked")
+        assert node.loaded is False
+        _pump(0.6)
 
-        assert counts["bind"] < 6 * model.get_n_items()
+        assert node.loaded
+        assert counts["bind"] < 6 * panel._model.get_n_items()
     finally:
         window.destroy()

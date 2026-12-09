@@ -433,6 +433,11 @@ class Thumbnailer:
         if kind is None:
             return None, FailureReason.NOT_MEDIA
 
+        # A FIFO or a device node with an image extension would block a worker
+        # in open(); only regular files carry decodable content.
+        if not os.path.isfile(job.path):
+            return None, FailureReason.UNREADABLE
+
         try:
             if kind is MediaKind.IMAGE:
                 pixbuf, reason = self._render_image(job.path, job.size.pixels)

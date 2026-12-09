@@ -12,7 +12,9 @@ GTK and ``volna`` are imported inside helpers, after the display fixture exists
 
 from __future__ import annotations
 
+import os
 import struct
+import threading
 import time
 import zlib
 from collections.abc import Callable
@@ -829,3 +831,31 @@ def test_a_directory_next_to_the_cache_is_still_previewed(
         thumbnailer.close()
 
     assert cache.lookup(str(image), image.stat().st_mtime, ThumbnailSize.NORMAL)
+
+
+def test_a_fifo_named_like_an_image_does_not_block_a_worker(
+    gtk_display, tmp_path: Path
+) -> None:
+    """A pipe with a `.png` name would block an open() forever; the generator
+    must refuse it instead of losing a worker thread."""
+    from volna.thumbnails import (
+        FailureReason,
+        ThumbnailCache,
+        Thumbnailer,
+        ThumbnailSize,
+    )
+    from volna.thumbnails.service import _Job
+
+    fifo = tmp_path / "pipe.png"
+    os.mkfifo(fifo)
+    thumbnailer = Thumbnailer(ThumbnailCache(tmp_path / "cache"))
+    job = _Job(path=str(fifo), mtime=0.0, size=ThumbnailSize.NORMAL, device_px=60)
+    result: list[Any] = []
+    thread = threading.Thread(target=lambda: result.append(thumbnailer._render(job)))
+    thread.start()
+    thread.join(2.0)
+    try:
+        assert not thread.is_alive(), "a FIFO must not block the generator"
+        assert result == [(None, FailureReason.UNREADABLE)]
+    finally:
+        thumbnailer.close()

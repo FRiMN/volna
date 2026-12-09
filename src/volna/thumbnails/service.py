@@ -8,7 +8,10 @@ The contract with a view is deliberately simple and cheap:
   on the main loop, with a texture;
 * a :class:`Ticket` can be cancelled by whoever asked. A recycled row cancels
   the ticket it no longer needs, so scrolling does not leave a queue of work
-  for tiles that are already showing something else (R-REBIND).
+  for tiles that are already showing something else (R-REBIND);
+* folder previews are a second, lower-priority queue. A folder job starts only
+  while the media queue is idle, so composing a parent listing never delays the
+  files the user is actually looking at (design/decisions/view/folder-thumbnails.md).
 
 Failure is a missing preview, never an exception: a broken file, an absent
 video generator, an unwritable cache directory and a full queue all end with
@@ -24,6 +27,7 @@ cannot bury the feed; the technical detail stays in the record and in the log.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import queue
@@ -31,6 +35,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 from collections import OrderedDict, deque
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -51,6 +56,8 @@ from .cache import (  # noqa: E402
     ThumbnailSize,
     thumbnail_uri,
 )
+from .compose import compose_folder, fit  # noqa: E402
+from .folders import FOLDER_TILES, scan_folder  # noqa: E402
 from .media import MediaKind, media_kind  # noqa: E402
 
 _LOG = logging.getLogger("volna.thumbnails")
@@ -76,6 +83,19 @@ _REPORT_LIMIT = 50
 # device px): the same 128 px thumbnail is asked for again on every bind, and
 # composing it anew would cost a scale and a composite per row.
 _SQUARE_LIMIT = 128
+# One folder should not keep a folder worker busy for four full JPEG decodes:
+# after this budget the collage uses what is ready and stays memory-only.
+_FOLDER_BUDGET = 1.0
+# Marking a parent stale is cheap; the cap only stops child generations from
+# growing the set without bound over a long session.
+_STALE_LIMIT = 4096
+# Our folder composites carry their own format version. A cache entry written
+# by an older volna build (Software=volna, no version) is not trusted: changing
+# the collage layout must not leave every folder on the old picture forever.
+_FOLDER_VERSION_TAG = "Thumb::Volna::FolderVersion"
+_FOLDER_VERSION = "3"
+_SOFTWARE_TAG = "Software"
+_SOFTWARE = "volna"
 
 
 class FailureReason(StrEnum):
@@ -89,6 +109,7 @@ class FailureReason(StrEnum):
     VIDEO_FAILED = "video_failed"
     VIDEO_TIMEOUT = "video_timeout"
     CACHE_UNWRITABLE = "cache_unwritable"
+    DIRECTORY_UNREADABLE = "directory_unreadable"
 
 
 _REASON_TEXT: dict[FailureReason, str] = {
@@ -100,6 +121,7 @@ _REASON_TEXT: dict[FailureReason, str] = {
     FailureReason.VIDEO_FAILED: "ffmpegthumbnailer не смог открыть файл",
     FailureReason.VIDEO_TIMEOUT: "ffmpegthumbnailer не уложился в таймаут",
     FailureReason.CACHE_UNWRITABLE: "не удалось записать превью в общий кэш",
+    FailureReason.DIRECTORY_UNREADABLE: "папка не читается или недоступна",
 }
 
 
@@ -109,6 +131,7 @@ class _Job:
     mtime: float
     size: ThumbnailSize
     device_px: int
+    folder: bool = False
 
 
 @dataclass(slots=True)
@@ -156,11 +179,21 @@ class Thumbnailer:
         self._jobs: queue.Queue[_Job | None] = queue.Queue(maxsize=self._queue_limit)
         self._backlog: deque[_Job] = deque()
         self._backlog_limit = max(1, backlog_limit)
+        # Folder jobs live in their own queue so they never occupy a media
+        # worker. The folder worker waits until the media queue is idle.
+        self._folder_jobs: queue.Queue[_Job | None] = queue.Queue(
+            maxsize=self._queue_limit
+        )
+        self._folder_backlog: deque[_Job] = deque()
+        self._folder_backlog_limit = max(1, backlog_limit)
         # Requests by (path, size): two views asking for the same file share
         # one generation, and each keeps its own callback.
         self._pending: dict[tuple[str, ThumbnailSize, int], list[Ticket]] = {}
         self._failures: dict[tuple[str, ThumbnailSize], int] = {}
         self._squares: OrderedDict[tuple[str, float, int], Gdk.Texture] = OrderedDict()
+        self._folder_squares: OrderedDict[tuple[str, float, int], Gdk.Texture] = (
+            OrderedDict()
+        )
         # Cache files shown as their own previews are keyed separately: the
         # same path is also a cache *entry* for some other file, and the two
         # meanings must not share a memo slot.
@@ -171,8 +204,18 @@ class Thumbnailer:
         self._cache_reported = False
         self._queue_reported = False
         self._threads: list[threading.Thread] = []
+        self._folder_thread: threading.Thread | None = None
+        # A media job currently inside a worker; the folder worker waits for
+        # this to reach zero and for the media queue to empty.
+        self._media_active = 0
         self._video_lock = threading.Lock()
         self._lock = threading.Lock()
+        self._idle = threading.Condition(self._lock)
+        # A child preview that just appeared makes a parent's collage stale.
+        # The set is cleared for a folder when a recomposition finishes; the
+        # epoch tells that composition whether a child changed under it.
+        self._stale_folders: set[str] = set()
+        self._folder_epochs: dict[str, int] = {}
         self._closed = False
 
     # -- caller side ---------------------------------------------------------
@@ -209,6 +252,64 @@ class Thumbnailer:
         self._remember_square(key, ready)
         return ready
 
+    def lookup_folder(
+        self, path: str, mtime: float, device_px: int
+    ) -> Gdk.Texture | None:
+        """A ready folder collage of exactly ``device_px`` square, or ``None``.
+
+        The memory memo is checked first, then the shared cache. A folder that
+        a child preview has just invalidated is never answered from either: the
+        next bind must recompose it (see :meth:`_invalidate_folder`).
+        """
+        if self._inside_cache(path):
+            return None
+
+        with self._lock:
+            if path in self._stale_folders:
+                return None
+
+        key = (path, mtime, device_px)
+        ready = self._folder_squares.get(key)
+        if ready is not None:
+            self._folder_squares.move_to_end(key)
+            return ready
+
+        found = self._cache.lookup(path, mtime, self._cache.size_for(device_px))
+        if found is None or not self._folder_is_current(found):
+            return None
+
+        pixbuf = self._decode(found)
+        if pixbuf is None:
+            return None
+
+        ready = Gdk.Texture.new_for_pixbuf(_square(pixbuf, device_px))
+        self._remember(self._folder_squares, key, ready)
+        return ready
+
+    @staticmethod
+    def _folder_is_current(found: CachedThumbnail) -> bool:
+        """Only our own, current-version folder collage is trusted.
+
+        A foreign folder thumbnail encodes another application's layout, and
+        an older volna one encodes ours before the version key. Neither is
+        served: the folder is recomposed and the cache entry replaced.
+        """
+        tags = found.tags
+        return (
+            tags.get(_SOFTWARE_TAG) == _SOFTWARE
+            and tags.get(_FOLDER_VERSION_TAG) == _FOLDER_VERSION
+        )
+
+    def _cached_child(
+        self, path: str, mtime: float, size: ThumbnailSize
+    ) -> GdkPixbuf.Pixbuf | None:
+        """A child's ready thumbnail, decoded; no generation is implied."""
+        found = self._cache.lookup(path, mtime, size)
+        if found is None:
+            return None
+
+        return self._decode(found)
+
     def _own_preview(
         self, path: str, mtime: float, device_px: int
     ) -> Gdk.Texture | None:
@@ -221,7 +322,10 @@ class Thumbnailer:
 
         # The same pixel budget as for media: the cache is written by other
         # applications, and a bogus IHDR must not become a huge allocation.
-        info = GdkPixbuf.Pixbuf.get_file_info(path)
+        try:
+            info = GdkPixbuf.Pixbuf.get_file_info(path)
+        except GLib.Error:
+            return None
         if info is None:
             return None
 
@@ -283,20 +387,81 @@ class Thumbnailer:
 
         return ticket
 
+    def request_folder(
+        self,
+        path: str,
+        mtime: float,
+        device_px: int,
+        callback: Callable[[Gdk.Texture], None],
+    ) -> Ticket:
+        """Queue a folder collage; it starts only while the media queue is idle."""
+        ticket = Ticket(
+            path=path,
+            size=self._cache.size_for(device_px),
+            device_px=device_px,
+            callback=callback,
+        )
+        if self._closed or self._inside_cache(path):
+            ticket.cancelled = True
+            return ticket
+
+        key = (path, ticket.size, device_px)
+        with self._lock:
+            if self._failures.get((path, ticket.size)) == int(mtime):
+                ticket.cancelled = True
+                return ticket
+
+            waiting = self._pending.get(key)
+            if waiting is not None:
+                waiting.append(ticket)
+                return ticket
+
+            self._pending[key] = [ticket]
+
+        self._start_workers()
+        job = _Job(
+            path=path,
+            mtime=mtime,
+            size=ticket.size,
+            device_px=device_px,
+            folder=True,
+        )
+        try:
+            self._folder_jobs.put_nowait(job)
+        except queue.Full:
+            if self._defer_folder(job, key):
+                ticket.cancelled = True
+
+        return ticket
+
     def _defer(self, job: _Job, key: tuple[str, ThumbnailSize, int]) -> bool:
         """Hold a job the queue cannot take; ``True`` when it is dropped.
 
         Dropping is the last resort: the backlog keeps the request alive until a
         worker frees a slot, so a preview still arrives without a rebind.
         """
+        return self._defer_job(job, key, self._backlog, self._backlog_limit)
+
+    def _defer_folder(self, job: _Job, key: tuple[str, ThumbnailSize, int]) -> bool:
+        return self._defer_job(
+            job, key, self._folder_backlog, self._folder_backlog_limit
+        )
+
+    def _defer_job(
+        self,
+        job: _Job,
+        key: tuple[str, ThumbnailSize, int],
+        backlog: deque[_Job],
+        limit: int,
+    ) -> bool:
         with self._lock:
-            if len(self._backlog) >= self._backlog_limit:
+            if len(backlog) >= limit:
                 self._pending.pop(key, None)
                 dropped = True
             else:
                 # Newest first: that is where the user is looking right now,
                 # and stale entries are skipped when their ticket is gone.
-                self._backlog.appendleft(job)
+                backlog.appendleft(job)
                 dropped = False
 
         if dropped:
@@ -309,12 +474,18 @@ class Thumbnailer:
 
     def _admit_backlog(self) -> None:
         """Move one still-wanted deferred job into the queue once it has room."""
+        self._admit_one(self._jobs, self._backlog)
+
+    def _admit_folder_backlog(self) -> None:
+        self._admit_one(self._folder_jobs, self._folder_backlog)
+
+    def _admit_one(self, jobs: queue.Queue[_Job | None], backlog: deque[_Job]) -> None:
         while True:
             with self._lock:
-                if not self._backlog:
+                if not backlog:
                     return
 
-                job = self._backlog.popleft()
+                job = backlog.popleft()
                 key = (job.path, job.size, job.device_px)
                 waiting = self._pending.get(key)
                 if not waiting or all(ticket.cancelled for ticket in waiting):
@@ -322,11 +493,11 @@ class Thumbnailer:
                     continue
 
             try:
-                self._jobs.put_nowait(job)
+                jobs.put_nowait(job)
                 return
             except queue.Full:
                 with self._lock:
-                    self._backlog.appendleft(job)
+                    backlog.appendleft(job)
                 return
 
     def _inside_cache(self, path: str) -> bool:
@@ -366,12 +537,16 @@ class Thumbnailer:
                 return
             self._closed = True
             threads = self._threads
+            folder_thread = self._folder_thread
             self._threads = []
+            self._folder_thread = None
             for group in self._pending.values():
                 for ticket in group:
                     ticket.cancelled = True
             self._pending.clear()
             self._backlog.clear()
+            self._folder_backlog.clear()
+            self._idle.notify_all()
 
         for _thread in threads:
             try:
@@ -379,7 +554,11 @@ class Thumbnailer:
             except queue.Full:
                 break
 
-        for thread in threads:
+        if folder_thread is not None:
+            with contextlib.suppress(queue.Full):
+                self._folder_jobs.put_nowait(None)
+
+        for thread in [*threads, *([folder_thread] if folder_thread else [])]:
             thread.join(timeout=0.5)
 
     # -- worker side ---------------------------------------------------------
@@ -398,13 +577,23 @@ class Thumbnailer:
                     )
                 )
 
-        for thread in self._threads:
+            self._folder_thread = threading.Thread(
+                target=self._folder_work,
+                name="volna-thumb-folder",
+                daemon=True,
+            )
+
+        threads = [*self._threads]
+        if self._folder_thread is not None:
+            threads.append(self._folder_thread)
+
+        for thread in threads:
             thread.start()
 
     def _work(self) -> None:
         while True:
             job = self._jobs.get()
-            if job is None:
+            if job is None or self._closed:
                 return
 
             # The slot this job just freed belongs to the oldest deferred
@@ -413,18 +602,112 @@ class Thumbnailer:
 
             key = (job.path, job.size, job.device_px)
             with self._lock:
+                self._media_active += 1
                 waiting = self._pending.get(key)
-                if not waiting:
+                if not waiting or all(ticket.cancelled for ticket in waiting):
+                    self._pending.pop(key, None)
+                    self._media_active -= 1
+                    self._idle.notify_all()
                     continue
-                if all(ticket.cancelled for ticket in waiting):
+
+            try:
+                pixbuf, reason, report = self._guarded_render(job)
+                if pixbuf is None:
+                    self._remember_failure(job)
+                    if report:
+                        self._report_failure(job, reason)
+                else:
+                    # A child preview has just appeared; the parent collage is
+                    # no longer current, in this session at least.
+                    self._invalidate_folder(os.path.dirname(job.path))
+
+                GLib.idle_add(
+                    self._deliver,
+                    key,
+                    pixbuf,
+                    job.device_px,
+                    job.mtime,
+                    job.folder,
+                )
+            finally:
+                with self._lock:
+                    self._media_active = max(0, self._media_active - 1)
+                    self._idle.notify_all()
+
+    def _folder_work(self) -> None:
+        while True:
+            job = self._folder_jobs.get()
+            if job is None or self._closed:
+                return
+
+            self._admit_folder_backlog()
+            if not self._wait_for_media_idle():
+                return
+
+            key = (job.path, job.size, job.device_px)
+            with self._lock:
+                waiting = self._pending.get(key)
+                if not waiting or all(ticket.cancelled for ticket in waiting):
                     self._pending.pop(key, None)
                     continue
 
-            pixbuf, reason = self._render(job)
+            pixbuf, reason, report = self._guarded_render(job)
             if pixbuf is None:
                 self._remember_failure(job)
-                self._report_failure(job, reason)
-            GLib.idle_add(self._deliver, key, pixbuf, job.device_px)
+                if report:
+                    self._report_failure(job, reason)
+
+            GLib.idle_add(
+                self._deliver,
+                key,
+                pixbuf,
+                job.device_px,
+                job.mtime,
+                job.folder,
+            )
+
+    def _wait_for_media_idle(self) -> bool:
+        """Wait until no media job is queued or running.
+
+        The folder worker is the only consumer of the folder queue; media
+        workers never read it. Waiting here is what makes folder previews come
+        after file previews instead of competing with them.
+        """
+        self._admit_backlog()
+        with self._idle:
+            while not self._closed and (self._media_active or not self._jobs.empty()):
+                self._idle.wait(timeout=0.5)
+
+            return not self._closed
+
+    def _guarded_render(
+        self, job: _Job
+    ) -> tuple[GdkPixbuf.Pixbuf | None, FailureReason | None, bool]:
+        """Keep a worker alive when an unexpected renderer bug escapes.
+
+        Common failures are already turned into reasons inside ``_render``;
+        this is the backstop for a new code path (the folder composer) so one
+        bad preview cannot reduce the file preview pool.
+        """
+        try:
+            return self._render_job(job)
+        except Exception:
+            _LOG.exception("preview generation failed for %s", job.path)
+            return None, FailureReason.UNREADABLE, True
+
+    def _render_job(
+        self, job: _Job
+    ) -> tuple[GdkPixbuf.Pixbuf | None, FailureReason | None, bool]:
+        """Render one job and say whether a failure is worth the journal.
+
+        A folder with no media is a perfectly ordinary folder: its missing
+        preview is not a failure, so it must not bury the feed.
+        """
+        if job.folder:
+            return self._render_folder(job)
+
+        pixbuf, reason = self._render(job)
+        return pixbuf, reason, True
 
     def _render(
         self, job: _Job
@@ -453,6 +736,107 @@ class Thumbnailer:
         self._remember_thumbnail(job, pixbuf)
         return pixbuf, None
 
+    def _render_folder(
+        self, job: _Job
+    ) -> tuple[GdkPixbuf.Pixbuf | None, FailureReason | None, bool]:
+        """Compose a folder collage from the newest children.
+
+        The cache is asked first for every child; only images are generated,
+        because one folder must not start several video decoders. The folder
+        job is sequential: the media queue is idle by the time it starts, and
+        four decodes can still be long, so a wall-clock budget cuts the work
+        short and the collage uses what is ready.
+        """
+        # The text check catches the usual path; the real path catches a
+        # symlink into the shared cache. Generating a preview of a cache
+        # directory would thumbnail thumbnails and grow the cache by opening
+        # it (R-SHARED-STORE).
+        if self._inside_cache(job.path) or self._inside_cache(
+            os.path.realpath(job.path)
+        ):
+            return None, None, False
+
+        with self._lock:
+            # Drop the old texture: a bind during recomposition must not be
+            # served it. Keep the stale marker until the new collage exists;
+            # if the scan fails, the glyph must stay instead of an old shared
+            # entry becoming visible again.
+            epoch = self._folder_epochs.get(job.path, 0)
+            for texture_key in [
+                key for key in self._folder_squares if key[0] == job.path
+            ]:
+                del self._folder_squares[texture_key]
+
+        try:
+            scan = scan_folder(job.path)
+        except OSError as error:
+            _LOG.debug("cannot read a folder for a preview: %s (%s)", job.path, error)
+            return None, FailureReason.DIRECTORY_UNREADABLE, True
+
+        if not scan.children:
+            return None, None, False
+
+        deadline = time.monotonic() + _FOLDER_BUDGET
+        images: list[GdkPixbuf.Pixbuf] = []
+
+        for child in scan.children:
+            if time.monotonic() >= deadline:
+                break
+
+            pixbuf = self._cached_child(child.path, child.mtime, job.size)
+            if pixbuf is None and child.kind is MediaKind.IMAGE:
+                with self._lock:
+                    known = self._failures.get((child.path, job.size)) == int(
+                        child.mtime
+                    )
+                if known:
+                    continue
+
+                child_job = _Job(
+                    path=child.path,
+                    mtime=child.mtime,
+                    size=job.size,
+                    device_px=job.device_px,
+                )
+                pixbuf, reason = self._render(child_job)
+                if pixbuf is None:
+                    self._remember_failure(child_job)
+                    self._report_failure(child_job, reason)
+
+            if pixbuf is not None:
+                images.append(pixbuf)
+
+        if not images:
+            return None, None, False
+
+        try:
+            composite = compose_folder(images, job.size.pixels)
+        except (GLib.Error, OSError, ValueError):
+            _LOG.warning(
+                "cannot compose a folder preview for %s", job.path, exc_info=True
+            )
+            return None, None, False
+
+        if composite is None:
+            return None, None, False
+
+        # Only a collage that covers every child we found (or the 4-tile cap)
+        # goes into the shared cache. A partial one would freeze at one image
+        # until the directory itself changed; it stays in this session's memory.
+        full = len(images) == FOLDER_TILES or (
+            scan.complete and len(images) == scan.total_media
+        )
+        if full:
+            self._remember_thumbnail(job, composite)
+
+        with self._lock:
+            # A child preview that appeared during composition is newer than
+            # this collage; leave the folder stale so the next bind recomposes.
+            if self._folder_epochs.get(job.path, 0) == epoch:
+                self._stale_folders.discard(job.path)
+
+        return composite, None, False
+
     def _render_image(
         self, path: str, target: int
     ) -> tuple[GdkPixbuf.Pixbuf | None, FailureReason | None]:
@@ -472,7 +856,7 @@ class Thumbnailer:
             _LOG.debug("image too large for a preview: %s (%dx%d)", path, width, height)
             return None, FailureReason.TOO_LARGE
 
-        scaled_width, scaled_height = _fit(width, height, target)
+        scaled_width, scaled_height = fit(width, height, target, target)
         # ``set_size`` lets a loader that can (libjpeg) decode at the target
         # size; the others decode fully and scale, which the pixel budget above
         # keeps survivable.
@@ -528,7 +912,7 @@ class Thumbnailer:
         if uri is None:
             return
 
-        png = _encode(pixbuf, uri, job.mtime)
+        png = _encode(pixbuf, uri, job.mtime, folder=job.folder)
         if png is None:
             _LOG.debug("cannot encode a preview for %s", job.path)
             return
@@ -542,19 +926,57 @@ class Thumbnailer:
                 return None
 
         try:
+            info = GdkPixbuf.Pixbuf.get_file_info(str(found.path))
+        except GLib.Error:
+            self._mark_corrupt(found.path)
+            return None
+        if info is None:
+            self._mark_corrupt(found.path)
+            return None
+
+        image_format, width, height = info
+        if image_format is None or width * height > MAX_IMAGE_PIXELS:
+            _LOG.debug("cache file is not a usable preview: %s", found.path)
+            self._mark_corrupt(found.path)
+            return None
+
+        try:
             return GdkPixbuf.Pixbuf.new_from_file(str(found.path))
         except GLib.Error as error:
             _LOG.warning("unreadable thumbnail %s: %s", found.path, error)
-            with self._lock:
-                if len(self._corrupt) >= _FAILURE_LIMIT:
-                    self._corrupt.clear()
-                self._corrupt.add(found.path)
+            self._mark_corrupt(found.path)
             return None
+
+    def _mark_corrupt(self, path: Path) -> None:
+        with self._lock:
+            if len(self._corrupt) >= _FAILURE_LIMIT:
+                self._corrupt.clear()
+            self._corrupt.add(path)
 
     def _remember_square(
         self, key: tuple[str, float, int], texture: Gdk.Texture
     ) -> None:
         self._remember(self._squares, key, texture)
+
+    def _invalidate_folder(self, path: str) -> None:
+        """A child preview appeared: the parent's collage is stale.
+
+        The memory memo and the session failure memo are dropped. The shared
+        cache entry is not deleted: it is valid by the standard for the
+        directory's own mtime, and a later recomposition overwrites it.
+        """
+        with self._lock:
+            if len(self._stale_folders) >= _STALE_LIMIT:
+                self._stale_folders.clear()
+                self._folder_epochs.clear()
+            self._stale_folders.add(path)
+            self._folder_epochs[path] = self._folder_epochs.get(path, 0) + 1
+
+            for texture_key in [key for key in self._folder_squares if key[0] == path]:
+                del self._folder_squares[texture_key]
+
+            for failure_key in [key for key in self._failures if key[0] == path]:
+                del self._failures[failure_key]
 
     def _remember(
         self,
@@ -653,6 +1075,8 @@ class Thumbnailer:
         key: tuple[str, ThumbnailSize, int],
         pixbuf: GdkPixbuf.Pixbuf | None,
         device_px: int,
+        mtime: float,
+        folder: bool,
     ) -> bool:
         with self._lock:
             tickets = self._pending.pop(key, [])
@@ -661,6 +1085,14 @@ class Thumbnailer:
             return False
 
         texture = Gdk.Texture.new_for_pixbuf(_square(pixbuf, device_px))
+        if folder:
+            # A partial collage is not in the shared cache; remembering its
+            # texture keeps a rebind from rescanning the folder. A child
+            # preview invalidates this entry (see _invalidate_folder). The
+            # stale marker goes only after the fresh texture is in place, so a
+            # bind in between cannot fall back to an old shared entry.
+            self._remember(self._folder_squares, (key[0], mtime, device_px), texture)
+
         for ticket in tickets:
             if ticket.cancelled:
                 continue
@@ -674,45 +1106,40 @@ class Thumbnailer:
 
 
 def _square(pixbuf: GdkPixbuf.Pixbuf, size: int) -> GdkPixbuf.Pixbuf:
-    """``pixbuf`` fitted and centred on a transparent ``size`` square.
+    """Fill a ``size`` square with ``pixbuf``, cropping the overflow.
 
-    The composited square is what a ``Gtk.Image`` can show without growing: the
-    preview keeps its aspect, and the widget's measured size stays the slot's.
+    A portrait video at the 48 px column slot used to be a 22x48 strip inside a
+    transparent square: it read as a broken preview rather than a thumbnail.
+    Filling and centre-cropping keeps the slot's geometry and gives the tile a
+    picture; the source in the cache still keeps its aspect for every consumer.
     """
-    width, height = _fit(pixbuf.get_width(), pixbuf.get_height(), size)
-    canvas = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, size, size)
-    canvas.fill(0x00000000)
-
+    width = max(1, pixbuf.get_width())
+    height = max(1, pixbuf.get_height())
     if width == size and height == size:
         return pixbuf
 
-    scaled = pixbuf.scale_simple(width, height, GdkPixbuf.InterpType.BILINEAR)
-    x = (size - width) // 2
-    y = (size - height) // 2
-    scaled.composite(
-        canvas, x, y, width, height, x, y, 1.0, 1.0, GdkPixbuf.InterpType.NEAREST, 255
+    scale = max(size / width, size / height)
+    scaled_width = max(size, round(width * scale))
+    scaled_height = max(size, round(height * scale))
+    scaled = pixbuf.scale_simple(
+        scaled_width, scaled_height, GdkPixbuf.InterpType.BILINEAR
     )
 
-    return canvas
+    x = max(0, (scaled_width - size) // 2)
+    y = max(0, (scaled_height - size) // 2)
+    return scaled.new_subpixbuf(x, y, size, size)
 
 
-def _fit(width: int, height: int, target: int) -> tuple[int, int]:
-    """The image's size scaled into a ``target`` square, aspect preserved."""
-    if width <= target and height <= target:
-        return width, height
-
-    if width >= height:
-        return target, max(1, round(target * height / width))
-
-    return max(1, round(target * width / height)), target
-
-
-def _encode(pixbuf: GdkPixbuf.Pixbuf, uri: str, mtime: float) -> bytes | None:
+def _encode(
+    pixbuf: GdkPixbuf.Pixbuf, uri: str, mtime: float, *, folder: bool = False
+) -> bytes | None:
     """PNG bytes carrying the standard's metadata, or ``None`` on failure."""
-    written, data = pixbuf.save_to_bufferv(
-        "png",
-        ["tEXt::Thumb::URI", "tEXt::Thumb::MTime", "tEXt::Software"],
-        [uri, str(int(mtime)), "volna"],
-    )
+    keys = ["tEXt::Thumb::URI", "tEXt::Thumb::MTime", "tEXt::Software"]
+    values = [uri, str(int(mtime)), "volna"]
+    if folder:
+        keys.append(f"tEXt::{_FOLDER_VERSION_TAG}")
+        values.append(_FOLDER_VERSION)
+
+    written, data = pixbuf.save_to_bufferv("png", keys, values)
 
     return data if written else None

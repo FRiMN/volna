@@ -28,7 +28,7 @@ import logging
 import math
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import BinaryIO
@@ -80,6 +80,10 @@ class CachedThumbnail:
 
     path: Path
     size: ThumbnailSize
+    # The PNG's tEXt chunks. Callers that own a private annotation (folder
+    # previews carry a format version) can inspect it; foreign entries simply
+    # do not have the key.
+    tags: Mapping[str, str] = field(default_factory=dict)
 
 
 def cache_root(environ: Mapping[str, str] | None = None) -> Path | None:
@@ -145,8 +149,9 @@ class ThumbnailCache:
         digest = thumbnail_hash(uri)
         for candidate in SIZES[SIZES.index(size) :]:
             thumbnail = self._root / candidate.value / f"{digest}.png"
-            if _is_current(thumbnail, uri, mtime):
-                return CachedThumbnail(path=thumbnail, size=candidate)
+            tags = _current_tags(thumbnail, uri, mtime)
+            if tags is not None:
+                return CachedThumbnail(path=thumbnail, size=candidate, tags=tags)
 
         return None
 
@@ -178,14 +183,17 @@ class ThumbnailCache:
         return target
 
 
-def _is_current(thumbnail: Path, uri: str, mtime: float) -> bool:
+def _current_tags(thumbnail: Path, uri: str, mtime: float) -> Mapping[str, str] | None:
     try:
         with thumbnail.open("rb") as stream:
             chunks = _text_chunks(stream)
     except OSError:
-        return False
+        return None
 
-    return _chunks_match(chunks, uri, mtime)
+    if not _chunks_match(chunks, uri, mtime):
+        return None
+
+    return chunks
 
 
 def _png_is_current(png: bytes, uri: str, mtime: float) -> bool:

@@ -13,6 +13,28 @@ import pytest
 pytest.importorskip("gi")
 
 
+def _walk(widget: object):
+    child = widget.get_first_child()
+    while child is not None:
+        yield child
+        yield from _walk(child)
+        child = child.get_next_sibling()
+
+
+def _twisties(widget: object) -> list[object]:
+    return [
+        child for child in _walk(widget) if child.has_css_class("volna-files-twisty")
+    ]
+
+
+def _twisty_for(panel: object, path: Path) -> object:
+    return next(
+        twisty
+        for twisty in _twisties(panel.widget)
+        if twisty.get_sensitive() and twisty._volna_row.get_item().path == path
+    )
+
+
 def _present(panel: object) -> object:
     from gi.repository import Gtk
 
@@ -37,6 +59,18 @@ def _pump(seconds: float = 0.2) -> None:
         time.sleep(0.01)
 
 
+def _wait_for(predicate, seconds: float = 1.0) -> bool:
+    import time
+
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        _pump(0.02)
+
+    return predicate()
+
+
 def _tree(tmp_path: Path) -> Path:
     (tmp_path / "b").mkdir()
     (tmp_path / "a").mkdir()
@@ -49,6 +83,109 @@ def _panel(on_activate=None):
     from volna.files_panel import FilesPanel
 
     return FilesPanel(on_activate or (lambda _path: None))
+
+
+def test_the_tree_draws_its_twisty_with_a_shipped_glyph(
+    gtk_display, tmp_path: Path
+) -> None:
+    """The twisty must not come from Gtk.TreeExpander's theme icon.
+
+    Gtk.TreeExpander paints a builtin icon whose source comes from the GTK
+    theme's `expander` rule. Breeze ships none, so the arrow was blank, and
+    hovering it logged a gtk_widget_compute_point critical. The row owns its
+    twisty now (R-GTK-AFFORDANCE).
+    """
+    from gi.repository import Gtk
+
+    tree = _tree(tmp_path)
+    panel = _panel()
+    window = _present(panel)
+    try:
+        assert panel.reveal(tree / "a") is True
+        _pump()
+
+        assert not any(
+            isinstance(widget, Gtk.TreeExpander) for widget in _walk(panel.widget)
+        )
+        twisty = _twisty_for(panel, tree / "a")
+        glyph = twisty.get_child()
+        assert isinstance(glyph, Gtk.Image)
+        assert glyph.get_paintable() is not None
+    finally:
+        window.destroy()
+
+
+def test_only_directories_with_children_get_a_visible_twisty(
+    gtk_display, tmp_path: Path
+) -> None:
+    tree = _tree(tmp_path)
+    panel = _panel()
+    window = _present(panel)
+    try:
+        assert panel.reveal(tree / "a") is True
+        _pump()
+
+        by_path = {
+            twisty._volna_row.get_item().path: twisty
+            for twisty in _twisties(panel.widget)
+        }
+        empty = by_path[tree / "b"]
+        assert not empty.get_sensitive()
+        assert empty.get_opacity() == 0.0
+
+        with_children = by_path[tree / "a"]
+        assert with_children.get_sensitive()
+        assert with_children.get_opacity() == 1.0
+    finally:
+        window.destroy()
+
+
+def test_the_path_tooltip_does_not_cover_the_twisty(
+    gtk_display, tmp_path: Path
+) -> None:
+    tree = _tree(tmp_path)
+    panel = _panel()
+    window = _present(panel)
+    try:
+        assert panel.reveal(tree / "a") is True
+        _pump()
+
+        target = tree / "a"
+        twisty = _twisty_for(panel, target)
+        content = twisty.get_parent()._volna_content
+
+        assert twisty.get_tooltip_text() is None
+        assert content.get_tooltip_text() == str(target)
+    finally:
+        window.destroy()
+
+
+def test_a_real_click_on_the_twisty_expands_without_navigating(
+    gtk_display, pointer, tmp_path: Path
+) -> None:
+    tree = _tree(tmp_path)
+    activated: list[Path] = []
+    panel = _panel(activated.append)
+    window = _present(panel)
+    try:
+        assert panel.reveal(tree / "a") is True
+        _pump()
+
+        twisty = _twisty_for(panel, tree / "a")
+        row = twisty._volna_row
+        was_expanded = row.get_expanded()
+        assert _wait_for(lambda: twisty.get_mapped() and twisty.get_width() > 0)
+
+        x, y = pointer.origin(twisty)
+        pointer.move(x + twisty.get_width() // 2, y + twisty.get_height() // 2)
+        pointer.press()
+        pointer.release()
+
+        assert _wait_for(lambda: row.get_expanded() is not was_expanded)
+        assert twisty.has_css_class("is-collapsed") == (not row.get_expanded())
+        assert activated == []
+    finally:
+        window.destroy()
 
 
 def test_nothing_is_selected_before_a_reveal(gtk_display) -> None:
@@ -183,7 +320,7 @@ def test_reloading_a_level_replaces_it_in_one_batch(
 def test_expanding_a_row_loads_children_after_the_signal(
     gtk_display, tmp_path: Path
 ) -> None:
-    """The child store is filled on idle, not inside notify::expanded."""
+    """The child store is filled on idle, not inside the twisty click."""
     tree = _tree(tmp_path)
     panel = _panel()
     window = _present(panel)
@@ -199,9 +336,55 @@ def test_expanding_a_row_loads_children_after_the_signal(
         node = row.get_item()
         assert not node.loaded
 
-        row.set_expanded(True)
+        _twisty_for(panel, tree).emit("clicked")
+        assert row.get_expanded()
         assert not node.loaded, "loading inside the signal re-enters the tree walk"
         _pump()
         assert node.loaded
+    finally:
+        window.destroy()
+
+
+def test_expanding_a_big_directory_does_not_rebind_every_row_many_times(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    """One expansion must not cascade into a full re-bind per row per pass.
+
+    The old row connected a notify::expanded handler on every bind and changed
+    the twisty's CSS class from that handler; each change re-laid out the list,
+    which re-bound every row and added more handlers. The twisty state is
+    driven by the click, reveal and bind instead (R-GTK-FACTORY, R-REBIND).
+    """
+    for index in range(120):
+        (tmp_path / f"dir-{index:03d}").mkdir()
+
+    counts = {"bind": 0}
+    from volna.files_panel import FilesPanel
+
+    original = FilesPanel._bind_row
+
+    def counting(self, factory, item):
+        counts["bind"] += 1
+        return original(self, factory, item)
+
+    monkeypatch.setattr(FilesPanel, "_bind_row", counting)
+    panel = _panel()
+    window = _present(panel)
+    try:
+        assert panel.reveal(tmp_path) is True
+        _pump(0.2)
+
+        model = panel._model
+        row = next(
+            model.get_row(position)
+            for position in range(model.get_n_items())
+            if model.get_row(position).get_item().path == tmp_path
+        )
+        row.get_item().load()
+        counts["bind"] = 0
+        row.set_expanded(True)
+        _pump(0.3)
+
+        assert counts["bind"] < 6 * model.get_n_items()
     finally:
         window.destroy()

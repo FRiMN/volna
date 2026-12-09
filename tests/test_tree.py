@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from volna.tree import subdirectories
+from volna.tree import has_subdirectories, subdirectories
 
 
 def test_lists_only_directories_sorted_by_name(tmp_path: Path) -> None:
@@ -75,3 +75,19 @@ def test_raises_for_a_regular_file(tmp_path: Path) -> None:
 
     with pytest.raises(OSError):
         subdirectories(file)
+
+
+def test_has_subdirectories_is_true_for_a_directory(tmp_path: Path) -> None:
+    (tmp_path / "child").mkdir()
+
+    assert has_subdirectories(tmp_path) is True
+
+
+def test_has_subdirectories_is_false_for_files_and_empty_directories(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "note.txt").write_text("x", encoding="utf-8")
+
+    assert has_subdirectories(tmp_path) is False
+    assert has_subdirectories(tmp_path / "note.txt") is False
+    assert has_subdirectories(tmp_path / "missing") is False

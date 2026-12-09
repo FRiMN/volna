@@ -31,3 +31,23 @@ def subdirectories(path: Path) -> list[Path]:
 
     children.sort(key=lambda child: child.name.casefold())
     return children
+
+
+def has_subdirectories(path: Path) -> bool:
+    """Whether ``path`` has at least one immediate subdirectory.
+
+    Stops at the first one, so a large directory answers fast. An unreadable
+    directory or a regular file reads as empty: the tree shows it as a leaf.
+    """
+    try:
+        with os.scandir(path) as entries:
+            for entry in entries:
+                try:
+                    if entry.is_dir(follow_symlinks=True):
+                        return True
+                except OSError:
+                    continue
+    except OSError:
+        return False
+
+    return False

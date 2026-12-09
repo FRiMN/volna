@@ -539,9 +539,43 @@ popover.volna-menu > contents {
 }
 
 /* ---- left panel section «Файлы»: the directory tree (spec 04 §5).
-   Rows are 24 px, the twisty and glyph are 16 px, indentation comes from
-   Gtk.TreeExpander. The ListView would paint the toolkit's view background
-   and selection colour, so both are pinned to the panel tokens (like D28). */
+   Rows are 24 px, the twisty and glyph are 16 px, indentation is the
+   px(16)-per-level spacer added in files_panel. The ListView would paint the
+   toolkit's view background and selection colour, so both are pinned to the
+   panel tokens (like D28). */
+/* The twisty is a plain button with a shipped glyph, like the group captions:
+   Gtk.TreeExpander's builtin arrow takes its icon from the GTK theme's
+   `expander` rule (Breeze has none) and logs a gtk_widget_compute_point
+   critical when hovered (R-GTK-AFFORDANCE). */
+.volna-files-twisty {
+  min-width: 1.1429em;
+  min-height: 1.1429em;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  border-radius: 4px;
+}
+
+.volna-files-twisty:hover:not(:disabled) {
+  background-color: @volna_hover;
+}
+
+.volna-files-twisty:focus-visible {
+  outline: 1px solid @volna_accent;
+  outline-offset: -1px;
+}
+
+.volna-files-twisty > * {
+  transition: transform 120ms ease;
+}
+
+.volna-files-twisty.is-collapsed > * {
+  transform: rotate(-90deg);
+}
+
 .volna-files {
   background-color: @volna_bg_chrome;
 }

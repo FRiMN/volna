@@ -24,11 +24,11 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
-from .glyph import adapt_icon, icon_path  # noqa: E402
+from .glyph import adapt_icon, icon, icon_path  # noqa: E402
 from .naming import tab_title  # noqa: E402
 from .size import px  # noqa: E402
 from .trash import is_trash_location  # noqa: E402
-from .tree import subdirectories  # noqa: E402
+from .tree import has_subdirectories, subdirectories  # noqa: E402
 
 
 class DirectoryNode(GObject.Object):
@@ -40,6 +40,22 @@ class DirectoryNode(GObject.Object):
         self.children = Gio.ListStore(item_type=DirectoryNode)
         self.loaded = False
         self.error: str | None = None
+        self._has_subdirectories: bool | None = None
+
+    def has_subdirectories(self) -> bool:
+        """Whether the row gets a twisty; reads one entry, then caches.
+
+        The full child list is only read on expansion, so an empty directory
+        must answer without that read; otherwise every leaf would show a
+        twisty that expands to nothing.
+        """
+        if self.loaded:
+            return self.children.get_n_items() > 0
+
+        if self._has_subdirectories is None:
+            self._has_subdirectories = has_subdirectories(self.path)
+
+        return self._has_subdirectories
 
     def load(self) -> None:
         """Read the children once; keep an unreadable directory empty."""
@@ -50,6 +66,7 @@ class DirectoryNode(GObject.Object):
 
     def reload(self) -> None:
         """Read the children again, replacing the cached list."""
+        self._has_subdirectories = None
         self._fill()
 
     def search(self, path: Path) -> int | None:
@@ -67,9 +84,11 @@ class DirectoryNode(GObject.Object):
             paths = subdirectories(self.path)
         except OSError as exc:
             self.error = str(exc)
+            self._has_subdirectories = False
             self.children.splice(0, self.children.get_n_items(), [])
             return
 
+        self._has_subdirectories = bool(paths)
         # One splice, not an append per child: every append is a separate
         # items-changed, and the tree model rebinds rows on each one. Expanding
         # a home directory with a few hundred subdirectories turned that into a
@@ -104,10 +123,6 @@ class FilesPanel:
         self._view.set_single_click_activate(True)
         self._view.update_property([Gtk.AccessibleProperty.LABEL], ["Дерево каталогов"])
         self._view.connect("activate", self._on_activated)
-        # One notify::expanded handler per bound row: TreeListRow has no
-        # expansion signal on the model, and a row object may be re-bound to
-        # other items while the list scrolls.
-        self._expanded_handlers: dict[Gtk.ListItem, int] = {}
         self._pending_scroll: int | None = None
 
         self.widget = Gtk.ScrolledWindow()
@@ -149,6 +164,9 @@ class FilesPanel:
 
             if not row.get_expanded():
                 row.set_expanded(True)
+                node_row = getattr(row, "_volna_node_row", None)
+                if isinstance(node_row, Gtk.Box):
+                    self._sync_twisty(node_row, row)
 
             child = row.get_child_row(index)
             if child is None:
@@ -198,9 +216,24 @@ class FilesPanel:
     def _setup_row(
         self, _factory: Gtk.SignalListItemFactory, item: Gtk.ListItem
     ) -> None:
-        expander = Gtk.TreeExpander()
-        expander.add_css_class("volna-files-expander")
-        expander.set_hexpand(True)
+        node_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(2))
+        node_row.add_css_class("volna-files-node")
+        node_row.set_hexpand(True)
+
+        # Indentation and the twisty are ours, not Gtk.TreeExpander's: the
+        # builtin arrow takes its icon from the GTK theme (Breeze has no
+        # `expander` rule at all), and hovering it makes GTK log a
+        # gtk_widget_compute_point critical (R-GTK-AFFORDANCE).
+        indent = Gtk.Box()
+        indent.add_css_class("volna-files-indent")
+        node_row.append(indent)
+
+        twisty = Gtk.Button()
+        twisty.add_css_class("volna-files-twisty")
+        twisty.set_valign(Gtk.Align.CENTER)
+        twisty.set_child(icon("down", px(12)))
+        twisty.connect("clicked", self._on_twisty_clicked)
+        node_row.append(twisty)
 
         content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
         content.add_css_class("volna-files-row")
@@ -218,11 +251,14 @@ class FilesPanel:
         name.set_hexpand(True)
         content.append(name)
 
-        expander.set_child(content)
+        node_row.append(content)
         # Row widgets are recycled: keep the parts reachable from the binding.
-        expander._volna_glyph = glyph
-        expander._volna_name = name
-        item.set_child(expander)
+        node_row._volna_indent = indent
+        node_row._volna_twisty = twisty
+        node_row._volna_glyph = glyph
+        node_row._volna_name = name
+        node_row._volna_content = content
+        item.set_child(node_row)
 
     def _bind_row(
         self, _factory: Gtk.SignalListItemFactory, item: Gtk.ListItem
@@ -235,48 +271,86 @@ class FilesPanel:
         if not isinstance(node, DirectoryNode):
             return
 
-        expander = item.get_child()
-        if not isinstance(expander, Gtk.TreeExpander):
+        node_row = item.get_child()
+        if not isinstance(node_row, Gtk.Box):
             return
 
-        expander.set_list_row(row)
-        glyph: Gtk.Image = expander._volna_glyph
-        name: Gtk.Label = expander._volna_name
+        indent: Gtk.Box = node_row._volna_indent
+        depth = row.get_depth()
+        # Re-setting the same request on every bind invalidates the ListView's
+        # layout and makes it re-bind every row; only a depth change needs a
+        # new request (R-GTK-FACTORY).
+        if getattr(node_row, "_volna_depth", None) != depth:
+            node_row._volna_depth = depth
+            indent.set_size_request(depth * px(16), -1)
+
+        twisty: Gtk.Button = node_row._volna_twisty
+        twisty._volna_row = row
+
+        glyph: Gtk.Image = node_row._volna_glyph
+        name: Gtk.Label = node_row._volna_name
         name.set_text(tab_title(node.path))
         glyph_name = "home" if node.path == Path.home() else "folder-filled"
         glyph.set_from_file(str(icon_path(glyph_name, px(16))))
         glyph.set_pixel_size(px(16))
         adapt_icon(glyph, glyph_name)
 
+        # The path tooltip belongs to the row content: on the twisty it would
+        # hang over the control the user is aiming at.
+        content: Gtk.Box = node_row._volna_content
         tooltip = str(node.path)
-        expander.set_tooltip_text(tooltip)
-        expander.update_property([Gtk.AccessibleProperty.DESCRIPTION], [tooltip])
+        content.set_tooltip_text(tooltip)
 
-        handler = row.connect("notify::expanded", self._on_expanded)
-        self._expanded_handlers[item] = handler
+        row._volna_node_row = node_row
+        self._sync_twisty(node_row, row)
 
     def _unbind_row(
         self, _factory: Gtk.SignalListItemFactory, item: Gtk.ListItem
     ) -> None:
-        handler = self._expanded_handlers.pop(item, None)
-        row = item.get_item()
-        if handler is not None and isinstance(row, Gtk.TreeListRow):
-            row.disconnect(handler)
+        node_row = item.get_child()
+        if isinstance(node_row, Gtk.Box):
+            twisty: Gtk.Button = node_row._volna_twisty
+            twisty._volna_row = None
 
-        expander = item.get_child()
-        if isinstance(expander, Gtk.TreeExpander):
-            expander.set_list_row(None)
-
-    def _on_expanded(self, row: Gtk.TreeListRow, _pspec: GObject.ParamSpec) -> None:
-        if not row.get_expanded():
+    def _on_twisty_clicked(self, button: Gtk.Button) -> None:
+        row = getattr(button, "_volna_row", None)
+        node_row = button.get_parent()
+        if not isinstance(row, Gtk.TreeListRow) or not isinstance(node_row, Gtk.Box):
             return
 
+        expanded = not row.get_expanded()
         node = row.get_item()
-        if isinstance(node, DirectoryNode):
+        row.set_expanded(expanded)
+        if expanded and isinstance(node, DirectoryNode):
             # Fill the child store after the expansion signal, not inside it:
-            # the tree model is walking its rows while the arrow toggles, and
+            # the tree model is walking its rows while the row toggles, and
             # mutating the store re-enters that walk.
             GLib.idle_add(self._load_node, node)
+
+        self._sync_twisty(node_row, row)
+
+    def _sync_twisty(self, node_row: Gtk.Box, row: Gtk.TreeListRow) -> None:
+        twisty: Gtk.Button = node_row._volna_twisty
+
+        node = row.get_item()
+        expandable = isinstance(node, DirectoryNode) and node.has_subdirectories()
+        if twisty.get_sensitive() != expandable:
+            twisty.set_sensitive(expandable)
+        opacity = 1.0 if expandable else 0.0
+        if twisty.get_opacity() != opacity:
+            twisty.set_opacity(opacity)
+
+        collapsed = not row.get_expanded()
+        if twisty.has_css_class("is-collapsed") != collapsed:
+            if collapsed:
+                twisty.add_css_class("is-collapsed")
+            else:
+                twisty.remove_css_class("is-collapsed")
+
+        label = "Развернуть" if collapsed else "Свернуть"
+        if getattr(twisty, "_volna_label", None) != label:
+            twisty._volna_label = label
+            twisty.update_property([Gtk.AccessibleProperty.LABEL], [label])
 
     @staticmethod
     def _load_node(node: DirectoryNode) -> bool:

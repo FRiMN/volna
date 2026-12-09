@@ -204,7 +204,7 @@ class IconsView(ListingView):
         on_activate: Callable[[ListingItem], None],
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
-        on_context: Callable[[ListingItem, float, float], bool] | None = None,
+        on_context: Callable[[ListingItem, float, float, bool], bool] | None = None,
         thumbnails: Thumbnailer | None = None,
     ) -> None:
         super().__init__(
@@ -673,6 +673,9 @@ class IconsView(ListingView):
 
     def _top_row(self) -> HeaderRow | TileRow | None:
         """The materialised row overlapping the top edge of the viewport."""
+        if not self._list.get_mapped():
+            return None
+
         height = self._list.get_height()
         if height <= 0:
             return None
@@ -684,7 +687,11 @@ class IconsView(ListingView):
             # bounds; only a mapped child still parented to the list is a
             # reading position. Check that before compute_bounds: a disposed
             # pool widget makes GTK assert in gtk_widget_compute_point.
-            if not child.get_mapped() or child.get_parent() is not self._list:
+            if (
+                not child.get_mapped()
+                or child.get_parent() is not self._list
+                or child.get_root() is None
+            ):
                 child = child.get_next_sibling()
                 continue
 

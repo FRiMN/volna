@@ -11,7 +11,7 @@ its stack and renders the loaded listing into the active view only.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
 from gi.repository import Gdk, GLib, Gtk
@@ -55,6 +55,7 @@ class DirectoryTab:
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
         on_file_activated: Callable[[Path, Path], None] | None = None,
         on_restore: Callable[[Sequence[ListingItem]], None] | None = None,
+        on_delete: Callable[[Sequence[ListingItem], bool], None] | None = None,
         trash_uri: str = TRASH_URI,
         thumbnails: Thumbnailer | None = None,
     ) -> None:
@@ -80,6 +81,10 @@ class DirectoryTab:
         # Restore is a window action: the tab only reports the item the user
         # asked about and lets the window confirm and run it.
         self._on_restore = on_restore or (lambda _items: None)
+        # Delete is likewise the window's: it owns the dialog, the background
+        # job and the status note. The tab only names the target and whether
+        # Shift asked for a permanent delete.
+        self._on_delete = on_delete or (lambda _items, _permanent: None)
         self._controller = DirectoryController(
             self.model, dispatch=GLib.idle_add, trash_uri=trash_uri
         )
@@ -114,6 +119,11 @@ class DirectoryTab:
         # by strategy (``today``, ``size:large``, …), so switching the grouping
         # cannot collapse an unrelated group.
         self._collapsed_groups: set[str] = set()
+        # One popover per tab, parented to the tab's stack for its lifetime: a
+        # fresh popover per right click was reparented and torn down around
+        # every open, which GTK reports as broken active-state accounting and
+        # can compute its pointing position against a widget already gone.
+        self._menu_shell = self._create_menu_shell()
         self._context_popover: Gtk.Popover | None = None
         self._reflow_view: ListingView | None = None
 
@@ -232,6 +242,16 @@ class DirectoryTab:
         self._loaded = True
         self._controller.open(str(self.path))
 
+    def forget_entries(self, paths: Iterable[str]) -> None:
+        """Drop entries a delete removed; the listing keeps its place.
+
+        A full rescan would clear the view and make a large catalog blink, so
+        the model is updated from the operation's own result instead.
+        """
+        if self._closed:
+            return
+        self.model.remove_paths(paths)
+
     def navigate(self, path: Path) -> bool:
         """Record ``path`` in the tab history and open it; False if unchanged."""
         if self._closed or path == self.path:
@@ -315,52 +335,133 @@ class DirectoryTab:
 
         self._on_file_activated(path, self.path)
 
-    def _on_item_context(self, item: ListingItem, x: float, y: float) -> bool:
-        """A right click on a trash row: offer the one item action we have."""
-        if self._closed or not is_trash_location(self.path):
+    def _on_item_context(
+        self,
+        item: ListingItem,
+        x: float,
+        y: float,
+        shift: bool = False,
+    ) -> bool:
+        """The row menu: restore in the trash, open/run and delete elsewhere.
+
+        Shift on the right click turns the recoverable delete into the
+        irreversible one, so the menu names the consequence before it is
+        chosen (design/decisions/files/context-menu-delete.md). The menu acts
+        on the row under the pointer, not on the selection: a right click does
+        not move the selection.
+        """
+        if self._closed:
             return False
 
+        if is_trash_location(self.path):
+            popover = self._item_menu(x, y)
+            restore = self._menu_button("Восстановить")
+            restore.connect(
+                "clicked", lambda _button: self._restore_item(item, popover)
+            )
+            self._fill_item_menu(popover, restore)
+            return True
+
+        path = Path(item.path)
+        # An item from the previous listing must not act on the new directory.
+        if path.parent != self.path:
+            return False
+
+        popover = self._item_menu(x, y)
+        open_label = (
+            "Запустить" if item.is_executable and not item.is_dir else "Открыть"
+        )
+        open_button = self._menu_button(open_label)
+        open_button.connect("clicked", lambda _button: self._open_item(item, popover))
+        delete_button = self._menu_button(
+            "Удалить безвозвратно" if shift else "Удалить"
+        )
+        delete_button.connect(
+            "clicked", lambda _button: self._delete_item(item, shift, popover)
+        )
+        self._fill_item_menu(popover, open_button, delete_button)
+        return True
+
+    def _item_menu(self, x: float, y: float) -> Gtk.Popover:
+        """The tab's menu, anchored at the clicked point."""
         self._popdown_item_menu()
-        popover = Gtk.Popover()
-        popover.add_css_class("volna-menu")
-        popover.set_has_arrow(False)
-        dismiss_on_outside_click(popover)
-        popover.set_parent(self._active_view.widget)
+        popover = self._menu_shell
         rect = Gdk.Rectangle()
         rect.x = int(x)
         rect.y = int(y)
         rect.width = 1
         rect.height = 1
         popover.set_pointing_to(rect)
+        self._context_popover = popover
+        return popover
 
+    def _create_menu_shell(self) -> Gtk.Popover:
+        """Create the menu once and parent it to the tab, not to a view.
+
+        A view is swapped when the mode changes; the stack is stable for the
+        whole tab. Its single child fills it, so a click position relative to
+        the active view is also a position relative to the stack.
+        """
+        popover = Gtk.Popover()
+        popover.add_css_class("volna-menu")
+        popover.set_has_arrow(False)
+        dismiss_on_outside_click(popover)
+        popover.set_parent(self._stack)
+        popover.connect("closed", self._on_item_menu_closed)
+        return popover
+
+    def _fill_item_menu(self, popover: Gtk.Popover, *buttons: Gtk.Button) -> None:
         menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
         menu.add_css_class("volna-menu-box")
+        for index, button in enumerate(buttons):
+            if index:
+                menu.append(self._menu_separator())
+            menu.append(button)
+        popover.set_child(menu)
+        popover.popup()
+
+    def _menu_button(self, text: str) -> Gtk.Button:
         button = Gtk.Button()
         button.add_css_class("volna-menu-item")
-        text = Gtk.Label(label="Восстановить")
-        text.set_xalign(0.0)
-        text.add_css_class("volna-menu-label")
-        button.set_child(text)
-        button.connect("clicked", lambda _button: self._restore_item(item, popover))
-        menu.append(button)
-        popover.set_child(menu)
-        popover.connect("closed", self._on_item_menu_closed)
-        self._context_popover = popover
-        popover.popup()
-        return True
+        label = Gtk.Label(label=text, xalign=0.0)
+        label.set_hexpand(True)
+        label.add_css_class("volna-menu-label")
+        button.set_child(label)
+        return button
+
+    def _menu_separator(self) -> Gtk.Box:
+        separator = Gtk.Box()
+        separator.add_css_class("volna-menu-sep")
+        separator.set_size_request(-1, 1)
+        return separator
+
+    def _open_item(self, item: ListingItem, popover: Gtk.Popover) -> None:
+        popover.popdown()
+        self._on_item_activated(item)
+
+    def _delete_item(
+        self,
+        item: ListingItem,
+        permanent: bool,
+        popover: Gtk.Popover,
+    ) -> None:
+        popover.popdown()
+        self._on_delete((item,), permanent)
 
     def _restore_item(self, item: ListingItem, popover: Gtk.Popover) -> None:
         popover.popdown()
         self._on_restore((item,))
 
     def _on_item_menu_closed(self, popover: Gtk.Popover | None) -> None:
-        # ``_popdown_item_menu`` may have unparented and forgotten the popover
-        # already; unparent it only while this tab still owns it.
-        if popover is None or self._context_popover is not popover:
+        if popover is None:
             return
-        assert popover is not None
-        self._context_popover = None
-        popover.unparent()
+
+        # A hidden popover stays parented for the tab's lifetime; leaving the
+        # last point set makes GTK position it against a parent that may be
+        # resized (the side panel animates its width) long after the menu.
+        popover.set_pointing_to(None)
+        if popover is self._context_popover:
+            self._context_popover = None
 
     def _popdown_item_menu(self) -> None:
         popover = self._context_popover
@@ -368,7 +469,6 @@ class DirectoryTab:
             return
         self._context_popover = None
         popover.popdown()
-        popover.unparent()
 
     def _on_scan_state(self, state: ScanState, _generation: int) -> None:
         if self._closed:

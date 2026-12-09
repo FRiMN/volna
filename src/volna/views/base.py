@@ -16,7 +16,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 
-from gi.repository import Gtk  # noqa: E402
+from gi.repository import Gdk, Gtk  # noqa: E402
 
 from ..display import ColumnWidths, GroupAction, ViewMode, ViewSettings  # noqa: E402
 from ..thumbnails import Thumbnailer  # noqa: E402
@@ -44,6 +44,20 @@ class Section:
     stats: str = ""
 
 
+def _shift_held(gesture: Gtk.GestureClick | None) -> bool:
+    """Whether Shift was held for the press this gesture is routing.
+
+    The context menu shows the destructive variant of the delete action when
+    the right click itself carries Shift, the same gesture file managers use
+    for «delete permanently».
+    """
+    if gesture is None:
+        return False
+
+    state = gesture.get_current_event_state()
+    return bool(state & Gdk.ModifierType.SHIFT_MASK)
+
+
 class ListingView(abc.ABC):
     """One presentation of the listing: build a widget, render sections."""
 
@@ -55,7 +69,7 @@ class ListingView(abc.ABC):
         on_activate: Callable[[ListingItem], None],
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
-        on_context: Callable[[ListingItem, float, float], bool] | None = None,
+        on_context: Callable[[ListingItem, float, float, bool], bool] | None = None,
         thumbnails: Thumbnailer | None = None,
     ) -> None:
         self._on_activate = on_activate
@@ -175,7 +189,7 @@ class ListingView(abc.ABC):
             return False
 
         item, _widget = found
-        if not self._on_context(item, x, y):
+        if not self._on_context(item, x, y, _shift_held(gesture)):
             return False
         if gesture is not None:
             gesture.set_state(Gtk.EventSequenceState.CLAIMED)

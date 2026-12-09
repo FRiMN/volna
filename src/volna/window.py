@@ -61,6 +61,14 @@ from .display import (  # noqa: E402
     ViewSettingsStore,
     settings_fields,
 )
+from .files.delete import (  # noqa: E402
+    DeleteKind,
+    DeleteResult,
+    DeleteTarget,
+    delete_summary,
+    delete_targets,
+)
+from .files.dialog import FileDeleteDialog  # noqa: E402
 from .geometry import edge_at as geometry_edge_at  # noqa: E402
 from .glyph import adapt_icon, icon, icon_path  # noqa: E402
 from .journal import Journal, Level, MemoryJournalStore  # noqa: E402
@@ -381,6 +389,8 @@ class MainWindow(Gtk.ApplicationWindow):
         restorer: Callable[[Sequence[RestoreTarget]], Sequence[RestoreResult]]
         | None = None,
         emptier: Callable[[str], Sequence[EmptyResult]] | None = None,
+        deleter: Callable[[Sequence[DeleteTarget], Path, bool], Sequence[DeleteResult]]
+        | None = None,
         trash_probe: Callable[[str], bool] | None = None,
         trash_uri: str = TRASH_URI,
         thumbnails: Thumbnailer | None = None,
@@ -428,12 +438,17 @@ class MainWindow(Gtk.ApplicationWindow):
         self._launcher = launcher or launch_entry
         self._restorer = restorer or restore_targets
         self._emptier = emptier or empty_trash
+        self._deleter = deleter or delete_targets
         self._trash_probe = trash_probe
         self._trash_uri = trash_uri
         # One generator for the whole application: every tab and both views
         # share its queue and its cached previews (R-COMPOSE).
         self._thumbnails = thumbnails
         self._trash_job: _TrashJob | None = None
+        # Listing deletes have their own job: a trash restore/empty and a file
+        # delete are independent operations with independent status text.
+        self._file_job = False
+        self._file_note: str | None = None
         self._trash_has_items: bool | None = None
         self._trash_probe_running = False
         self._trash_probe_pending = False
@@ -456,6 +471,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._save_dialog = SaveDialog(self)
         self._rename_dialog = RenameDialog(self)
         self._delete_dialog = DeleteDialog(self)
+        self._file_delete_dialog = FileDeleteDialog(self)
         self._restore_dialog = RestoreDialog(self)
         self._empty_dialog = EmptyTrashDialog(self)
         self._settings_window: SettingsWindow | None = None
@@ -962,8 +978,12 @@ class MainWindow(Gtk.ApplicationWindow):
             self._cancel_path_edit()
 
     def _commit_path_edit(self, entry: Gtk.Entry) -> None:
-        path = self._parse_path(entry.get_text())
-        self._cancel_path_edit()
+        # Leave edit mode even if parsing raises: an exception must not strand
+        # the path field in a half-open state with the pasted text still active.
+        try:
+            path = self._parse_path(entry.get_text())
+        finally:
+            self._cancel_path_edit()
         if path is None:
             self._set_path_invalid(True)
             self._show_status_note("Путь недоступен")
@@ -989,9 +1009,18 @@ class MainWindow(Gtk.ApplicationWindow):
             ):
                 base = self._active_tab.path
             path = base / path
-        path = Path(os.path.normpath(path))
 
-        return path if path.is_dir() else None
+        try:
+            path = Path(os.path.normpath(path))
+        except (OSError, ValueError):
+            return None
+
+        # A pasted log line or a component over NAME_MAX makes stat raise
+        # ENAMETOOLONG; it is an invalid path, not an application error.
+        try:
+            return path if path.is_dir() else None
+        except (OSError, ValueError):
+            return None
 
     def _navigate_active_tab(self, path: Path) -> None:
         tab = self._active_tab
@@ -1039,6 +1068,114 @@ class MainWindow(Gtk.ApplicationWindow):
                 _launch_detail(path, result.detail),
             )
             self._show_status_note(f"Не удалось запустить: {path.name}")
+
+    def _request_delete(
+        self,
+        items: Sequence[ListingItem],
+        permanent: bool,
+    ) -> None:
+        """A tab's item menu asks to delete; confirm the irreversible path."""
+        source = self._active_tab
+        if source is None or self._file_job or not items:
+            return
+        if is_trash_location(source.path):
+            return
+
+        targets = tuple(
+            DeleteTarget(Path(item.path), item.name, item.is_dir) for item in items
+        )
+        # The menu belongs to this listing; a stale row must not delete a path
+        # outside the directory the user was looking at.
+        if any(target.path.parent != source.path for target in targets):
+            return
+
+        if permanent:
+            self._file_delete_dialog.open_single(
+                name=targets[0].name,
+                is_dir=targets[0].is_dir,
+                on_confirm=partial(
+                    self._start_delete,
+                    targets,
+                    source.path,
+                    permanent,
+                ),
+            )
+            return
+
+        self._start_delete(targets, source.path, permanent)
+
+    def _start_delete(
+        self,
+        targets: Sequence[DeleteTarget],
+        directory: Path,
+        permanent: bool,
+    ) -> None:
+        if self._file_job or self._closing:
+            return
+
+        self._file_job = True
+        self._update_active_status()
+        threading.Thread(
+            target=self._run_delete,
+            args=(tuple(targets), directory, permanent),
+            name="volna-delete",
+            daemon=True,
+        ).start()
+
+    def _run_delete(
+        self,
+        targets: tuple[DeleteTarget, ...],
+        directory: Path,
+        permanent: bool,
+    ) -> None:
+        try:
+            results = tuple(self._deleter(targets, directory, permanent))
+        except Exception as exc:  # noqa: BLE001 — becomes a failed result
+            _LOG.exception("delete failed")
+            results = tuple(
+                DeleteResult(target, DeleteKind.FAILED, str(exc)) for target in targets
+            )
+        GLib.idle_add(self._on_delete_done, results, directory, permanent)
+
+    def _on_delete_done(
+        self,
+        results: Sequence[DeleteResult],
+        directory: Path,
+        permanent: bool,
+    ) -> bool:
+        if self._closing:
+            return False
+
+        self._file_job = False
+        removed = {os.fspath(result.target.path) for result in results if result.done}
+        for tab in self._tabs:
+            if tab.path == directory:
+                tab.forget_entries(removed)
+
+        failures = [result for result in results if not result.done]
+        if not failures:
+            level = Level.INFO
+        elif len(failures) < len(results):
+            level = Level.WARNING
+        else:
+            level = Level.ERROR
+        detail = (failures[0].error or "") if len(results) == 1 and failures else ""
+        note = delete_summary(results, permanent)
+        self._journal.record(level, "files", note, detail)
+        if len(results) > 1:
+            for result in failures:
+                self._journal.record(
+                    Level.ERROR,
+                    "files",
+                    f"Не удалось удалить: {result.target.name}",
+                    result.error or "",
+                )
+
+        if not permanent:
+            self._start_trash_probe()
+        self._file_note = note
+        self._update_active_status()
+        return False
 
     def _record_scan_error(self, tab: DirectoryTab, error: BaseException) -> None:
         """One failed read is one journal row; the status bar stays generic."""
@@ -2178,6 +2315,7 @@ class MainWindow(Gtk.ApplicationWindow):
             on_column_widths=self._on_column_widths,
             on_file_activated=self._on_file_activated,
             on_restore=self._request_restore,
+            on_delete=self._request_delete,
             trash_uri=self._trash_uri,
             thumbnails=self._thumbnails,
         )
@@ -2299,6 +2437,9 @@ class MainWindow(Gtk.ApplicationWindow):
         if is_trash_location(tab.path) and tab.model.state is ScanState.READY:
             self._set_trash_has_items(bool(tab.model.all_entries()))
 
+        if self._file_job:
+            self._status_label.set_text("Удаление…")
+            return
         if self._trash_job is _TrashJob.RESTORE:
             self._status_label.set_text("Восстановление…")
             return
@@ -2306,14 +2447,17 @@ class MainWindow(Gtk.ApplicationWindow):
             self._status_label.set_text("Очистка…")
             return
 
-        if (
-            tab.model.state in (ScanState.READY, ScanState.ERROR)
-            and self._trash_note is not None
-        ):
-            note = self._trash_note
-            self._trash_note = None
-            self._show_status_note(note)
-            return
+        if tab.model.state in (ScanState.READY, ScanState.ERROR):
+            if self._file_note is not None:
+                note = self._file_note
+                self._file_note = None
+                self._show_status_note(note)
+                return
+            if self._trash_note is not None:
+                note = self._trash_note
+                self._trash_note = None
+                self._show_status_note(note)
+                return
 
         if tab.model.state is ScanState.READY and self._startup_issues:
             note = self._startup_issues[0]
@@ -2651,6 +2795,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._restore_dialog.close()
         self._empty_dialog.close()
+        self._file_delete_dialog.close()
         self._view_panel.close()
         if self._thumbnails is not None:
             self._thumbnails.close()

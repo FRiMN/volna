@@ -217,7 +217,7 @@ class DetailsView(ListingView):
         on_activate: Callable[[ListingItem], None],
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
-        on_context: Callable[[ListingItem, float, float], bool] | None = None,
+        on_context: Callable[[ListingItem, float, float, bool], bool] | None = None,
         thumbnails: Thumbnailer | None = None,
     ) -> None:
         super().__init__(
@@ -365,7 +365,7 @@ class DetailsView(ListingView):
         depending on ``Gtk.ColumnViewColumn`` having a public allocation API.
         """
         header = self._column_view.get_first_child()
-        if header is None:
+        if header is None or not self._column_view.get_mapped():
             return []
 
         model = self._column_view.get_columns()
@@ -377,7 +377,12 @@ class DetailsView(ListingView):
         titles = []
         child = header.get_first_child()
         while child is not None:
-            if child.get_visible() and child.get_mapped() and child.get_width() > 0:
+            if (
+                child.get_visible()
+                and child.get_mapped()
+                and child.get_width() > 0
+                and child.get_root() is not None
+            ):
                 titles.append(child)
             child = child.get_next_sibling()
         if len(titles) != len(visible):

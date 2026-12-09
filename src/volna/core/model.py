@@ -218,6 +218,28 @@ class DirModel:
 
         return True
 
+    def remove_paths(self, paths: Iterable[str]) -> tuple[Entry, ...]:
+        """Drop entries that a file operation removed, without a rescan.
+
+        Re-reading the directory after a delete resets the listing and makes a
+        large listing blink; the operation already says exactly what is gone.
+        Counters and order are rebuilt from the remaining entries, like any
+        other display-only change, so no generation is bumped.
+        """
+        targets = set(paths)
+        if not targets:
+            return ()
+
+        removed = tuple(entry for entry in self._entries if entry.path in targets)
+        if not removed:
+            return ()
+
+        self._entries = [entry for entry in self._entries if entry.path not in targets]
+        self._recount()
+        self._emit(Event.COUNTERS_CHANGED, self._counters, self._generation)
+        self._flush_order()
+        return removed
+
     def _visible(self, entry: Entry) -> bool:
         return self.show_hidden or not entry.is_hidden
 

@@ -21,7 +21,7 @@ from ..display import (  # noqa: E402
     GroupAction,
     ViewMode,
 )
-from ..glyph import adapt_icon, icon_path  # noqa: E402
+from ..glyph import adapt_icon, texture  # noqa: E402
 from ..size import px, to_base  # noqa: E402
 from ..thumbnails import Thumbnailer  # noqa: E402
 from .base import ListingView, Section  # noqa: E402
@@ -194,16 +194,28 @@ class _NameCell(Gtk.Box):
         self._entry.set_visible(False)
 
     def _show_entry(self, row: ListingItem) -> None:
-        self.remove_css_class(_GROUP_CELL)
-        self.picture.set_from_file(str(icon_path(row.icon_name, px(16))))
-        adapt_icon(self.picture, row.icon_name)
-        # The icon is the only type cue in the table, so give it a name for AT.
-        self.picture.update_property([Gtk.AccessibleProperty.LABEL], [row.icon_label])
+        if self.has_css_class(_GROUP_CELL):
+            self.remove_css_class(_GROUP_CELL)
+
+        # A recycled cell keeps its decoded glyph: set_from_file parses the SVG
+        # again and invalidates the cell's measure, which re-binds the table
+        # (R-GTK-FACTORY, R-REBIND). The icon is the only type cue, so its
+        # accessible name changes with it.
+        if getattr(self.picture, "_volna_icon", None) != row.icon_name:
+            self.picture._volna_icon = row.icon_name
+            self.picture.set_from_paintable(texture(row.icon_name, px(16)))
+            adapt_icon(self.picture, row.icon_name)
+            self.picture.update_property(
+                [Gtk.AccessibleProperty.LABEL], [row.icon_label]
+            )
+
         self.text.set_name(row.name)
         # Recycle safety: the caption widget is rebuilt per group row, so there
         # is no stale caption to clear.
-        self._entry.set_visible(True)
-        self._group.set_visible(False)
+        if not self._entry.get_visible():
+            self._entry.set_visible(True)
+        if self._group.get_visible():
+            self._group.set_visible(False)
 
 
 class DetailsView(ListingView):
@@ -554,14 +566,19 @@ class _NumericCell(Gtk.Label):
         if isinstance(row, GroupRow):
             # An empty cell that still joins the strip: same background and
             # height, and a right click target.
-            self.add_css_class(_GROUP_CELL)
+            if not self.has_css_class(_GROUP_CELL):
+                self.add_css_class(_GROUP_CELL)
             self.group_key = row.key
-            self.set_text("")
+            if self.get_text():
+                self.set_text("")
             return
 
-        self.remove_css_class(_GROUP_CELL)
+        if self.has_css_class(_GROUP_CELL):
+            self.remove_css_class(_GROUP_CELL)
         self.group_key = None
-        self.set_text(getter(row))
+        text = getter(row)
+        if self.get_text() != text:
+            self.set_text(text)
 
 
 def _setup_numeric(

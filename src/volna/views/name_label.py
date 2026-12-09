@@ -40,6 +40,9 @@ class NameLabel(Gtk.Label):
 
     def set_name(self, name: str) -> None:
         """Set the text; the tooltip is re-derived on the next allocation."""
+        if self.get_text() == name:
+            return
+
         self.set_text(name)
         self._tooltip_text = None
 

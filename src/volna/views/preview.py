@@ -1,0 +1,96 @@
+"""Paint the glyph, then replace it with the file's preview when one is ready.
+
+Every bind goes through :func:`show`, so the two views share one set of rules:
+
+* the glyph is drawn first — a tile never waits for a preview to have a face;
+* a warm cache is read on the spot (a fraction of a millisecond), so scrolling
+  back over a directory that was already thumbnailed does not flicker;
+* a miss asks the background generator, and the answer is accepted only while
+  the widget still shows the same item. A recycled row bumps its token and
+  cancels the ticket it no longer needs (R-REBIND);
+* no preview is a glyph: the setting off, a non-media file, an entry without
+  an mtime and a failed generation all end here (R-DEGRADE).
+
+The glyph and the preview share one ``Gtk.Image``, and that is what keeps the
+layout still: a ``Gtk.Picture`` reports its texture's intrinsic size, so a
+128×72 thumbnail grew a tile from 129 to 141 px and moved every name below it
+(measured 2026-12-10). ``Gtk.Image`` measures at its pixel size instead, and
+the generator hands over a square texture of exactly that size with the
+preview fitted inside (R-PREDICT, design/decisions/view/thumbnails.md).
+"""
+
+from __future__ import annotations
+
+import weakref
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+
+from gi.repository import Gdk, Gtk  # noqa: E402
+
+from ..glyph import LIGHT_SURFACE_CLASS, adapt_icon, texture  # noqa: E402
+from ..thumbnails import Thumbnailer  # noqa: E402
+from .item import ListingItem  # noqa: E402
+
+
+def show(
+    image: Gtk.Image,
+    entry: ListingItem,
+    thumbnails: Thumbnailer | None,
+    *,
+    size: int,
+) -> None:
+    """Show ``entry``: its glyph now, its preview as soon as one is ready."""
+    token = getattr(image, "volna_token", 0) + 1
+    image.volna_token = token
+
+    ticket = getattr(image, "volna_ticket", None)
+    if ticket is not None:
+        if thumbnails is not None:
+            thumbnails.cancel(ticket)
+        image.volna_ticket = None
+
+    if getattr(image, "volna_pixel_size", None) != size:
+        image.set_pixel_size(size)
+        image.volna_pixel_size = size
+
+    _paint_glyph(image, entry, size)
+
+    if thumbnails is None or entry.media is None or entry.mtime is None:
+        return
+
+    device_px = size * max(1, image.get_scale_factor())
+    found = thumbnails.lookup(entry.path, entry.mtime, device_px)
+    if found is not None:
+        _paint_preview(image, found, entry)
+        return
+
+    reference = weakref.ref(image)
+
+    def deliver(texture: Gdk.Texture) -> None:
+        widget = reference()
+        if widget is None or getattr(widget, "volna_token", None) != token:
+            return
+
+        _paint_preview(widget, texture, entry)
+
+    image.volna_ticket = thumbnails.request(entry.path, entry.mtime, device_px, deliver)
+
+
+def _paint_glyph(image: Gtk.Image, entry: ListingItem, size: int) -> None:
+    image.set_from_paintable(texture(entry.icon_name, size))
+    adapt_icon(image, entry.icon_name)
+    # The tile shows no other type cue, so the glyph (or the preview standing
+    # in for it) carries a name for AT.
+    image.update_property([Gtk.AccessibleProperty.LABEL], [entry.icon_label])
+
+
+def _paint_preview(
+    image: Gtk.Image, paintable: Gdk.Paintable, entry: ListingItem
+) -> None:
+    image.set_from_paintable(paintable)
+    # A preview is a picture, not a glyph: the light palette's ink filter would
+    # darken the photo as if it were artwork.
+    image.remove_css_class(LIGHT_SURFACE_CLASS)
+    image.update_property([Gtk.AccessibleProperty.LABEL], [entry.icon_label])

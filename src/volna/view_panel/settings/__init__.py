@@ -13,6 +13,7 @@ from .show_full_names import ShowFullNamesSetting
 from .show_hidden import ShowHiddenSetting
 from .sort_direction import SortDirectionSetting
 from .sort_key import SortKeySetting
+from .thumbnails import ThumbnailsSetting
 from .view_mode import ViewModeSetting
 
 # Order defines the section order in the popover: «Режим просмотра», then
@@ -26,6 +27,7 @@ SETTING_FEATURES: tuple[type[SettingFeature], ...] = (
     FoldersFirstSetting,
     ShowHiddenSetting,
     ShowFullNamesSetting,
+    ThumbnailsSetting,
     DensitySetting,
 )
 
@@ -39,5 +41,6 @@ __all__ = [
     "ShowHiddenSetting",
     "SortDirectionSetting",
     "SortKeySetting",
+    "ThumbnailsSetting",
     "ViewModeSetting",
 ]

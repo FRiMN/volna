@@ -23,6 +23,7 @@ from ..display import (  # noqa: E402
 )
 from ..glyph import adapt_icon, icon_path  # noqa: E402
 from ..size import px, to_base  # noqa: E402
+from ..thumbnails import Thumbnailer  # noqa: E402
 from .base import ListingView, Section  # noqa: E402
 from .group_header import GroupHeader  # noqa: E402
 from .item import ListingItem  # noqa: E402
@@ -217,12 +218,17 @@ class DetailsView(ListingView):
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
         on_context: Callable[[ListingItem, float, float], bool] | None = None,
+        thumbnails: Thumbnailer | None = None,
     ) -> None:
         super().__init__(
             on_activate=on_activate,
             on_group_action=on_group_action,
             on_column_widths=on_column_widths,
             on_context=on_context,
+            # The table draws 16 px type cues, where a preview is unreadable
+            # noise: the tab still hands the generator over, and nothing here
+            # asks it for a picture (design/decisions/view/thumbnails.md).
+            thumbnails=thumbnails,
         )
         self.store = Gio.ListStore.new(GObject.Object)
         selection = Gtk.NoSelection(model=self.store)

@@ -78,6 +78,7 @@ from .sections import (  # noqa: E402
 from .settings_window import SettingsWindow  # noqa: E402
 from .size import px  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
+from .thumbnails import Thumbnailer  # noqa: E402
 from .trash import TRASH_LOCATION, TRASH_URI, is_trash_location  # noqa: E402
 from .trash.dialog import EmptyTrashDialog, RestoreDialog  # noqa: E402
 from .trash.empty import EmptyResult, empty_summary, empty_trash  # noqa: E402
@@ -382,6 +383,7 @@ class MainWindow(Gtk.ApplicationWindow):
         emptier: Callable[[str], Sequence[EmptyResult]] | None = None,
         trash_probe: Callable[[str], bool] | None = None,
         trash_uri: str = TRASH_URI,
+        thumbnails: Thumbnailer | None = None,
         **kwargs: object,
     ) -> None:
         super().__init__(**kwargs)
@@ -428,6 +430,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self._emptier = emptier or empty_trash
         self._trash_probe = trash_probe
         self._trash_uri = trash_uri
+        # One generator for the whole application: every tab and both views
+        # share its queue and its cached previews (R-COMPOSE).
+        self._thumbnails = thumbnails
         self._trash_job: _TrashJob | None = None
         self._trash_has_items: bool | None = None
         self._trash_probe_running = False
@@ -2174,6 +2179,7 @@ class MainWindow(Gtk.ApplicationWindow):
             on_file_activated=self._on_file_activated,
             on_restore=self._request_restore,
             trash_uri=self._trash_uri,
+            thumbnails=self._thumbnails,
         )
         tab.model.subscribe(
             Event.ERROR,
@@ -2646,6 +2652,8 @@ class MainWindow(Gtk.ApplicationWindow):
         self._restore_dialog.close()
         self._empty_dialog.close()
         self._view_panel.close()
+        if self._thumbnails is not None:
+            self._thumbnails.close()
         self._save_settings()
 
         for tab in self._tabs:

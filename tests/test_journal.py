@@ -249,3 +249,9 @@ def test_loaded_history_precedes_the_current_session(tmp_path: Path) -> None:
     journal.record(Level.INFO, "app", "текущий сеанс")
 
     assert [event.session for event in journal.events()] == ["aaaa1111", "bbbb2222"]
+
+
+def test_preview_events_have_a_user_facing_source_label() -> None:
+    from volna.journal import source_label
+
+    assert source_label("preview") == "Превью"

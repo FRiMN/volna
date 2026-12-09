@@ -28,6 +28,7 @@ from .display import (  # noqa: E402
 )
 from .journal import Journal, Level, create_journal_store  # noqa: E402
 from .requirements import gtk_requirement, gtk_version_supported  # noqa: E402
+from .thumbnails import ThumbnailCache, Thumbnailer, cache_root  # noqa: E402
 from .trash.scan import has_trash_items  # noqa: E402
 
 if TYPE_CHECKING:
@@ -55,6 +56,12 @@ class VolnaApplication(Gtk.Application):
         self._preset_store = create_preset_store(SettingsPaths.default())
         self._journal = Journal(create_journal_store())
         self._journal.record(Level.INFO, "app", "Волна запущена")
+        # Previews: the shared freedesktop cache is read and written, the
+        # generation runs on the thumbnailer's own workers, and a failed
+        # generation reaches the journal (design/decisions/view/thumbnails.md).
+        self._thumbnails = Thumbnailer(
+            ThumbnailCache(cache_root()), journal=self._journal
+        )
         self._install_excepthook()
         self.set_accels_for_action("win.new-tab", ["<Control>t"])
         self.set_accels_for_action("win.close-tab", ["<Control>w"])
@@ -129,6 +136,7 @@ class VolnaApplication(Gtk.Application):
             preset_store=self._preset_store,
             journal=self._journal,
             trash_probe=has_trash_items,
+            thumbnails=self._thumbnails,
         )
         self.window.present()
         if self.screenshot:

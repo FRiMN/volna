@@ -101,6 +101,8 @@ module = [
     "volna.trash.dialog",
     "volna.views.*",
     "volna.view_panel.*",
+    "volna.thumbnails",
+    "volna.thumbnails.*",
 ]
 disallow_subclassing_any = false
 warn_return_any = false

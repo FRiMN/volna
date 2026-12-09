@@ -33,6 +33,12 @@ class Theme(StrEnum):
     BEBOP = "bebop"
     BERSERK_1997 = "berserk-1997"
     BELLEROPHON = "bellerophon"
+    BUBBLEGUM = "bubblegum"
+    CATCH_THE_RAINBOW = "catch-the-rainbow"
+    CTHULHU_COLOUR_OUT_OF_SPACE = "cthulhu-colour-out-of-space"
+    CTHULHU_DEEP_ONE = "cthulhu-deep-one"
+    CTHULHU_RLYEH = "cthulhu-rlyeh"
+    HALF_LIFE_CAGED = "half-life-caged"
 
     @property
     def label(self) -> str:
@@ -69,8 +75,9 @@ class Theme(StrEnum):
 class ThemeSource:
     """Attribution shown next to the theme selector and in the palette file.
 
-    The seven palettes are derived from MIT-licensed Omarchy themes; the
-    settings window links to the repository so the origin stays visible.
+    The inspired palettes are derived from MIT-licensed (or equivalently
+    permissive) Omarchy themes; the settings window links to the repository so
+    the origin stays visible.
     """
 
     url: str
@@ -87,6 +94,12 @@ _THEME_LABELS: dict[Theme, str] = {
     Theme.BEBOP: "Bebop",
     Theme.BERSERK_1997: "Berserk 1997",
     Theme.BELLEROPHON: "Bellerophon",
+    Theme.BUBBLEGUM: "Bubblegum",
+    Theme.CATCH_THE_RAINBOW: "Catch the Rainbow",
+    Theme.CTHULHU_COLOUR_OUT_OF_SPACE: "Cthulhu: Colour Out of Space",
+    Theme.CTHULHU_DEEP_ONE: "Cthulhu: Deep One",
+    Theme.CTHULHU_RLYEH: "Cthulhu: R'lyeh",
+    Theme.HALF_LIFE_CAGED: "Half-Life Caged",
 }
 
 _DARK_THEMES: frozenset[Theme] = frozenset(
@@ -97,6 +110,10 @@ _DARK_THEMES: frozenset[Theme] = frozenset(
         Theme.BEBOP,
         Theme.BERSERK_1997,
         Theme.BELLEROPHON,
+        Theme.CTHULHU_COLOUR_OUT_OF_SPACE,
+        Theme.CTHULHU_DEEP_ONE,
+        Theme.CTHULHU_RLYEH,
+        Theme.HALF_LIFE_CAGED,
     }
 )
 
@@ -128,6 +145,30 @@ _THEME_SOURCES: dict[Theme, ThemeSource] = {
     Theme.BELLEROPHON: ThemeSource(
         url="https://github.com/janooh37-hue/omarchy-bellerophon-theme",
         author="Ahmed Al Ali",
+    ),
+    Theme.BUBBLEGUM: ThemeSource(
+        url="https://github.com/peterholko/omarchy-bubblegum-theme",
+        author="Peter Holko",
+    ),
+    Theme.CATCH_THE_RAINBOW: ThemeSource(
+        url="https://github.com/agriby-chaniago/omarchy-catch-the-rainbow-theme",
+        author="Agriby D. Chaniago",
+    ),
+    Theme.CTHULHU_COLOUR_OUT_OF_SPACE: ThemeSource(
+        url="https://github.com/sonderbydk/omarchy-cthulhu-colour-out-of-space-theme",
+        author="Peter Sønderby-Wagner",
+    ),
+    Theme.CTHULHU_DEEP_ONE: ThemeSource(
+        url="https://github.com/sonderbydk/omarchy-cthulhu-deep-one-theme",
+        author="Peter Sønderby-Wagner",
+    ),
+    Theme.CTHULHU_RLYEH: ThemeSource(
+        url="https://github.com/sonderbydk/omarchy-cthulhu-rlyeh-theme",
+        author="Peter Sønderby-Wagner",
+    ),
+    Theme.HALF_LIFE_CAGED: ThemeSource(
+        url="https://github.com/AlxWolfenstein97/omarchy-half-life-caged-theme",
+        author="Alex Wolfenstein",
     ),
 }
 

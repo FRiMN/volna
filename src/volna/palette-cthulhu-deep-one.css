@@ -1,0 +1,55 @@
+/* Cthulhu: Deep One — dark palette after Omarchy Cthulhu Deep One.
+   Source: https://github.com/sonderbydk/omarchy-cthulhu-deep-one-theme
+   (MIT, Peter Sønderby-Wagner).
+   Black water off Innsmouth, eldritch green witch-light and a violet flicker;
+   the wallpapers are not used. Values are «по мотивам»: the source's 16 ANSI
+   colours are mapped onto the 36 roles.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #0a1210;
+@define-color volna_bg_chrome #101a16;
+@define-color volna_bg_inset #060c0a;
+@define-color volna_bg_field #060c0a;
+
+/* States */
+@define-color volna_hover #142019;
+@define-color volna_hover_strong #1b2b22;
+@define-color volna_hover_subtle #0d1714;
+@define-color volna_hover_inset #111c18;
+@define-color volna_tab_hover #111c18;
+@define-color volna_selected #1d3328;
+@define-color volna_selected_soft #17281f;
+
+/* Lines */
+@define-color volna_line #1d3328;
+@define-color volna_line_gap #030706;
+@define-color volna_line_hover #2d4a3a;
+
+/* Text and icons */
+@define-color volna_text_primary #cfdfd2;
+@define-color volna_text_secondary #93ac9c;
+@define-color volna_text_muted #5f7d6c;
+@define-color volna_text_on_accent #03120a;
+@define-color volna_icon_primary #a8c0ae;
+@define-color volna_control_border #5f7d6c;
+
+/* Accents and semantics */
+@define-color volna_accent #43d68c;
+@define-color volna_accent_hover #68e6a9;
+@define-color volna_accent_soft #12281c;
+@define-color volna_accent_text_hover #8cf0be;
+@define-color volna_error #f06a76;
+@define-color volna_warning_text #c9b458;
+@define-color volna_bar_track #1d3328;
+@define-color volna_scrollbar #2d4a3a;
+@define-color volna_scrollbar_hover #40664f;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #101a16;
+@define-color volna_bg_toolbar_field #060c0a;
+@define-color volna_bg_toolbar_invalid #2c1518;
+@define-color volna_toolbar_text #cfdfd2;
+@define-color volna_toolbar_icon #a8c0ae;
+@define-color volna_toolbar_hover #142019;
+@define-color volna_toolbar_line #1d3328;

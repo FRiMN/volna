@@ -1666,9 +1666,10 @@ window.volna-preset-dialog-window {
 /* «Тема» in the settings window: a menu button, the same select pattern as
    the «Вид» preset picker. The chevron is a shipped glyph, not the desktop's
    `pan-down-symbolic`, so the field always looks like a dropdown; the rows are
-   a flat ListBox with the current palette marked by a check. */
+   a flat ListBox with the current palette marked by a check. The field is wide
+   enough for the longest palette name («Cthulhu: Colour Out of Space»). */
 .volna-theme-select {
-  min-width: 15em;
+  min-width: 19em;
 }
 
 .volna-theme-select > button {
@@ -1729,7 +1730,7 @@ popover.volna-theme-menu-popover > contents {
   border: 1px solid @volna_line_hover;
   border-radius: 6px;
   padding: 0.2857em;
-  min-width: 15em;
+  min-width: 19em;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 

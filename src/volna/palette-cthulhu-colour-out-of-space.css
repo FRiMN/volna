@@ -1,0 +1,56 @@
+/* Cthulhu: Colour Out of Space — dark palette after Omarchy Cthulhu
+   Colour Out of Space.
+   Source: https://github.com/sonderbydk/omarchy-cthulhu-colour-out-of-space-theme
+   (MIT, Peter Sønderby-Wagner).
+   Blasted-heath greys under a violet that is not quite a colour, with a sick
+   phosphorescent green; the wallpapers are not used. Values are «по мотивам»:
+   the source's 16 ANSI colours are mapped onto the 36 roles.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #0e0a14;
+@define-color volna_bg_chrome #151020;
+@define-color volna_bg_inset #09060e;
+@define-color volna_bg_field #09060e;
+
+/* States */
+@define-color volna_hover #1a1424;
+@define-color volna_hover_strong #241a33;
+@define-color volna_hover_subtle #120d1a;
+@define-color volna_hover_inset #16111f;
+@define-color volna_tab_hover #16111f;
+@define-color volna_selected #2a1f3d;
+@define-color volna_selected_soft #221831;
+
+/* Lines */
+@define-color volna_line #2a1f3d;
+@define-color volna_line_gap #050308;
+@define-color volna_line_hover #3d2d55;
+
+/* Text and icons */
+@define-color volna_text_primary #dcd3e8;
+@define-color volna_text_secondary #a292bd;
+@define-color volna_text_muted #6f5f88;
+@define-color volna_text_on_accent #0b0712;
+@define-color volna_icon_primary #b5a5cc;
+@define-color volna_control_border #6f5f88;
+
+/* Accents and semantics */
+@define-color volna_accent #a97cf5;
+@define-color volna_accent_hover #bd97fa;
+@define-color volna_accent_soft #2a1c3d;
+@define-color volna_accent_text_hover #d0b0ff;
+@define-color volna_error #f5768a;
+@define-color volna_warning_text #d4c15a;
+@define-color volna_bar_track #2a1f3d;
+@define-color volna_scrollbar #3d2d55;
+@define-color volna_scrollbar_hover #54406f;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #151020;
+@define-color volna_bg_toolbar_field #09060e;
+@define-color volna_bg_toolbar_invalid #2e1622;
+@define-color volna_toolbar_text #dcd3e8;
+@define-color volna_toolbar_icon #b5a5cc;
+@define-color volna_toolbar_hover #1a1424;
+@define-color volna_toolbar_line #2a1f3d;

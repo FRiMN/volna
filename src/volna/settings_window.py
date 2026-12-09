@@ -119,6 +119,10 @@ class SettingsWindow(Gtk.Window):
         popover = Gtk.Popover()
         popover.add_css_class("volna-theme-menu-popover")
         popover.set_has_arrow(False)
+        # Align with the field and keep the same 4 px gap as the other menus;
+        # a popover wider than its trigger is otherwise centred on it.
+        popover.set_halign(Gtk.Align.START)
+        popover.set_offset(0, px(4))
 
         listing = Gtk.ListBox()
         listing.add_css_class("volna-theme-menu")

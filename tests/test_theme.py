@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from volna.display import Theme
+from volna.display import THEMES, Theme
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src/volna"
@@ -19,7 +19,7 @@ _COLOUR_DEF = re.compile(r"@define-color\s+(volna_[a-z0-9_]+)\s+#([0-9a-fA-F]{6}
 
 
 def _palette_path(theme: Theme) -> Path:
-    return SRC / f"palette-{theme.value}.css"
+    return SRC / f"palette-{theme.id}.css"
 
 
 def _tokens(text: str) -> set[str]:
@@ -51,40 +51,46 @@ def _contrast(first: tuple[int, int, int], second: tuple[int, int, int]) -> floa
     return (high + 0.05) / (low + 0.05)
 
 
-def test_theme_values_name_palette_files() -> None:
-    """A Theme value is the ``palette-<value>.css`` suffix, not a second table."""
-    for theme in Theme:
-        assert _palette_path(theme).is_file(), theme.value
+def test_theme_ids_name_palette_files() -> None:
+    """A theme id is the ``palette-<id>.css`` suffix, not a second table."""
+    for theme in THEMES:
+        assert _palette_path(theme).is_file(), theme.id
+
+
+def test_every_palette_file_is_listed_once() -> None:
+    """A palette file is a theme: an orphan means the manifest forgot a record."""
+    files = {path.stem.removeprefix("palette-") for path in SRC.glob("palette-*.css")}
+    assert files == {theme.id for theme in THEMES}
 
 
 def test_theme_labels_are_unique() -> None:
-    labels = [theme.label for theme in Theme]
+    labels = [theme.label for theme in THEMES]
     assert len(labels) == len(set(labels))
 
 
 def test_borrowed_palettes_carry_their_source() -> None:
     """Attribution is part of the palette: the settings window links it."""
-    for theme in Theme:
-        if theme in (Theme.DARK, Theme.LIGHT):
-            assert theme.source is None
+    for theme in THEMES:
+        if theme.source is None:
+            assert theme.id in ("dark", "light"), theme.id
             continue
 
         source = theme.source
-        assert source is not None, theme.value
-        assert source.url.startswith("https://github.com/"), theme.value
-        assert source.author, theme.value
+        assert source is not None, theme.id
+        assert source.url.startswith("https://github.com/"), theme.id
+        assert source.author, theme.id
 
 
-@pytest.mark.parametrize("theme", list(Theme))
+@pytest.mark.parametrize("theme", THEMES, ids=[theme.id for theme in THEMES])
 def test_each_palette_defines_exactly_the_tokens_theme_css_uses(theme: Theme) -> None:
     """A missing token renders as an invalid colour; an extra one is dead data."""
     used = _tokens((SRC / "theme.css").read_text(encoding="utf-8"))
     assert used, "theme.css has no palette tokens"
 
-    assert _definitions(_palette_path(theme)) == used, theme.value
+    assert _definitions(_palette_path(theme)) == used, theme.id
 
 
-@pytest.mark.parametrize("theme", list(Theme))
+@pytest.mark.parametrize("theme", THEMES, ids=[theme.id for theme in THEMES])
 def test_palette_keeps_text_readable(theme: Theme) -> None:
     """A palette is data, so contrast is checked for every theme, not by eye.
 
@@ -95,22 +101,28 @@ def test_palette_keeps_text_readable(theme: Theme) -> None:
     canvas = colours["volna_bg_canvas"]
     chrome = colours["volna_bg_chrome"]
 
-    assert _contrast(colours["volna_text_primary"], canvas) >= 4.5, theme.value
-    assert _contrast(colours["volna_text_secondary"], canvas) >= 3.0, theme.value
-    assert _contrast(colours["volna_icon_primary"], chrome) >= 3.0, theme.value
+    assert _contrast(colours["volna_text_primary"], canvas) >= 4.5, theme.id
+    assert _contrast(colours["volna_text_secondary"], canvas) >= 3.0, theme.id
+    assert _contrast(colours["volna_icon_primary"], chrome) >= 3.0, theme.id
 
 
-@pytest.mark.parametrize("theme", [theme for theme in Theme if not theme.is_dark])
+@pytest.mark.parametrize(
+    "theme",
+    [theme for theme in THEMES if not theme.is_dark],
+    ids=lambda theme: theme.id,
+)
 def test_a_light_palette_carries_the_icon_filter(theme: Theme) -> None:
     """File-backed glyphs cannot take ``color``; the light palette darkens ink."""
     text = _palette_path(theme).read_text(encoding="utf-8")
-    assert "image.volna-icon-on-light" in text, theme.value
+    assert "image.volna-icon-on-light" in text, theme.id
 
 
-@pytest.mark.parametrize("theme", [theme for theme in Theme if theme.is_dark])
+@pytest.mark.parametrize(
+    "theme", [theme for theme in THEMES if theme.is_dark], ids=lambda theme: theme.id
+)
 def test_a_dark_palette_carries_no_icon_filter(theme: Theme) -> None:
     text = _palette_path(theme).read_text(encoding="utf-8")
-    assert "volna-icon-on-light" not in text, theme.value
+    assert "volna-icon-on-light" not in text, theme.id
 
 
 def test_neutral_glyphs_are_marked_for_the_light_filter(gtk_display) -> None:
@@ -153,7 +165,7 @@ def _wait_for_surface(window: object, timeout: float = 5.0) -> bool:
     return False
 
 
-@pytest.mark.parametrize("theme", list(Theme))
+@pytest.mark.parametrize("theme", THEMES, ids=[theme.id for theme in THEMES])
 def test_palette_paints_the_canvas_and_the_header(
     theme: Theme,
     gtk_display,
@@ -207,9 +219,9 @@ def test_palette_paints_the_canvas_and_the_header(
         canvas = colours["volna_bg_canvas"]
         toolbar_colour = colours["volna_bg_toolbar"]
         assert seen[canvas] > seen[toolbar_colour], (
-            f"{theme.value}: the canvas does not dominate: {seen.most_common(4)}"
+            f"{theme.id}: the canvas does not dominate: {seen.most_common(4)}"
         )
-        assert seen[toolbar_colour] > 0, f"{theme.value}: the toolbar is missing"
+        assert seen[toolbar_colour] > 0, f"{theme.id}: the toolbar is missing"
     finally:
         window.destroy()
         Gtk.StyleContext.remove_provider_for_display(display, palette)

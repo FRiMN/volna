@@ -23,7 +23,7 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
-from .display import Theme  # noqa: E402
+from .display import DEFAULT_THEME, Theme  # noqa: E402
 
 _LOG = logging.getLogger("volna.appearance")
 
@@ -33,7 +33,7 @@ class ThemeManager:
 
     def __init__(self) -> None:
         self._provider: Gtk.CssProvider | None = None
-        self._theme = Theme.DARK
+        self._theme = DEFAULT_THEME
 
     @property
     def theme(self) -> Theme:
@@ -61,7 +61,7 @@ class ThemeManager:
             try:
                 self._provider.load_from_string(css)
             except GLib.Error as exc:
-                _LOG.warning("cannot load the %s palette: %s", theme.value, exc)
+                _LOG.warning("cannot load the %s palette: %s", theme.id, exc)
                 return
 
         settings = Gtk.Settings.get_default()
@@ -71,7 +71,7 @@ class ThemeManager:
 
 
 def _palette_css(theme: Theme) -> str | None:
-    path = f"palette-{theme.value}.css"
+    path = f"palette-{theme.id}.css"
     try:
         return resources.files("volna").joinpath(path).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:

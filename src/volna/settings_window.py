@@ -23,7 +23,7 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk  # noqa: E402
 
-from .display import Theme  # noqa: E402
+from .display import DEFAULT_THEME, THEMES, Theme  # noqa: E402
 from .glyph import icon  # noqa: E402
 from .size import px  # noqa: E402
 from .widgets import dismiss_on_outside_click  # noqa: E402
@@ -36,7 +36,7 @@ class SettingsWindow(Gtk.Window):
         self,
         parent: Gtk.Window,
         *,
-        theme: Theme = Theme.DARK,
+        theme: Theme = DEFAULT_THEME,
         on_theme_change: Callable[[Theme], None] | None = None,
     ) -> None:
         super().__init__()
@@ -54,7 +54,7 @@ class SettingsWindow(Gtk.Window):
         # opens again on the next click of the gear.
         self.set_hide_on_close(True)
 
-        self._themes = tuple(Theme)
+        self._themes = THEMES
         self._theme = theme
         self._on_theme_change = on_theme_change
         self._theme_menu: Gtk.MenuButton

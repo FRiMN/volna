@@ -14,6 +14,7 @@ import pytest
 
 pytest.importorskip("gi")
 
+from volna.display import DEFAULT_THEME, THEMES, THEMES_BY_ID  # noqa: E402
 from volna.size import px  # noqa: E402
 
 
@@ -100,7 +101,7 @@ def _main_window(
     theme=None,
     theme_manager=None,
 ):
-    from volna.display import MemoryViewSettingsStore, Theme, ViewSettings
+    from volna.display import MemoryViewSettingsStore, ViewSettings
     from volna.launch import LaunchKind, LaunchResult
     from volna.window import MainWindow
 
@@ -121,7 +122,7 @@ def _main_window(
         start_path=path,
         initial_settings=ViewSettings(),
         initial_panels=panels,
-        initial_theme=Theme.DARK if theme is None else theme,
+        initial_theme=DEFAULT_THEME if theme is None else theme,
         theme_manager=theme_manager,
         settings_store=settings_store or MemoryViewSettingsStore(),
         # Never call the desktop from a widget test: only opener tests may.
@@ -2331,11 +2332,10 @@ def _choose_theme(settings: object, theme: object) -> None:
             settings._theme_list.emit("row-activated", row)
             return
 
-    raise AssertionError(f"theme row for {theme.value!r} not found")
+    raise AssertionError(f"theme row for {theme.id!r} not found")
 
 
 def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) -> None:
-    from volna.display import Theme
 
     window = _main_window(tmp_path)
     try:
@@ -2349,8 +2349,8 @@ def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) ->
         assert settings is not None
         assert settings.get_visible()
         menu = _theme_menu(settings)
-        dark = [theme.label for theme in Theme if theme.is_dark]
-        light = [theme.label for theme in Theme if not theme.is_dark]
+        dark = [theme.label for theme in THEMES if theme.is_dark]
+        light = [theme.label for theme in THEMES if not theme.is_dark]
         assert _theme_labels(settings) == dark + light
         assert _theme_groups(settings) == ["Тёмные", "Светлые"]
 
@@ -2358,7 +2358,7 @@ def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) ->
         groups = _by_class(settings, "volna-theme-group-row")
         assert [row.get_activatable() for row in groups] == [False, False]
 
-        assert settings._theme_name.get_text() == Theme.DARK.label
+        assert settings._theme_name.get_text() == DEFAULT_THEME.label
         assert menu.get_popover() is not None
         assert not settings._theme_popover.get_visible()
 
@@ -2379,7 +2379,7 @@ def test_switching_to_light_theme_applies_and_persists(
     from gi.repository import Gtk
 
     from volna.appearance import ThemeManager
-    from volna.display import MemoryViewSettingsStore, Theme
+    from volna.display import MemoryViewSettingsStore
 
     store = MemoryViewSettingsStore()
     manager = ThemeManager()
@@ -2396,13 +2396,13 @@ def test_switching_to_light_theme_applies_and_persists(
         _pump_seconds(0.05)
         assert settings._theme_popover.get_visible()
 
-        _choose_theme(settings, Theme.LIGHT)
+        _choose_theme(settings, THEMES_BY_ID["light"])
         _pump_seconds(0.05)
         assert not settings._theme_popover.get_visible()
 
-        assert window._theme is Theme.LIGHT
-        assert manager.theme is Theme.LIGHT
-        assert store.load().theme is Theme.LIGHT
+        assert window._theme is THEMES_BY_ID["light"]
+        assert manager.theme is THEMES_BY_ID["light"]
+        assert store.load().theme is THEMES_BY_ID["light"]
         gtk_settings = Gtk.Settings.get_default()
         assert gtk_settings is not None
         assert gtk_settings.get_property("gtk-application-prefer-dark-theme") is False
@@ -2413,11 +2413,11 @@ def test_switching_to_light_theme_applies_and_persists(
         _pump_seconds(0.05)
         reopened = window._settings_window
         assert reopened is not None
-        assert reopened._theme is Theme.LIGHT
-        assert reopened._theme_name.get_text() == Theme.LIGHT.label
+        assert reopened._theme is THEMES_BY_ID["light"]
+        assert reopened._theme_name.get_text() == THEMES_BY_ID["light"].label
     finally:
         _close(window)
-        manager.apply(Theme.DARK)
+        manager.apply(DEFAULT_THEME)
 
 
 def test_an_inspired_palette_shows_its_source(gtk_display, tmp_path: Path) -> None:
@@ -2428,7 +2428,7 @@ def test_an_inspired_palette_shows_its_source(gtk_display, tmp_path: Path) -> No
     from gi.repository import Gtk
 
     from volna.appearance import ThemeManager
-    from volna.display import MemoryViewSettingsStore, Theme
+    from volna.display import MemoryViewSettingsStore
 
     store = MemoryViewSettingsStore()
     manager = ThemeManager()
@@ -2441,14 +2441,14 @@ def test_an_inspired_palette_shows_its_source(gtk_display, tmp_path: Path) -> No
 
         settings = window._settings_window
         assert settings is not None
-        _choose_theme(settings, Theme.BEBOP)
+        _choose_theme(settings, THEMES_BY_ID["bebop"])
         _pump_seconds(0.05)
 
-        source = Theme.BEBOP.source
+        source = THEMES_BY_ID["bebop"].source
         assert source is not None
-        assert window._theme is Theme.BEBOP
-        assert manager.theme is Theme.BEBOP
-        assert store.load().theme is Theme.BEBOP
+        assert window._theme is THEMES_BY_ID["bebop"]
+        assert manager.theme is THEMES_BY_ID["bebop"]
+        assert store.load().theme is THEMES_BY_ID["bebop"]
         gtk_settings = Gtk.Settings.get_default()
         assert gtk_settings is not None
         assert gtk_settings.get_property("gtk-application-prefer-dark-theme") is True
@@ -2457,12 +2457,12 @@ def test_an_inspired_palette_shows_its_source(gtk_display, tmp_path: Path) -> No
         assert row.get_visible()
         link = _by_class(settings, "volna-theme-source-link")[0]
         assert link.get_uri() == source.url
-        assert link.get_label() == Theme.BEBOP.label
+        assert link.get_label() == THEMES_BY_ID["bebop"].label
         author = _by_class(settings, "volna-theme-source-author")[0]
         assert author.get_text() == f"— {source.author}"
     finally:
         _close(window)
-        manager.apply(Theme.DARK)
+        manager.apply(DEFAULT_THEME)
 
 
 def _hex(colour: tuple[int, int, int]) -> str:

@@ -6,173 +6,165 @@ panel edits it through ``DirectoryTab.update_view_settings``.
 
 from __future__ import annotations
 
+import logging
 import math
+import re
+import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import Enum, StrEnum
+from importlib import resources
 from typing import Any, TypeVar, cast
 
 from ..core import SortKey
 from .grouping import Grouping
 
+_LOG = logging.getLogger("volna.display.theme")
 
-class Theme(StrEnum):
-    """Application colour theme; persisted once, outside the per-tab snapshot.
-
-    The first two entries are «Волна»'s own palettes; the rest are inspired by
-    Omarchy themes (design/decisions/product/theme-palettes.md). The value is
-    the ``palette-<value>.css`` suffix, so it is also the settings-file token.
-    """
-
-    DARK = "dark"
-    LIGHT = "light"
-    AQUARELLE = "aquarelle"
-    BAUHAUS_DESSAU = "bauhaus-dessau"
-    BAUHAUS_WEIMAR = "bauhaus-weimar"
-    BAUHAUS = "bauhaus"
-    BEBOP = "bebop"
-    BERSERK_1997 = "berserk-1997"
-    BELLEROPHON = "bellerophon"
-    BUBBLEGUM = "bubblegum"
-    CATCH_THE_RAINBOW = "catch-the-rainbow"
-    CTHULHU_COLOUR_OUT_OF_SPACE = "cthulhu-colour-out-of-space"
-    CTHULHU_DEEP_ONE = "cthulhu-deep-one"
-    CTHULHU_RLYEH = "cthulhu-rlyeh"
-    HALF_LIFE_CAGED = "half-life-caged"
-
-    @property
-    def label(self) -> str:
-        """Display name for the settings window."""
-        return _THEME_LABELS[self]
-
-    @property
-    def is_dark(self) -> bool:
-        """Whether the palette wants the toolkit's dark preference.
-
-        Also used by the palette tests: only light palettes carry the glyph
-        ink filter.
-        """
-        return self in _DARK_THEMES
-
-    @property
-    def source(self) -> ThemeSource | None:
-        """Where an inspired palette comes from; ``None`` for our own."""
-        return _THEME_SOURCES.get(self)
-
-    @classmethod
-    def from_value(cls, raw: object) -> Theme:
-        """Decode a stored value; unknown data falls back to the default."""
-        if isinstance(raw, str):
-            try:
-                return cls(raw)
-            except ValueError:
-                pass
-
-        return DEFAULT_THEME
+_THEME_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+_THEME_FIELDS = frozenset({"id", "label", "dark", "source", "author"})
 
 
 @dataclass(frozen=True, slots=True)
 class ThemeSource:
-    """Attribution shown next to the theme selector and in the palette file.
-
-    The inspired palettes are derived from MIT-licensed (or equivalently
-    permissive) Omarchy themes; the settings window links to the repository so
-    the origin stays visible.
-    """
+    """Attribution of an inspired palette, shown next to the theme selector."""
 
     url: str
     author: str
 
 
-_THEME_LABELS: dict[Theme, str] = {
-    Theme.DARK: "Тёмная",
-    Theme.LIGHT: "Светлая",
-    Theme.AQUARELLE: "Aquarelle",
-    Theme.BAUHAUS_DESSAU: "Bauhaus Dessau",
-    Theme.BAUHAUS_WEIMAR: "Bauhaus Weimar",
-    Theme.BAUHAUS: "Bauhaus",
-    Theme.BEBOP: "Bebop",
-    Theme.BERSERK_1997: "Berserk 1997",
-    Theme.BELLEROPHON: "Bellerophon",
-    Theme.BUBBLEGUM: "Bubblegum",
-    Theme.CATCH_THE_RAINBOW: "Catch the Rainbow",
-    Theme.CTHULHU_COLOUR_OUT_OF_SPACE: "Cthulhu: Colour Out of Space",
-    Theme.CTHULHU_DEEP_ONE: "Cthulhu: Deep One",
-    Theme.CTHULHU_RLYEH: "Cthulhu: R'lyeh",
-    Theme.HALF_LIFE_CAGED: "Half-Life Caged",
-}
+@dataclass(frozen=True, slots=True)
+class Theme:
+    """One palette, loaded from ``themes.toml``.
 
-_DARK_THEMES: frozenset[Theme] = frozenset(
-    {
-        Theme.DARK,
-        Theme.BAUHAUS_WEIMAR,
-        Theme.BAUHAUS,
-        Theme.BEBOP,
-        Theme.BERSERK_1997,
-        Theme.BELLEROPHON,
-        Theme.CTHULHU_COLOUR_OUT_OF_SPACE,
-        Theme.CTHULHU_DEEP_ONE,
-        Theme.CTHULHU_RLYEH,
-        Theme.HALF_LIFE_CAGED,
-    }
+    ``id`` is both the stored ``settings.json`` value and the
+    ``palette-<id>.css`` suffix, so a record cannot store one token and load
+    another file. The manifest order is the settings-window order; ``source``
+    is set only for a palette inspired by an Omarchy theme.
+    """
+
+    id: str
+    label: str
+    is_dark: bool
+    source: ThemeSource | None = None
+
+
+class ThemeDataError(ValueError):
+    """``themes.toml`` is not the data the app expects."""
+
+
+def parse_themes(text: str) -> tuple[Theme, ...]:
+    """Decode the manifest; any invalid record raises ``ThemeDataError``.
+
+    The file is static package data, so every rule here is a packaging test
+    that runs at import: a typo in a key must not silently drop a property.
+    """
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise ThemeDataError(f"invalid TOML: {exc}") from exc
+
+    unknown = set(data) - {"theme"}
+    if unknown:
+        raise ThemeDataError(f"unknown top-level keys: {sorted(unknown)}")
+
+    records = data.get("theme")
+    if not isinstance(records, list):
+        raise ThemeDataError("themes.toml must contain a [[theme]] list")
+
+    themes: list[Theme] = []
+    ids: set[str] = set()
+    labels: set[str] = set()
+    for number, record in enumerate(records, start=1):
+        theme = _parse_theme(number, record)
+        if theme.id in ids:
+            raise ThemeDataError(f"theme #{number}: duplicate id {theme.id!r}")
+        if theme.label in labels:
+            raise ThemeDataError(f"theme #{number}: duplicate label {theme.label!r}")
+        ids.add(theme.id)
+        labels.add(theme.label)
+        themes.append(theme)
+
+    if not themes:
+        raise ThemeDataError("themes.toml lists no themes")
+
+    return tuple(themes)
+
+
+def _parse_theme(number: int, record: object) -> Theme:
+    if not isinstance(record, dict):
+        raise ThemeDataError(f"theme #{number} is not a table")
+
+    unknown = set(record) - _THEME_FIELDS
+    if unknown:
+        raise ThemeDataError(f"theme #{number}: unknown keys {sorted(unknown)}")
+
+    theme_id = record.get("id")
+    if not isinstance(theme_id, str) or not _THEME_ID.fullmatch(theme_id):
+        raise ThemeDataError(f"theme #{number}: id must be lowercase words with dashes")
+
+    label = record.get("label")
+    if not isinstance(label, str) or not label.strip():
+        raise ThemeDataError(f"theme #{number}: label must be a non-empty string")
+
+    dark = record.get("dark")
+    if not isinstance(dark, bool):
+        raise ThemeDataError(f"theme #{number}: dark must be true or false")
+
+    source = record.get("source")
+    author = record.get("author")
+    if (source is None) != (author is None):
+        raise ThemeDataError(f"theme #{number}: source and author go together")
+
+    origin = None
+    if source is not None:
+        if not isinstance(source, str) or not source.strip():
+            raise ThemeDataError(f"theme #{number}: source must be a URL")
+        if not isinstance(author, str) or not author.strip():
+            raise ThemeDataError(f"theme #{number}: author must be a name")
+        origin = ThemeSource(source, author)
+
+    return Theme(id=theme_id, label=label, is_dark=dark, source=origin)
+
+
+def load_themes() -> tuple[Theme, ...]:
+    """Read the shipped manifest; a broken file keeps the app usable.
+
+    The manifest travels inside the package, so a failure is a packaging bug
+    rather than user input. The app still starts (AGENTS §R-DEGRADE): it logs
+    and falls back to the two built-in palettes.
+    """
+    try:
+        text = _manifest_text()
+        return parse_themes(text)
+    except (OSError, UnicodeDecodeError, ThemeDataError) as exc:
+        _LOG.error("cannot load themes.toml: %s; using the built-in pair", exc)
+        return _FALLBACK_THEMES
+
+
+def _manifest_text() -> str:
+    return resources.files("volna").joinpath("themes.toml").read_text(encoding="utf-8")
+
+
+# A missing or broken manifest must not leave the settings window empty.
+_FALLBACK_THEMES = (
+    Theme("dark", "Тёмная", True),
+    Theme("light", "Светлая", False),
 )
 
-_THEME_SOURCES: dict[Theme, ThemeSource] = {
-    Theme.AQUARELLE: ThemeSource(
-        url="https://github.com/itscallssh/omarchy-aquarelle-theme",
-        author="Saman Shirdel",
-    ),
-    Theme.BAUHAUS_DESSAU: ThemeSource(
-        url="https://github.com/elwoodradley/omarchy-bauhaus-dessau-theme",
-        author="Lucas Wood",
-    ),
-    Theme.BAUHAUS_WEIMAR: ThemeSource(
-        url="https://github.com/elwoodradley/omarchy-bauhaus-weimar-theme",
-        author="Lucas Wood",
-    ),
-    Theme.BAUHAUS: ThemeSource(
-        url="https://github.com/mwaltzer/omarchy-bauhaus-theme",
-        author="mcw",
-    ),
-    Theme.BEBOP: ThemeSource(
-        url="https://github.com/dalejandrot/omarchy-bebop-theme",
-        author="dalejandrot",
-    ),
-    Theme.BERSERK_1997: ThemeSource(
-        url="https://github.com/gustavohariel/omarchy-berserk-1997-theme",
-        author="Gustavo Hariel",
-    ),
-    Theme.BELLEROPHON: ThemeSource(
-        url="https://github.com/janooh37-hue/omarchy-bellerophon-theme",
-        author="Ahmed Al Ali",
-    ),
-    Theme.BUBBLEGUM: ThemeSource(
-        url="https://github.com/peterholko/omarchy-bubblegum-theme",
-        author="Peter Holko",
-    ),
-    Theme.CATCH_THE_RAINBOW: ThemeSource(
-        url="https://github.com/agriby-chaniago/omarchy-catch-the-rainbow-theme",
-        author="Agriby D. Chaniago",
-    ),
-    Theme.CTHULHU_COLOUR_OUT_OF_SPACE: ThemeSource(
-        url="https://github.com/sonderbydk/omarchy-cthulhu-colour-out-of-space-theme",
-        author="Peter Sønderby-Wagner",
-    ),
-    Theme.CTHULHU_DEEP_ONE: ThemeSource(
-        url="https://github.com/sonderbydk/omarchy-cthulhu-deep-one-theme",
-        author="Peter Sønderby-Wagner",
-    ),
-    Theme.CTHULHU_RLYEH: ThemeSource(
-        url="https://github.com/sonderbydk/omarchy-cthulhu-rlyeh-theme",
-        author="Peter Sønderby-Wagner",
-    ),
-    Theme.HALF_LIFE_CAGED: ThemeSource(
-        url="https://github.com/AlxWolfenstein97/omarchy-half-life-caged-theme",
-        author="Alex Wolfenstein",
-    ),
-}
+THEMES: tuple[Theme, ...] = load_themes()
+THEMES_BY_ID: Mapping[str, Theme] = {theme.id: theme for theme in THEMES}
+DEFAULT_THEME = THEMES_BY_ID.get("dark", THEMES[0])
 
-DEFAULT_THEME = Theme.DARK
+
+def theme_from_value(raw: object) -> Theme:
+    """Decode a stored value; unknown data falls back to the default."""
+    if isinstance(raw, str):
+        theme = THEMES_BY_ID.get(raw)
+        if theme is not None:
+            return theme
+
+    return DEFAULT_THEME
 
 
 class ViewMode(StrEnum):

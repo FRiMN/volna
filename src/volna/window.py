@@ -46,6 +46,7 @@ from .display import (  # noqa: E402
     BUILTIN_PRESETS,
     DEFAULT_CAPABILITIES,
     DEFAULT_PRESET_ID,
+    DEFAULT_THEME,
     LEFT_SECTIONS,
     ColumnWidths,
     MemoryPresetStore,
@@ -369,7 +370,7 @@ class MainWindow(Gtk.ApplicationWindow):
         settings_store: ViewSettingsStore,
         initial_columns: ColumnWidths | None = None,
         initial_panels: PanelState | None = None,
-        initial_theme: Theme = Theme.DARK,
+        initial_theme: Theme = DEFAULT_THEME,
         theme_manager: ThemeManager | None = None,
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
         startup_issues: tuple[str, ...] = (),
@@ -687,7 +688,7 @@ class MainWindow(Gtk.ApplicationWindow):
             return
 
         self._theme = theme
-        _LOG.info("theme changed to %s", theme.value)
+        _LOG.info("theme changed to %s", theme.id)
         if self._theme_manager is not None:
             self._theme_manager.apply(theme)
         if self._active_tab is not None:

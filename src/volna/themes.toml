@@ -1,0 +1,110 @@
+# Colour themes of «Волна», in settings-window order (the window splits the
+# list into dark and light groups, preserving this order inside each group).
+#
+# `id` is the value of the "theme" key in settings.json and the suffix of
+# palette-<id>.css: one token, one file. `source`/`author` are only for a
+# palette inspired by an Omarchy theme; our own two have no origin.
+#
+# Add a theme: one record here plus src/volna/palette-<id>.css (and the glyph
+# ink filter inside the palette if it is light). No Python change is needed.
+
+[[theme]]
+id = "dark"
+label = "Тёмная"
+dark = true
+
+[[theme]]
+id = "light"
+label = "Светлая"
+dark = false
+
+[[theme]]
+id = "aquarelle"
+label = "Aquarelle"
+dark = false
+source = "https://github.com/itscallssh/omarchy-aquarelle-theme"
+author = "Saman Shirdel"
+
+[[theme]]
+id = "bauhaus-dessau"
+label = "Bauhaus Dessau"
+dark = false
+source = "https://github.com/elwoodradley/omarchy-bauhaus-dessau-theme"
+author = "Lucas Wood"
+
+[[theme]]
+id = "bauhaus-weimar"
+label = "Bauhaus Weimar"
+dark = true
+source = "https://github.com/elwoodradley/omarchy-bauhaus-weimar-theme"
+author = "Lucas Wood"
+
+[[theme]]
+id = "bauhaus"
+label = "Bauhaus"
+dark = true
+source = "https://github.com/mwaltzer/omarchy-bauhaus-theme"
+author = "mcw"
+
+[[theme]]
+id = "bebop"
+label = "Bebop"
+dark = true
+source = "https://github.com/dalejandrot/omarchy-bebop-theme"
+author = "dalejandrot"
+
+[[theme]]
+id = "berserk-1997"
+label = "Berserk 1997"
+dark = true
+source = "https://github.com/gustavohariel/omarchy-berserk-1997-theme"
+author = "Gustavo Hariel"
+
+[[theme]]
+id = "bellerophon"
+label = "Bellerophon"
+dark = true
+source = "https://github.com/janooh37-hue/omarchy-bellerophon-theme"
+author = "Ahmed Al Ali"
+
+[[theme]]
+id = "bubblegum"
+label = "Bubblegum"
+dark = false
+source = "https://github.com/peterholko/omarchy-bubblegum-theme"
+author = "Peter Holko"
+
+[[theme]]
+id = "catch-the-rainbow"
+label = "Catch the Rainbow"
+dark = false
+source = "https://github.com/agriby-chaniago/omarchy-catch-the-rainbow-theme"
+author = "Agriby D. Chaniago"
+
+[[theme]]
+id = "cthulhu-colour-out-of-space"
+label = "Cthulhu: Colour Out of Space"
+dark = true
+source = "https://github.com/sonderbydk/omarchy-cthulhu-colour-out-of-space-theme"
+author = "Peter Sønderby-Wagner"
+
+[[theme]]
+id = "cthulhu-deep-one"
+label = "Cthulhu: Deep One"
+dark = true
+source = "https://github.com/sonderbydk/omarchy-cthulhu-deep-one-theme"
+author = "Peter Sønderby-Wagner"
+
+[[theme]]
+id = "cthulhu-rlyeh"
+label = "Cthulhu: R'lyeh"
+dark = true
+source = "https://github.com/sonderbydk/omarchy-cthulhu-rlyeh-theme"
+author = "Peter Sønderby-Wagner"
+
+[[theme]]
+id = "half-life-caged"
+label = "Half-Life Caged"
+dark = true
+source = "https://github.com/AlxWolfenstein97/omarchy-half-life-caged-theme"
+author = "Alex Wolfenstein"

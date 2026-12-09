@@ -1,12 +1,12 @@
 # Colour themes of «Волна», in settings-window order (the window splits the
 # list into dark and light groups, preserving this order inside each group).
 #
-# `id` is the value of the "theme" key in settings.json and the suffix of
-# palette-<id>.css: one token, one file. `source`/`author` are only for a
-# palette inspired by an Omarchy theme; our own two have no origin.
+# `id` is the value of the "theme" key in settings.json and the stem of
+# <id>.css next to this file: one token, one palette. `source`/`author` are
+# only for a palette inspired by an Omarchy theme; our own two have no origin.
 #
-# Add a theme: one record here plus src/volna/palette-<id>.css (and the glyph
-# ink filter inside the palette if it is light). No Python change is needed.
+# Add a theme: one record here plus <id>.css in this folder (and the glyph ink
+# filter inside the palette if it is light). No Python change is needed.
 
 [[theme]]
 id = "dark"

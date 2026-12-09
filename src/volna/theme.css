@@ -1,6 +1,6 @@
 /* Волна — design direction C (Dolphin × JetBrains).
    Tokens: design/spec/tokens.json. Colours are @define-color names; the app
-   loads the selected palette-<theme>.css after this sheet, and the dark
+   loads the selected themes/<id>.css after this sheet, and the dark
    fallbacks below keep the sheet usable on its own (widget tests).
 
    Метрики — компактная сетка дизайна (100 %) в em: 1em = 14 px при системном

@@ -1,4 +1,4 @@
-"""themes.toml: the static theme registry, its validation and its fallback."""
+"""themes/manifest.toml: the static theme registry, its validation and its fallback."""
 
 from __future__ import annotations
 
@@ -86,7 +86,7 @@ def test_a_missing_manifest_falls_back_to_the_builtin_pair(
     """A packaging bug must not leave the settings window without themes."""
 
     def missing() -> str:
-        raise OSError("no themes.toml")
+        raise OSError("no themes/manifest.toml")
 
     monkeypatch.setattr(theme_settings, "_manifest_text", missing)
 

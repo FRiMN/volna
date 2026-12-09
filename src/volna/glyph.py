@@ -25,7 +25,7 @@ from .size import px  # noqa: E402
 ICONS_DIR = Path(__file__).resolve().parent / "icons"
 
 # The light palette darkens neutral glyphs through this class (file-backed SVGs
-# cannot be recoloured by GTK; see palette-light.css). The filled folder is the
+# cannot be recoloured by GTK; see themes/light.css). The filled folder is the
 # one saturated content glyph and keeps its own colours.
 LIGHT_SURFACE_CLASS = "volna-icon-on-light"
 

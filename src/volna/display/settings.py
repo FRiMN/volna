@@ -35,11 +35,11 @@ class ThemeSource:
 
 @dataclass(frozen=True, slots=True)
 class Theme:
-    """One palette, loaded from ``themes.toml``.
+    """One palette, loaded from ``themes/manifest.toml``.
 
-    ``id`` is both the stored ``settings.json`` value and the
-    ``palette-<id>.css`` suffix, so a record cannot store one token and load
-    another file. The manifest order is the settings-window order; ``source``
+    ``id`` is both the stored ``settings.json`` value and the stem of
+    ``themes/<id>.css``, so a record cannot store one token and load another
+    file. The manifest order is the settings-window order; ``source``
     is set only for a palette inspired by an Omarchy theme.
     """
 
@@ -50,7 +50,7 @@ class Theme:
 
 
 class ThemeDataError(ValueError):
-    """``themes.toml`` is not the data the app expects."""
+    """``themes/manifest.toml`` is not the data the app expects."""
 
 
 def parse_themes(text: str) -> tuple[Theme, ...]:
@@ -70,7 +70,7 @@ def parse_themes(text: str) -> tuple[Theme, ...]:
 
     records = data.get("theme")
     if not isinstance(records, list):
-        raise ThemeDataError("themes.toml must contain a [[theme]] list")
+        raise ThemeDataError("themes/manifest.toml must contain a [[theme]] list")
 
     themes: list[Theme] = []
     ids: set[str] = set()
@@ -86,7 +86,7 @@ def parse_themes(text: str) -> tuple[Theme, ...]:
         themes.append(theme)
 
     if not themes:
-        raise ThemeDataError("themes.toml lists no themes")
+        raise ThemeDataError("themes/manifest.toml lists no themes")
 
     return tuple(themes)
 
@@ -138,12 +138,16 @@ def load_themes() -> tuple[Theme, ...]:
         text = _manifest_text()
         return parse_themes(text)
     except (OSError, UnicodeDecodeError, ThemeDataError) as exc:
-        _LOG.error("cannot load themes.toml: %s; using the built-in pair", exc)
+        _LOG.error("cannot load themes/manifest.toml: %s; using the built-in pair", exc)
         return _FALLBACK_THEMES
 
 
 def _manifest_text() -> str:
-    return resources.files("volna").joinpath("themes.toml").read_text(encoding="utf-8")
+    return (
+        resources.files("volna")
+        .joinpath("themes", "manifest.toml")
+        .read_text(encoding="utf-8")
+    )
 
 
 # A missing or broken manifest must not leave the settings window empty.

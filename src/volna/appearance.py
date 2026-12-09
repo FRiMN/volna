@@ -71,7 +71,7 @@ class ThemeManager:
 
 
 def _palette_css(theme: Theme) -> str | None:
-    path = f"palette-{theme.id}.css"
+    path = f"themes/{theme.id}.css"
     try:
         return resources.files("volna").joinpath(path).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:

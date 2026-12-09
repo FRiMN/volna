@@ -19,7 +19,7 @@ _COLOUR_DEF = re.compile(r"@define-color\s+(volna_[a-z0-9_]+)\s+#([0-9a-fA-F]{6}
 
 
 def _palette_path(theme: Theme) -> Path:
-    return SRC / f"palette-{theme.id}.css"
+    return SRC / "themes" / f"{theme.id}.css"
 
 
 def _tokens(text: str) -> set[str]:
@@ -52,15 +52,16 @@ def _contrast(first: tuple[int, int, int], second: tuple[int, int, int]) -> floa
 
 
 def test_theme_ids_name_palette_files() -> None:
-    """A theme id is the ``palette-<id>.css`` suffix, not a second table."""
+    """A theme id is the ``themes/<id>.css`` stem, not a second table."""
     for theme in THEMES:
         assert _palette_path(theme).is_file(), theme.id
 
 
 def test_every_palette_file_is_listed_once() -> None:
     """A palette file is a theme: an orphan means the manifest forgot a record."""
-    files = {path.stem.removeprefix("palette-") for path in SRC.glob("palette-*.css")}
+    files = {path.stem for path in (SRC / "themes").glob("*.css")}
     assert files == {theme.id for theme in THEMES}
+    assert not list(SRC.glob("palette-*.css")), "palettes live in themes/"
 
 
 def test_theme_labels_are_unique() -> None:
@@ -88,6 +89,19 @@ def test_each_palette_defines_exactly_the_tokens_theme_css_uses(theme: Theme) ->
     assert used, "theme.css has no palette tokens"
 
     assert _definitions(_palette_path(theme)) == used, theme.id
+
+
+@pytest.mark.parametrize("theme", THEMES, ids=[theme.id for theme in THEMES])
+def test_every_theme_file_is_packaged(theme: Theme) -> None:
+    """The palette travels inside the package, not only in the source tree."""
+    from importlib import resources
+
+    css = (
+        resources.files("volna")
+        .joinpath("themes", f"{theme.id}.css")
+        .read_text(encoding="utf-8")
+    )
+    assert "volna_bg_canvas" in css, theme.id
 
 
 @pytest.mark.parametrize("theme", THEMES, ids=[theme.id for theme in THEMES])
@@ -184,9 +198,15 @@ def test_palette_paints_the_canvas_and_the_header(
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gdk, Gtk
 
+    # The display fixture is already up here, so the app's own loader can be
+    # imported: importing GTK before it would bind GDK to the ambient display.
+    from volna.appearance import _palette_css
+
+    loaded = _palette_css(theme)
+    assert loaded is not None, theme.id
     colours = _colours(_palette_path(theme))
     palette = Gtk.CssProvider()
-    palette.load_from_string(_palette_path(theme).read_text(encoding="utf-8"))
+    palette.load_from_string(loaded)
     display = Gdk.Display.get_default()
     Gtk.StyleContext.add_provider_for_display(
         display, palette, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION

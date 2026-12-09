@@ -1,6 +1,7 @@
 #!/bin/sh
-# Full gate before a push: the static gate and the whole test suite.
-# Enable once per clone with `uv run invoke hooks`.
+# Static gate before a push. The whole test suite runs before a release
+# (`uv run invoke verify`), not on every push: it is slow and X11 tests steal
+# focus. Enable once per clone with `uv run invoke hooks`.
 set -e
 
-exec uv run --frozen invoke verify
+exec uv run --frozen invoke static

@@ -1,4 +1,4 @@
-"""Paint the glyph, then replace it with the file's preview when one is ready.
+"""Paint the glyph, then replace it with the file's or folder's preview.
 
 Every bind goes through :func:`show`, so the two views share one set of rules:
 
@@ -10,6 +10,10 @@ Every bind goes through :func:`show`, so the two views share one set of rules:
   cancels the ticket it no longer needs (R-REBIND);
 * no preview is a glyph: the setting off, a non-media file, an entry without
   an mtime and a failed generation all end here (R-DEGRADE).
+
+A folder takes the same path with its own lookup/request: the service composes
+the newest children into the folder's panel and queues that work behind file
+previews (design/decisions/view/folder-thumbnails.md).
 
 The glyph and the preview share one ``Gtk.Image``, and that is what keeps the
 layout still: a ``Gtk.Picture`` reports its texture's intrinsic size, so a
@@ -57,23 +61,37 @@ def show(
 
     _paint_glyph(image, entry, size)
 
-    if thumbnails is None or entry.media is None or entry.mtime is None:
+    if thumbnails is None or entry.mtime is None:
         return
 
     device_px = size * max(1, image.get_scale_factor())
-    found = thumbnails.lookup(entry.path, entry.mtime, device_px)
-    if found is not None:
-        _paint_preview(image, found, entry)
-        return
-
     reference = weakref.ref(image)
 
-    def deliver(texture: Gdk.Texture) -> None:
+    def deliver(found: Gdk.Texture) -> None:
         widget = reference()
         if widget is None or getattr(widget, "volna_token", None) != token:
             return
 
-        _paint_preview(widget, texture, entry)
+        _paint_preview(widget, found, entry)
+
+    if entry.is_dir:
+        found = thumbnails.lookup_folder(entry.path, entry.mtime, device_px)
+        if found is not None:
+            _paint_preview(image, found, entry)
+            return
+
+        image.volna_ticket = thumbnails.request_folder(
+            entry.path, entry.mtime, device_px, deliver
+        )
+        return
+
+    if entry.media is None:
+        return
+
+    found = thumbnails.lookup(entry.path, entry.mtime, device_px)
+    if found is not None:
+        _paint_preview(image, found, entry)
+        return
 
     image.volna_ticket = thumbnails.request(entry.path, entry.mtime, device_px, deliver)
 

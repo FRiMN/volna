@@ -1,10 +1,10 @@
-"""«Параметры» section: replace the glyph with a preview of media files.
+"""«Параметры» section: replace the glyph with a preview of files and folders.
 
 The details table draws a 16 px type cue, where a preview is unreadable noise,
 so the control stays visible but insensitive there — the same mode-dependent
 gate as «Показывать имена целиком» (design/view-panel.md §2.11): the popover
 must not jump when the mode changes, and the setting must stay findable
-(design/decisions/view/thumbnails.md).
+(design/decisions/view/thumbnails.md, design/decisions/view/folder-thumbnails.md).
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ class ThumbnailsSetting(SettingFeature):
         self._button: Gtk.CheckButton | None = None
 
     def widget(self) -> Gtk.Widget:
-        self._button = checkbox_row("Показывать превью медиафайлов")
+        self._button = checkbox_row("Показывать превью файлов и папок")
         self._button.connect("toggled", self._on_toggled)
 
         return self._button

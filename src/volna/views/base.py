@@ -96,7 +96,7 @@ class ListingView(abc.ABC):
 
     @property
     def _previews(self) -> Thumbnailer | None:
-        """The thumbnailer, or ``None`` while «Превью медиафайлов» is off."""
+        """The thumbnailer, or ``None`` while «Превью файлов и папок» is off."""
         return self._thumbnails if self._settings.show_thumbnails else None
 
     @property

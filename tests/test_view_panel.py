@@ -319,7 +319,7 @@ def test_popover_has_only_live_sections(panel) -> None:
         "Папки перед файлами",
         "Показывать скрытые файлы",
         "Показывать имена целиком",
-        "Показывать превью медиафайлов",
+        "Показывать превью файлов и папок",
         "Плотная раскладка",
     ]
     assert [
@@ -359,7 +359,7 @@ def test_density_checkbox_requires_the_capability(panel) -> None:
         "Папки перед файлами",
         "Показывать скрытые файлы",
         "Показывать имена целиком",
-        "Показывать превью медиафайлов",
+        "Показывать превью файлов и папок",
     ]
 
 
@@ -602,7 +602,7 @@ def test_show_full_names_sync_reflects_the_snapshot(panel) -> None:
 def test_thumbnails_are_disabled_in_the_details_table(panel) -> None:
     harness = panel()
 
-    button = harness.widget_by_label("volna-check", "Показывать превью медиафайлов")
+    button = harness.widget_by_label("volna-check", "Показывать превью файлов и папок")
     assert not button.get_sensitive()
     assert button.get_tooltip_text() == "Не применяется к таблице"
 
@@ -612,7 +612,9 @@ def test_thumbnails_are_enabled_outside_the_details_table(panel) -> None:
 
     for mode in (ViewMode.COLUMNS, ViewMode.ICONS):
         harness = panel(settings=_settings(view_mode=mode))
-        button = harness.widget_by_label("volna-check", "Показывать превью медиафайлов")
+        button = harness.widget_by_label(
+            "volna-check", "Показывать превью файлов и папок"
+        )
 
         assert button.get_sensitive(), mode
         assert button.get_tooltip_text() is None, mode
@@ -623,9 +625,9 @@ def test_thumbnails_change_calls_update(panel) -> None:
 
     harness = panel(settings=_settings(view_mode=ViewMode.ICONS))
 
-    harness.widget_by_label("volna-check", "Показывать превью медиафайлов").set_active(
-        False
-    )
+    harness.widget_by_label(
+        "volna-check", "Показывать превью файлов и папок"
+    ).set_active(False)
     _pump(0.1)
 
     assert harness.calls == [{"show_thumbnails": False}]
@@ -639,7 +641,7 @@ def test_thumbnails_sync_reflects_the_snapshot(panel) -> None:
     harness.settings = _settings(view_mode=ViewMode.ICONS, show_thumbnails=False)
     harness.sync()
 
-    button = harness.widget_by_label("volna-check", "Показывать превью медиафайлов")
+    button = harness.widget_by_label("volna-check", "Показывать превью файлов и папок")
     assert not button.get_active()
     assert harness.calls == []
 

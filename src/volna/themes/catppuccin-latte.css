@@ -20,16 +20,16 @@
 @define-color volna_bg_field #ccd0da;
 
 /* States */
-@define-color volna_hover #ccd0da;
-@define-color volna_hover_strong #bcc0cc;
-@define-color volna_hover_subtle #e6e9ef;
-@define-color volna_hover_inset #e6e9ef;
-@define-color volna_tab_hover #e6e9ef;
-@define-color volna_selected #bcc0cc;
-@define-color volna_selected_soft #dce0e8;
+@define-color volna_hover #bcc0cc;
+@define-color volna_hover_strong #acb0be;
+@define-color volna_hover_subtle #ccd0da;
+@define-color volna_hover_inset #ccd0da;
+@define-color volna_tab_hover #ccd0da;
+@define-color volna_selected #acb0be;
+@define-color volna_selected_soft #bcc0cc;
 
 /* Lines */
-@define-color volna_line #ccd0da;
+@define-color volna_line #bcc0cc;
 @define-color volna_line_gap #bcc0cc;
 @define-color volna_line_hover #acb0be;
 
@@ -59,7 +59,7 @@
 @define-color volna_toolbar_text #4c4f69;
 @define-color volna_toolbar_icon #5c5f77;
 @define-color volna_toolbar_hover #ccd0da;
-@define-color volna_toolbar_line #ccd0da;
+@define-color volna_toolbar_line #bcc0cc;
 
 /* Neutral glyphs ship as #ced0d6 ink. GTK cannot recolour a file-backed SVG,
    so volna.glyph marks every neutral glyph and this filter brings that ink to

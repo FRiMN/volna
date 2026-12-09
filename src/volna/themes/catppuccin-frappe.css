@@ -18,18 +18,18 @@
 @define-color volna_bg_field #414559;
 
 /* States */
-@define-color volna_hover #414559;
-@define-color volna_hover_strong #51576d;
-@define-color volna_hover_subtle #292c3c;
-@define-color volna_hover_inset #292c3c;
-@define-color volna_tab_hover #292c3c;
-@define-color volna_selected #51576d;
-@define-color volna_selected_soft #414559;
+@define-color volna_hover #51576d;
+@define-color volna_hover_strong #626880;
+@define-color volna_hover_subtle #414559;
+@define-color volna_hover_inset #414559;
+@define-color volna_tab_hover #414559;
+@define-color volna_selected #626880;
+@define-color volna_selected_soft #51576d;
 
 /* Lines */
-@define-color volna_line #414559;
+@define-color volna_line #51576d;
 @define-color volna_line_gap #232634;
-@define-color volna_line_hover #51576d;
+@define-color volna_line_hover #626880;
 
 /* Text and icons */
 @define-color volna_text_primary #c6d0f5;
@@ -57,4 +57,4 @@
 @define-color volna_toolbar_text #c6d0f5;
 @define-color volna_toolbar_icon #a5adce;
 @define-color volna_toolbar_hover #414559;
-@define-color volna_toolbar_line #414559;
+@define-color volna_toolbar_line #51576d;

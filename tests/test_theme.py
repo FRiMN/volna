@@ -105,6 +105,17 @@ def test_every_theme_file_is_packaged(theme: Theme) -> None:
 
 
 @pytest.mark.parametrize("theme", THEMES, ids=[theme.id for theme in THEMES])
+def test_hover_is_not_painted_in_the_surface_behind_it(theme: Theme) -> None:
+    """Menus paint @volna_hover over @volna_bg_field; equal tokens hide the hover."""
+    colours = _colours(_palette_path(theme))
+    hover = colours["volna_hover"]
+
+    assert hover != colours["volna_bg_field"], theme.id
+    assert hover != colours["volna_bg_canvas"], theme.id
+    assert hover != colours["volna_bg_chrome"], theme.id
+
+
+@pytest.mark.parametrize("theme", THEMES, ids=[theme.id for theme in THEMES])
 def test_palette_keeps_text_readable(theme: Theme) -> None:
     """A palette is data, so contrast is checked for every theme, not by eye.
 

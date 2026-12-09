@@ -1,0 +1,54 @@
+/* Flat Dracula — dark palette after Omarchy Flat Dracula.
+   Source: https://github.com/OldJobobo/omarchy-flat-dracula-theme (licence not stated, OldJobobo).
+   Flat Dracula: charcoal and purple without glossy surfaces.
+   Values are «по мотивам»: the source's roles are mapped onto the 36 roles of
+   theme.css; no artwork or wallpapers are used.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #282a36;
+@define-color volna_bg_chrome #343746;
+@define-color volna_bg_inset #21222c;
+@define-color volna_bg_field #21222c;
+
+/* States */
+@define-color volna_hover #494b54;
+@define-color volna_hover_strong #7d7f83;
+@define-color volna_hover_subtle #393a45;
+@define-color volna_hover_inset #43444c;
+@define-color volna_tab_hover #4d505c;
+@define-color volna_selected #4c4365;
+@define-color volna_selected_soft #3a374d;
+
+/* Lines */
+@define-color volna_line #454750;
+@define-color volna_line_gap #373843;
+@define-color volna_line_hover #727378;
+
+/* Text and icons */
+@define-color volna_text_primary #f8f8f2;
+@define-color volna_text_secondary #bababa;
+@define-color volna_text_muted #6272a4;
+@define-color volna_text_on_accent #000000;
+@define-color volna_icon_primary #dfdfdb;
+@define-color volna_control_border #949598;
+
+/* Accents and semantics */
+@define-color volna_accent #bd93f9;
+@define-color volna_accent_hover #caa9f7;
+@define-color volna_accent_soft #433d59;
+@define-color volna_accent_text_hover #d2b6f7;
+@define-color volna_error #ff5555;
+@define-color volna_warning_text #f1fa8c;
+@define-color volna_bar_track #454750;
+@define-color volna_scrollbar #66686e;
+@define-color volna_scrollbar_hover #86878b;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #343746;
+@define-color volna_bg_toolbar_field #21222c;
+@define-color volna_bg_toolbar_invalid #48303b;
+@define-color volna_toolbar_text #f8f8f2;
+@define-color volna_toolbar_icon #dfdfdb;
+@define-color volna_toolbar_hover #494b54;
+@define-color volna_toolbar_line #454750;

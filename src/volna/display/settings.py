@@ -6,45 +6,169 @@ panel edits it through ``DirectoryTab.update_view_settings``.
 
 from __future__ import annotations
 
+import logging
 import math
+import re
+import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import Enum, StrEnum
+from importlib import resources
 from typing import Any, TypeVar, cast
 
 from ..core import SortKey
 from .grouping import Grouping
 
+_LOG = logging.getLogger("volna.display.theme")
 
-class Theme(StrEnum):
-    """Application colour theme; persisted once, outside the per-tab snapshot."""
-
-    DARK = "dark"
-    LIGHT = "light"
-
-    @property
-    def label(self) -> str:
-        """Display name for the settings window."""
-        return _THEME_LABELS[self]
-
-    @classmethod
-    def from_value(cls, raw: object) -> Theme:
-        """Decode a stored value; unknown data falls back to the default."""
-        if isinstance(raw, str):
-            try:
-                return cls(raw)
-            except ValueError:
-                pass
-
-        return DEFAULT_THEME
+_THEME_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+_THEME_FIELDS = frozenset({"id", "label", "dark", "source", "author"})
 
 
-_THEME_LABELS: dict[Theme, str] = {
-    Theme.DARK: "Тёмная",
-    Theme.LIGHT: "Светлая",
-}
+@dataclass(frozen=True, slots=True)
+class ThemeSource:
+    """Attribution of an inspired palette, shown next to the theme selector."""
 
-DEFAULT_THEME = Theme.DARK
+    url: str
+    author: str
+
+
+@dataclass(frozen=True, slots=True)
+class Theme:
+    """One palette, loaded from ``themes/manifest.toml``.
+
+    ``id`` is both the stored ``settings.json`` value and the stem of
+    ``themes/<id>.css``, so a record cannot store one token and load another
+    file. The manifest order is the settings-window order; ``source``
+    is set only for a palette inspired by an external theme.
+    """
+
+    id: str
+    label: str
+    is_dark: bool
+    source: ThemeSource | None = None
+
+
+class ThemeDataError(ValueError):
+    """``themes/manifest.toml`` is not the data the app expects."""
+
+
+def parse_themes(text: str) -> tuple[Theme, ...]:
+    """Decode the manifest; any invalid record raises ``ThemeDataError``.
+
+    The file is static package data, so every rule here is a packaging test
+    that runs at import: a typo in a key must not silently drop a property.
+    """
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise ThemeDataError(f"invalid TOML: {exc}") from exc
+
+    unknown = set(data) - {"theme"}
+    if unknown:
+        raise ThemeDataError(f"unknown top-level keys: {sorted(unknown)}")
+
+    records = data.get("theme")
+    if not isinstance(records, list):
+        raise ThemeDataError("themes/manifest.toml must contain a [[theme]] list")
+
+    themes: list[Theme] = []
+    ids: set[str] = set()
+    labels: set[str] = set()
+    for number, record in enumerate(records, start=1):
+        theme = _parse_theme(number, record)
+        if theme.id in ids:
+            raise ThemeDataError(f"theme #{number}: duplicate id {theme.id!r}")
+        if theme.label in labels:
+            raise ThemeDataError(f"theme #{number}: duplicate label {theme.label!r}")
+        ids.add(theme.id)
+        labels.add(theme.label)
+        themes.append(theme)
+
+    if not themes:
+        raise ThemeDataError("themes/manifest.toml lists no themes")
+
+    return tuple(themes)
+
+
+def _parse_theme(number: int, record: object) -> Theme:
+    if not isinstance(record, dict):
+        raise ThemeDataError(f"theme #{number} is not a table")
+
+    unknown = set(record) - _THEME_FIELDS
+    if unknown:
+        raise ThemeDataError(f"theme #{number}: unknown keys {sorted(unknown)}")
+
+    theme_id = record.get("id")
+    if not isinstance(theme_id, str) or not _THEME_ID.fullmatch(theme_id):
+        raise ThemeDataError(f"theme #{number}: id must be lowercase words with dashes")
+
+    label = record.get("label")
+    if not isinstance(label, str) or not label.strip():
+        raise ThemeDataError(f"theme #{number}: label must be a non-empty string")
+
+    dark = record.get("dark")
+    if not isinstance(dark, bool):
+        raise ThemeDataError(f"theme #{number}: dark must be true or false")
+
+    source = record.get("source")
+    author = record.get("author")
+    if (source is None) != (author is None):
+        raise ThemeDataError(f"theme #{number}: source and author go together")
+
+    origin = None
+    if source is not None:
+        if not isinstance(source, str) or not source.strip():
+            raise ThemeDataError(f"theme #{number}: source must be a URL")
+        if not isinstance(author, str) or not author.strip():
+            raise ThemeDataError(f"theme #{number}: author must be a name")
+        origin = ThemeSource(source, author)
+
+    return Theme(id=theme_id, label=label, is_dark=dark, source=origin)
+
+
+def load_themes() -> tuple[Theme, ...]:
+    """Read the shipped manifest; a broken file keeps the app usable.
+
+    The manifest travels inside the package, so a failure is a packaging bug
+    rather than user input. The app still starts (AGENTS §R-DEGRADE): it logs
+    and falls back to the two built-in palettes.
+    """
+    try:
+        text = _manifest_text()
+        return parse_themes(text)
+    except (OSError, UnicodeDecodeError, ThemeDataError) as exc:
+        _LOG.error("cannot load themes/manifest.toml: %s; using the built-in pair", exc)
+        return _FALLBACK_THEMES
+
+
+def _manifest_text() -> str:
+    return (
+        resources.files("volna")
+        .joinpath("themes", "manifest.toml")
+        .read_text(encoding="utf-8")
+    )
+
+
+# A missing or broken manifest must not leave the settings window empty.
+_FALLBACK_THEMES = (
+    Theme("dark", "Тёмная", True),
+    Theme("light", "Светлая", False),
+)
+
+THEMES: tuple[Theme, ...] = load_themes()
+THEMES_BY_ID: Mapping[str, Theme] = {theme.id: theme for theme in THEMES}
+DEFAULT_THEME = THEMES_BY_ID.get("dark", THEMES[0])
+
+
+def theme_from_value(raw: object) -> Theme:
+    """Decode a stored value; unknown data falls back to the default."""
+    if isinstance(raw, str):
+        theme = THEMES_BY_ID.get(raw)
+        if theme is not None:
+            return theme
+
+    return DEFAULT_THEME
 
 
 class ViewMode(StrEnum):

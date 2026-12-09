@@ -3,11 +3,14 @@
 The toolbar gear opens this modeless window for settings that live outside the
 per-view settings in the «Вид» panel. Its first control is the colour theme:
 the choice applies at once, without a separate «Применить», and is persisted
-by the window (product/light-theme-switch.md).
+by the window (product/light-theme-switch.md, amended by
+product/theme-palettes.md).
 
 Like the preset dialogs it is its own transient window rather than an overlay
-inside the main one, so opening it never repaints the whole main window. But it
-is modeless: application settings are meant to sit open while the user browses.
+inside the main one, so opening it never repaints the whole main window. It is
+modeless for browsing, but it yields to a main-window popup: a Gtk.Popover
+grabs the seat, and a click on this separate toplevel would be swallowed by the
+grab (window.py closes the settings window when such a popup opens).
 """
 
 from __future__ import annotations
@@ -20,8 +23,10 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk  # noqa: E402
 
-from .display import Theme  # noqa: E402
+from .display import DEFAULT_THEME, THEMES, Theme  # noqa: E402
+from .glyph import icon  # noqa: E402
 from .size import px  # noqa: E402
+from .widgets import dismiss_on_outside_click  # noqa: E402
 
 
 class SettingsWindow(Gtk.Window):
@@ -31,7 +36,7 @@ class SettingsWindow(Gtk.Window):
         self,
         parent: Gtk.Window,
         *,
-        theme: Theme = Theme.DARK,
+        theme: Theme = DEFAULT_THEME,
         on_theme_change: Callable[[Theme], None] | None = None,
     ) -> None:
         super().__init__()
@@ -49,9 +54,17 @@ class SettingsWindow(Gtk.Window):
         # opens again on the next click of the gear.
         self.set_hide_on_close(True)
 
+        self._themes = THEMES
         self._theme = theme
         self._on_theme_change = on_theme_change
-        self._theme_buttons: dict[Theme, Gtk.CheckButton] = {}
+        self._theme_menu: Gtk.MenuButton
+        self._theme_name: Gtk.Label
+        self._theme_list: Gtk.ListBox
+        self._theme_popover: Gtk.Popover
+        self._theme_rows: dict[Gtk.ListBoxRow, Theme] = {}
+        self._source_row: Gtk.Widget
+        self._source_link: Gtk.LinkButton
+        self._source_author: Gtk.Label
 
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(16))
         content.add_css_class("volna-settings")
@@ -59,7 +72,14 @@ class SettingsWindow(Gtk.Window):
         self.set_child(content)
 
     def _theme_section(self) -> Gtk.Widget:
-        """«Тема»: one radio row per theme, the whole window on light surfaces."""
+        """«Тема»: a menu button plus the palette's source, applied at once.
+
+        The list outgrew the two radio rows of product/light-theme-switch.md
+        when the Omarchy palettes arrived. A menu button is the app's existing
+        select pattern (the «Вид» preset picker): it draws its own chevron from
+        the shipped glyphs, so the field does not depend on the desktop's
+        symbolic-icon theme, and the rows are the same flat list as the presets.
+        """
         section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(4))
 
         heading = Gtk.Label(label="Тема")
@@ -67,47 +87,183 @@ class SettingsWindow(Gtk.Window):
         heading.add_css_class("volna-settings-title")
         section.append(heading)
 
-        rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-        group: Gtk.CheckButton | None = None
-        for theme in Theme:
-            button = Gtk.CheckButton(label=theme.label)
-            button.add_css_class("volna-radio")
-            button.set_hexpand(True)
-            if group is None:
-                group = button
-            else:
-                button.set_group(group)
-            button.set_active(theme is self._theme)
-            button.connect("toggled", self._on_theme_toggled, theme)
-            rows.append(button)
-            self._theme_buttons[theme] = button
-
-        section.append(rows)
+        section.append(self._theme_menu_widget())
+        section.append(self._theme_source_row())
 
         hint = Gtk.Label(label="Тема применяется сразу и запоминается.")
         hint.set_halign(Gtk.Align.START)
         hint.add_css_class("volna-settings-hint")
         section.append(hint)
 
+        self._sync_theme()
         return section
 
-    def _on_theme_toggled(self, button: Gtk.CheckButton, theme: Theme) -> None:
-        if not button.get_active() or theme is self._theme:
+    def _theme_menu_widget(self) -> Gtk.Widget:
+        """The select field and its popover list of palettes."""
+        self._theme_name = Gtk.Label()
+        self._theme_name.add_css_class("volna-theme-name")
+        self._theme_name.set_halign(Gtk.Align.START)
+        self._theme_name.set_hexpand(True)
+        self._theme_name.set_ellipsize(3)  # Pango.EllipsizeMode.END
+
+        content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
+        content.append(self._theme_name)
+        content.append(icon("down", px(16), dim=True))
+
+        menu = Gtk.MenuButton()
+        menu.add_css_class("volna-theme-select")
+        menu.set_halign(Gtk.Align.START)
+        menu.set_valign(Gtk.Align.CENTER)
+        menu.set_child(content)
+
+        popover = Gtk.Popover()
+        popover.add_css_class("volna-theme-menu-popover")
+        popover.set_has_arrow(False)
+        # Align with the field and keep the same 4 px gap as the other menus;
+        # a popover wider than its trigger is otherwise centred on it.
+        popover.set_halign(Gtk.Align.START)
+        popover.set_offset(0, px(4))
+
+        listing = Gtk.ListBox()
+        listing.add_css_class("volna-theme-menu")
+        # The check names the current palette; a selected row would paint a
+        # second, competing highlight (same reason as the preset picker).
+        listing.set_selection_mode(Gtk.SelectionMode.NONE)
+        listing.connect("row-activated", self._on_theme_activated)
+
+        # The list outgrew the screen: cap it and let it scroll, or the last
+        # themes fall below the bottom edge of the display.
+        scroller = Gtk.ScrolledWindow()
+        scroller.add_css_class("volna-theme-menu-scroller")
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_propagate_natural_height(True)
+        scroller.set_max_content_height(px(360))
+        scroller.set_child(listing)
+        popover.set_child(scroller)
+        dismiss_on_outside_click(popover)
+        menu.set_popover(popover)
+
+        self._theme_menu = menu
+        self._theme_list = listing
+        self._theme_popover = popover
+        return menu
+
+    def _theme_source_row(self) -> Gtk.Widget:
+        """«По мотивам: <palette> — <author>» with the repository as the link."""
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(4))
+        row.add_css_class("volna-theme-source")
+
+        prefix = Gtk.Label(label="По мотивам:")
+        prefix.add_css_class("volna-settings-hint")
+        row.append(prefix)
+
+        link = Gtk.LinkButton(label="")
+        link.add_css_class("volna-theme-source-link")
+        link.set_halign(Gtk.Align.START)
+        row.append(link)
+
+        author = Gtk.Label()
+        author.add_css_class("volna-theme-source-author")
+        author.add_css_class("volna-settings-hint")
+        row.append(author)
+
+        self._source_row = row
+        self._source_link = link
+        self._source_author = author
+        return row
+
+    def _sync_theme(self) -> None:
+        """Mirror the current palette onto the field, the list and the source."""
+        self._theme_name.set_text(self._theme.label)
+        label = f"Тема: {self._theme.label}"
+        self._theme_menu.set_tooltip_text(label)
+        self._theme_menu.update_property([Gtk.AccessibleProperty.LABEL], [label])
+        self._rebuild_theme_rows()
+        self._sync_source()
+
+    def _rebuild_theme_rows(self) -> None:
+        child = self._theme_list.get_first_child()
+        while child is not None:
+            following = child.get_next_sibling()
+            self._theme_list.remove(child)
+            child = following
+
+        self._theme_rows.clear()
+        for title, themes in self._theme_groups():
+            self._theme_list.append(self._theme_group_row(title))
+            for theme in themes:
+                row = self._theme_row(theme, is_current=theme is self._theme)
+                self._theme_rows[row] = theme
+                self._theme_list.append(row)
+
+    def _theme_groups(self) -> tuple[tuple[str, tuple[Theme, ...]], ...]:
+        """Dark palettes first, then light ones; order inside a group is Theme's."""
+        return (
+            ("Тёмные", tuple(theme for theme in self._themes if theme.is_dark)),
+            ("Светлые", tuple(theme for theme in self._themes if not theme.is_dark)),
+        )
+
+    def _theme_group_row(self, title: str) -> Gtk.ListBoxRow:
+        """A caption that splits the list; it is not a palette to pick."""
+        row = Gtk.ListBoxRow()
+        row.add_css_class("volna-theme-group-row")
+        row.set_activatable(False)
+        row.set_selectable(False)
+        row.set_focusable(False)
+
+        caption = Gtk.Label(label=title)
+        caption.add_css_class("volna-theme-group")
+        caption.set_halign(Gtk.Align.START)
+        row.set_child(caption)
+        return row
+
+    def _theme_row(self, theme: Theme, *, is_current: bool) -> Gtk.ListBoxRow:
+        row = Gtk.ListBoxRow()
+        row.add_css_class("volna-theme-item")
+
+        line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
+        check = icon("check", px(14))
+        check.set_opacity(1.0 if is_current else 0.0)
+        line.append(check)
+
+        name = Gtk.Label(label=theme.label)
+        name.add_css_class("volna-theme-item-name")
+        name.set_halign(Gtk.Align.START)
+        name.set_hexpand(True)
+        line.append(name)
+
+        row.set_child(line)
+        return row
+
+    def _on_theme_activated(self, _listing: Gtk.ListBox, row: Gtk.ListBoxRow) -> None:
+        theme = self._theme_rows.get(row)
+        self._theme_menu.set_active(False)
+        if theme is None or theme is self._theme:
             return
 
         self._theme = theme
+        self._sync_theme()
         if self._on_theme_change is not None:
             self._on_theme_change(theme)
 
+    def _sync_source(self) -> None:
+        """Show the current palette's origin, or hide the row for our own."""
+        source = self._theme.source
+        self._source_row.set_visible(source is not None)
+        if source is None:
+            return
+
+        self._source_link.set_uri(source.url)
+        self._source_link.set_label(self._theme.label)
+        self._source_author.set_label(f"— {source.author}")
+
     def sync(self, theme: Theme) -> None:
-        """Show ``theme`` in the radio group after an outside change."""
+        """Show ``theme`` in the selector after an outside change."""
         if theme is self._theme:
             return
 
         self._theme = theme
-        button = self._theme_buttons.get(theme)
-        if button is not None:
-            button.set_active(True)
+        self._sync_theme()
 
     def open(self) -> None:
         """Show the window and hand it focus."""

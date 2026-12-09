@@ -1,0 +1,67 @@
+/* Jade Crane Light — light palette after Omarchy Jade Crane Light.
+   Source: https://github.com/rafalyovson/omarchy-jade-crane-light-theme (MIT, Rafa Lyóvson).
+   Celadon mist, carved jade and gold leaf.
+   Values are «по мотивам»: the source's roles are mapped onto the 36 roles of
+   theme.css; no artwork or wallpapers are used.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #f0efe6;
+@define-color volna_bg_chrome #e3e2d6;
+@define-color volna_bg_inset #d2d1c4;
+@define-color volna_bg_field #f8f7f2;
+
+/* States */
+@define-color volna_hover #d8dad1;
+@define-color volna_hover_strong #a0aaa0;
+@define-color volna_hover_subtle #e6e6dd;
+@define-color volna_hover_inset #c0c2b5;
+@define-color volna_tab_hover #d3d5c9;
+@define-color volna_selected #c2d3c3;
+@define-color volna_selected_soft #d9e1d5;
+
+/* Lines */
+@define-color volna_line #d3d6cc;
+@define-color volna_line_gap #e1e2d9;
+@define-color volna_line_hover #a6afa5;
+
+/* Text and icons */
+@define-color volna_text_primary #1e3a2f;
+@define-color volna_text_secondary #556b60;
+@define-color volna_text_muted #7a8e83;
+@define-color volna_text_on_accent #ffffff;
+@define-color volna_icon_primary #375045;
+@define-color volna_control_border #839187;
+
+/* Accents and semantics */
+@define-color volna_accent #2f7a56;
+@define-color volna_accent_hover #2b6c4d;
+@define-color volna_accent_soft #cddacc;
+@define-color volna_accent_text_hover #296448;
+@define-color volna_error #b8372d;
+@define-color volna_warning_text #765a00;
+@define-color volna_bar_track #d3d6cc;
+@define-color volna_scrollbar #b1b9af;
+@define-color volna_scrollbar_hover #929e94;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #e3e2d6;
+@define-color volna_bg_toolbar_field #f8f7f2;
+@define-color volna_bg_toolbar_invalid #e8d3ca;
+@define-color volna_toolbar_text #1e3a2f;
+@define-color volna_toolbar_icon #375045;
+@define-color volna_toolbar_hover #d8dad1;
+@define-color volna_toolbar_line #d3d6cc;
+
+/* Neutral glyphs ship as #ced0d6 ink. GTK cannot recolour a file-backed SVG,
+   so volna.glyph marks every neutral glyph and this filter brings that ink to
+   the palette's icon token. The saturated folder-filled glyph keeps its own
+   colours. */
+image.volna-icon-on-light {
+  filter: brightness(0.32);
+}
+
+/* On the red close-button hover the ink filter must give way to white. */
+.volna-win-close:hover image {
+  filter: brightness(0) invert(1);
+}

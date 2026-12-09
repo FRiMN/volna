@@ -1,0 +1,55 @@
+/* Half-Life Caged — dark palette after Omarchy C.A.G.E.D.
+   Source: https://github.com/AlxWolfenstein97/omarchy-half-life-caged-theme
+   (permissive notice in the README, Alex Wolfenstein).
+   Prison amber on soot, warning-yellow highlights and fluorescent green
+   terminals; the source artwork and wallpapers are not used. Values are
+   «по мотивам»: the source's 16 ANSI colours are mapped onto the 36 roles.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #12100c;
+@define-color volna_bg_chrome #1a1510;
+@define-color volna_bg_inset #0c0a08;
+@define-color volna_bg_field #0c0a08;
+
+/* States */
+@define-color volna_hover #221c14;
+@define-color volna_hover_strong #2c2418;
+@define-color volna_hover_subtle #17130e;
+@define-color volna_hover_inset #1a1510;
+@define-color volna_tab_hover #1a1510;
+@define-color volna_selected #2a2016;
+@define-color volna_selected_soft #221a11;
+
+/* Lines */
+@define-color volna_line #2a2016;
+@define-color volna_line_gap #080604;
+@define-color volna_line_hover #3c3020;
+
+/* Text and icons */
+@define-color volna_text_primary #f0e8d0;
+@define-color volna_text_secondary #b8a888;
+@define-color volna_text_muted #8a7a68;
+@define-color volna_text_on_accent #1a0e04;
+@define-color volna_icon_primary #d4c8b0;
+@define-color volna_control_border #8a7a68;
+
+/* Accents and semantics */
+@define-color volna_accent #e85800;
+@define-color volna_accent_hover #ff7a1f;
+@define-color volna_accent_soft #3a1c08;
+@define-color volna_accent_text_hover #ff9a4d;
+@define-color volna_error #ff6b60;
+@define-color volna_warning_text #f0c040;
+@define-color volna_bar_track #2a2016;
+@define-color volna_scrollbar #4a3c28;
+@define-color volna_scrollbar_hover #6a5840;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #1a1510;
+@define-color volna_bg_toolbar_field #0c0a08;
+@define-color volna_bg_toolbar_invalid #3a1a14;
+@define-color volna_toolbar_text #f0e8d0;
+@define-color volna_toolbar_icon #d4c8b0;
+@define-color volna_toolbar_hover #221c14;
+@define-color volna_toolbar_line #2a2016;

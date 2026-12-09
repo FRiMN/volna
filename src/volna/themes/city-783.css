@@ -1,0 +1,54 @@
+/* City 783 — dark palette after Omarchy City 783.
+   Source: https://github.com/OldJobobo/omarchy-city-783-theme (licence not stated, OldJobobo).
+   A dark cyber-dystopia sci-fi theme: red signal on graphite.
+   Values are «по мотивам»: the source's roles are mapped onto the 36 roles of
+   theme.css; no artwork or wallpapers are used.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #181a1f;
+@define-color volna_bg_chrome #20232a;
+@define-color volna_bg_inset #101216;
+@define-color volna_bg_field #101216;
+
+/* States */
+@define-color volna_hover #32343a;
+@define-color volna_hover_strong #5a5d64;
+@define-color volna_hover_subtle #25272c;
+@define-color volna_hover_inset #2b2e32;
+@define-color volna_tab_hover #34373e;
+@define-color volna_selected #432325;
+@define-color volna_selected_soft #2d1e22;
+
+/* Lines */
+@define-color volna_line #2f3136;
+@define-color volna_line_gap #23252b;
+@define-color volna_line_hover #52545a;
+
+/* Text and icons */
+@define-color volna_text_primary #b9bec6;
+@define-color volna_text_secondary #6a707a;
+@define-color volna_text_muted #4d525a;
+@define-color volna_text_on_accent #ffffff;
+@define-color volna_icon_primary #a6aab2;
+@define-color volna_control_border #6c6f76;
+
+/* Accents and semantics */
+@define-color volna_accent #ca3f37;
+@define-color volna_accent_hover #c65b56;
+@define-color volna_accent_soft #382123;
+@define-color volna_accent_text_hover #c46b69;
+@define-color volna_error #e53939;
+@define-color volna_warning_text #d24d40;
+@define-color volna_bar_track #2f3136;
+@define-color volna_scrollbar #484b51;
+@define-color volna_scrollbar_hover #60646a;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #20232a;
+@define-color volna_bg_toolbar_field #101216;
+@define-color volna_bg_toolbar_invalid #371f23;
+@define-color volna_toolbar_text #b9bec6;
+@define-color volna_toolbar_icon #a6aab2;
+@define-color volna_toolbar_hover #32343a;
+@define-color volna_toolbar_line #2f3136;

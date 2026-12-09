@@ -1,0 +1,54 @@
+/* Bauhaus — dark palette after Omarchy Bauhaus (mwaltzer).
+   Source: https://github.com/mwaltzer/omarchy-bauhaus-theme (MIT, mcw).
+   Cool slate surfaces with warm coral and sand accents; the palette was
+   extracted from the source's backgrounds, which are not used here. Values
+   are «по мотивам»: coral is the accent, sand the warning, slate the ground.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #101318;
+@define-color volna_bg_chrome #161b22;
+@define-color volna_bg_inset #222733;
+@define-color volna_bg_field #10151c;
+
+/* States */
+@define-color volna_hover #222733;
+@define-color volna_hover_strong #2b3040;
+@define-color volna_hover_subtle #1a202a;
+@define-color volna_hover_inset #171c25;
+@define-color volna_tab_hover #191f27;
+@define-color volna_selected #2b3040;
+@define-color volna_selected_soft #1f2530;
+
+/* Lines */
+@define-color volna_line #222733;
+@define-color volna_line_gap #0b0e12;
+@define-color volna_line_hover #333a49;
+
+/* Text and icons */
+@define-color volna_text_primary #eaeff5;
+@define-color volna_text_secondary #c6ced8;
+@define-color volna_text_muted #98a0ae;
+@define-color volna_text_on_accent #101318;
+@define-color volna_icon_primary #c6ced8;
+@define-color volna_control_border #98a0ae;
+
+/* Accents and semantics */
+@define-color volna_accent #e37b66;
+@define-color volna_accent_hover #ee8b78;
+@define-color volna_accent_soft #33231f;
+@define-color volna_accent_text_hover #f0a08e;
+@define-color volna_error #e06c55;
+@define-color volna_warning_text #e7a46f;
+@define-color volna_bar_track #2b3040;
+@define-color volna_scrollbar #3a3f4c;
+@define-color volna_scrollbar_hover #5e738b;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #161b22;
+@define-color volna_bg_toolbar_field #10151c;
+@define-color volna_bg_toolbar_invalid #33201c;
+@define-color volna_toolbar_text #eaeff5;
+@define-color volna_toolbar_icon #c6ced8;
+@define-color volna_toolbar_hover #222733;
+@define-color volna_toolbar_line #222733;

@@ -1,0 +1,55 @@
+/* Bellerophon — dark palette after Omarchy Bellerophon.
+   Source: https://github.com/janooh37-hue/omarchy-bellerophon-theme (MIT, Ahmed Al Ali).
+   Deep Aegean blue, marble type and a restrained periwinkle accent. The
+   sixteen source wallpapers and the lock-screen art are not used. Values are
+   «по мотивам»: the surface ramp is rebuilt for the 36 roles, the accent and
+   text are taken from the source.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #0b0d15;
+@define-color volna_bg_chrome #171a23;
+@define-color volna_bg_inset #10131b;
+@define-color volna_bg_field #080a10;
+
+/* States */
+@define-color volna_hover #23252c;
+@define-color volna_hover_strong #2e3140;
+@define-color volna_hover_subtle #12151d;
+@define-color volna_hover_inset #13161f;
+@define-color volna_tab_hover #12151d;
+@define-color volna_selected #23252c;
+@define-color volna_selected_soft #1b1e27;
+
+/* Lines */
+@define-color volna_line #23252c;
+@define-color volna_line_gap #06070b;
+@define-color volna_line_hover #33364a;
+
+/* Text and icons */
+@define-color volna_text_primary #dbc6b3;
+@define-color volna_text_secondary #a49586;
+@define-color volna_text_muted #7f8088;
+@define-color volna_text_on_accent #0b0d15;
+@define-color volna_icon_primary #c9bba9;
+@define-color volna_control_border #8b8175;
+
+/* Accents and semantics */
+@define-color volna_accent #94a3ce;
+@define-color volna_accent_hover #aab8dd;
+@define-color volna_accent_soft #1d2333;
+@define-color volna_accent_text_hover #b9c8ff;
+@define-color volna_error #d1988c;
+@define-color volna_warning_text #c1b798;
+@define-color volna_bar_track #23252c;
+@define-color volna_scrollbar #3a3d4a;
+@define-color volna_scrollbar_hover #565a6c;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #080a10;
+@define-color volna_bg_toolbar_field #06070b;
+@define-color volna_bg_toolbar_invalid #2a1a1c;
+@define-color volna_toolbar_text #dbc6b3;
+@define-color volna_toolbar_icon #c9bba9;
+@define-color volna_toolbar_hover #23252c;
+@define-color volna_toolbar_line #23252c;

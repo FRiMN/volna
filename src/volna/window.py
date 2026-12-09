@@ -26,7 +26,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from enum import Enum
 from functools import partial
 from pathlib import Path
@@ -46,6 +46,7 @@ from .display import (  # noqa: E402
     BUILTIN_PRESETS,
     DEFAULT_CAPABILITIES,
     DEFAULT_PRESET_ID,
+    DEFAULT_THEME,
     LEFT_SECTIONS,
     ColumnWidths,
     MemoryPresetStore,
@@ -97,7 +98,14 @@ from .view_panel.preset_dialogs import (  # noqa: E402
 from .view_panel.presets import PresetsSection  # noqa: E402
 from .views.format import format_counters, format_size  # noqa: E402
 from .views.item import ListingItem  # noqa: E402
-from .widgets import hbox, icon_button, icon_stub, label, vbox  # noqa: E402
+from .widgets import (  # noqa: E402
+    dismiss_on_outside_click,
+    hbox,
+    icon_button,
+    icon_stub,
+    label,
+    vbox,
+)
 
 _POINTER_CURSOR = Gdk.Cursor.new_from_name("pointer", None)
 
@@ -338,6 +346,16 @@ class PathContextMenu(_PathMenu):
         self.popup()
 
 
+def _popovers(root: Gtk.Widget) -> Iterator[Gtk.Popover]:
+    """Every popover already built under ``root``, at any depth."""
+    child = root.get_first_child()
+    while child is not None:
+        if isinstance(child, Gtk.Popover):
+            yield child
+        yield from _popovers(child)
+        child = child.get_next_sibling()
+
+
 class MainWindow(Gtk.ApplicationWindow):
     """Main Volna window: chrome, header band, empty panels."""
 
@@ -352,7 +370,7 @@ class MainWindow(Gtk.ApplicationWindow):
         settings_store: ViewSettingsStore,
         initial_columns: ColumnWidths | None = None,
         initial_panels: PanelState | None = None,
-        initial_theme: Theme = Theme.DARK,
+        initial_theme: Theme = DEFAULT_THEME,
         theme_manager: ThemeManager | None = None,
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
         startup_issues: tuple[str, ...] = (),
@@ -436,6 +454,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._restore_dialog = RestoreDialog(self)
         self._empty_dialog = EmptyTrashDialog(self)
         self._settings_window: SettingsWindow | None = None
+        self._guarded_popovers: set[Gtk.Popover] = set()
         self._view_panel = self._create_view_panel()
         self._journal_panel = JournalPanel(
             self._journal, parent=self, on_message=self._show_status_note
@@ -444,6 +463,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._install_actions()
         self.set_child(self._content())
+        self._install_popover_guard()
         self.connect("close-request", self._on_close_request)
         self._open_tab(Path(start_path) if start_path is not None else Path.home())
         self._install_trash_monitor()
@@ -628,7 +648,32 @@ class MainWindow(Gtk.ApplicationWindow):
         self._report_preset_saved(f"Пресет сохранён: {saved.name}")
         return None
 
+    def _install_popover_guard(self) -> None:
+        """Close the modeless settings window when a main-window popup opens.
+
+        A Gtk.Popover takes a seat grab; while it is open, a click on the
+        separate settings toplevel is swallowed by the grab, so neither the
+        popup nor the settings window can be closed with the mouse. The
+        settings window therefore yields to a popup: it is modeless while the
+        user browses, but one popup surface at a time. Popovers are built
+        lazily (group context menus), so the walk repeats whenever the settings
+        window opens.
+        """
+        for popover in _popovers(self):
+            if popover in self._guarded_popovers:
+                continue
+            popover.connect("show", self._on_main_popover_show)
+            if popover is not self._view_panel.popover:
+                dismiss_on_outside_click(popover)
+            self._guarded_popovers.add(popover)
+
+    def _on_main_popover_show(self, _popover: Gtk.Popover) -> None:
+        settings = self._settings_window
+        if settings is not None and settings.get_visible():
+            settings.close()
+
     def _open_settings(self) -> None:
+        self._install_popover_guard()
         if self._settings_window is None:
             self._settings_window = SettingsWindow(
                 self, theme=self._theme, on_theme_change=self._apply_theme
@@ -643,7 +688,7 @@ class MainWindow(Gtk.ApplicationWindow):
             return
 
         self._theme = theme
-        _LOG.info("theme changed to %s", theme.value)
+        _LOG.info("theme changed to %s", theme.id)
         if self._theme_manager is not None:
             self._theme_manager.apply(theme)
         if self._active_tab is not None:

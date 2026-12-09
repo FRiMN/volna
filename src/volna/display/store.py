@@ -19,7 +19,7 @@ from typing import Protocol
 from .column_widths import ColumnWidths
 from .files import preserve_invalid, write_atomically
 from .panels import PanelState
-from .settings import DEFAULT_THEME, Theme, ViewSettings
+from .settings import DEFAULT_THEME, Theme, ViewSettings, theme_from_value
 
 SCHEMA_VERSION = 1
 
@@ -205,7 +205,7 @@ class JsonViewSettingsStore:
 
         # Theme is independent of the view: a file whose view block is missing
         # or unusable still carries the user's appearance choice.
-        theme = Theme.from_value(raw.get("theme"))
+        theme = theme_from_value(raw.get("theme"))
         view_raw = raw.get("view")
         if not isinstance(view_raw, Mapping):
             return SettingsDocument(
@@ -251,7 +251,7 @@ def _encode(
 ) -> str:
     document = {
         "schema_version": SCHEMA_VERSION,
-        "theme": theme.value,
+        "theme": theme.id,
         "view": view.to_mapping(),
         "columns": columns.to_mapping(),
         "panels": panels.to_mapping(),

@@ -12,6 +12,8 @@ from volna.core import SortKey
 from volna.display import (
     DATE_MIN_WIDTH,
     SCHEMA_VERSION,
+    THEMES,
+    THEMES_BY_ID,
     ColumnWidths,
     Grouping,
     JsonViewSettingsStore,
@@ -23,6 +25,9 @@ from volna.display import (
     ViewSettings,
     create_store,
 )
+
+DARK = THEMES_BY_ID["dark"]
+LIGHT = THEMES_BY_ID["light"]
 
 RUNNING_AS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
 
@@ -104,9 +109,7 @@ def test_round_trip_keeps_the_full_snapshot(tmp_path: Path) -> None:
     panels = PanelState(left_open=False, left_section="devices", bottom_open=True)
     paths = _paths(tmp_path)
 
-    assert (
-        JsonViewSettingsStore(paths).save(settings, columns, panels, Theme.DARK) is True
-    )
+    assert JsonViewSettingsStore(paths).save(settings, columns, panels, DARK) is True
 
     document = JsonViewSettingsStore(paths).load()
     assert document.view == settings
@@ -135,13 +138,31 @@ def test_theme_round_trips_as_an_application_setting(tmp_path: Path) -> None:
 
     assert (
         JsonViewSettingsStore(paths).save(
-            ViewSettings(), ColumnWidths(), PanelState(), Theme.LIGHT
+            ViewSettings(), ColumnWidths(), PanelState(), LIGHT
         )
         is True
     )
 
-    assert JsonViewSettingsStore(paths).load().theme is Theme.LIGHT
+    assert JsonViewSettingsStore(paths).load().theme is LIGHT
     assert json.loads(paths.file.read_text(encoding="utf-8"))["theme"] == "light"
+
+
+@pytest.mark.parametrize("theme", THEMES, ids=[theme.id for theme in THEMES])
+def test_every_theme_round_trips_as_an_application_setting(
+    tmp_path: Path, theme: Theme
+) -> None:
+    """The settings file carries the palette as a plain value, whatever it is."""
+    paths = _paths(tmp_path)
+
+    assert (
+        JsonViewSettingsStore(paths).save(
+            ViewSettings(), ColumnWidths(), PanelState(), theme
+        )
+        is True
+    )
+
+    assert JsonViewSettingsStore(paths).load().theme is theme
+    assert json.loads(paths.file.read_text(encoding="utf-8"))["theme"] == theme.id
 
 
 def test_a_file_without_theme_opens_in_the_dark_theme(tmp_path: Path) -> None:
@@ -149,7 +170,7 @@ def test_a_file_without_theme_opens_in_the_dark_theme(tmp_path: Path) -> None:
     paths = _paths(tmp_path)
     _write_document(paths, {"schema_version": SCHEMA_VERSION, "view": {}})
 
-    assert JsonViewSettingsStore(paths).load().theme is Theme.DARK
+    assert JsonViewSettingsStore(paths).load().theme is DARK
 
 
 def test_unknown_theme_degrades_to_dark(tmp_path: Path) -> None:
@@ -158,7 +179,7 @@ def test_unknown_theme_degrades_to_dark(tmp_path: Path) -> None:
         paths, {"schema_version": SCHEMA_VERSION, "theme": "sepia", "view": {}}
     )
 
-    assert JsonViewSettingsStore(paths).load().theme is Theme.DARK
+    assert JsonViewSettingsStore(paths).load().theme is DARK
 
 
 def test_a_file_without_show_full_names_reads_as_cut(tmp_path: Path) -> None:
@@ -270,7 +291,7 @@ def test_save_creates_the_settings_directory(tmp_path: Path) -> None:
 
     assert (
         JsonViewSettingsStore(paths).save(
-            ViewSettings(), ColumnWidths(), PanelState(), Theme.DARK
+            ViewSettings(), ColumnWidths(), PanelState(), DARK
         )
         is True
     )
@@ -292,7 +313,7 @@ def test_corrupt_json_degrades_and_is_preserved_on_next_save(tmp_path: Path) -> 
     assert paths.file.read_bytes() == corrupt
 
     replacement = ViewSettings(sort_key=SortKey.NAME, zoom=80)
-    assert store.save(replacement, ColumnWidths(), PanelState(), Theme.DARK) is True
+    assert store.save(replacement, ColumnWidths(), PanelState(), DARK) is True
 
     backups = list(paths.directory.glob("settings.json.invalid-*"))
     assert len(backups) == 1
@@ -384,7 +405,7 @@ def test_save_is_atomic_and_leaves_no_temporary_files(tmp_path: Path) -> None:
 
     assert (
         JsonViewSettingsStore(paths).save(
-            ViewSettings(), ColumnWidths(), PanelState(), Theme.DARK
+            ViewSettings(), ColumnWidths(), PanelState(), DARK
         )
         is True
     )
@@ -407,12 +428,12 @@ def test_save_is_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 
     monkeypatch.setattr(tempfile, "mkstemp", counting_mkstemp)
 
-    assert store.save(settings, ColumnWidths(), PanelState(), Theme.DARK) is True
+    assert store.save(settings, ColumnWidths(), PanelState(), DARK) is True
     payload = paths.file.read_bytes()
     modified = paths.file.stat().st_mtime_ns
     time.sleep(0.02)
 
-    assert store.save(settings, ColumnWidths(), PanelState(), Theme.DARK) is True
+    assert store.save(settings, ColumnWidths(), PanelState(), DARK) is True
 
     assert paths.file.read_bytes() == payload
     assert paths.file.stat().st_mtime_ns == modified
@@ -424,9 +445,7 @@ def test_read_only_directory_saves_nothing_but_still_loads(tmp_path: Path) -> No
     paths = _paths(tmp_path)
     settings = ViewSettings(sort_key=SortKey.SIZE, zoom=70)
     assert (
-        JsonViewSettingsStore(paths).save(
-            settings, ColumnWidths(), PanelState(), Theme.DARK
-        )
+        JsonViewSettingsStore(paths).save(settings, ColumnWidths(), PanelState(), DARK)
         is True
     )
     before = paths.file.read_bytes()
@@ -436,7 +455,7 @@ def test_read_only_directory_saves_nothing_but_still_loads(tmp_path: Path) -> No
         assert JsonViewSettingsStore(paths).load().view == settings
         assert (
             JsonViewSettingsStore(paths).save(
-                ViewSettings(), ColumnWidths(), PanelState(), Theme.DARK
+                ViewSettings(), ColumnWidths(), PanelState(), DARK
             )
             is False
         )
@@ -465,10 +484,10 @@ def test_memory_store_round_trip() -> None:
 
     replacement = ViewSettings(zoom=10)
     panels = PanelState(left_open=False, left_section="history", bottom_open=True)
-    assert store.save(replacement, ColumnWidths(), panels, Theme.LIGHT) is True
+    assert store.save(replacement, ColumnWidths(), panels, LIGHT) is True
     assert store.load().view == replacement
     assert store.load().panels == panels
-    assert store.load().theme is Theme.LIGHT
+    assert store.load().theme is LIGHT
     assert store.load().issues == ("note",)
 
 
@@ -482,7 +501,7 @@ def test_create_store_without_paths_returns_memory_store() -> None:
             ViewSettings(sort_key=SortKey.SIZE),
             ColumnWidths(),
             PanelState(),
-            Theme.DARK,
+            DARK,
         )
         is True
     )
@@ -495,7 +514,7 @@ def test_create_store_with_paths_returns_json_store(tmp_path: Path) -> None:
     store = create_store(paths)
 
     assert isinstance(store, JsonViewSettingsStore)
-    assert store.save(settings, ColumnWidths(), PanelState(), Theme.DARK) is True
+    assert store.save(settings, ColumnWidths(), PanelState(), DARK) is True
     assert JsonViewSettingsStore(paths).load().view == settings
 
 
@@ -514,7 +533,7 @@ def test_newer_schema_file_is_not_overwritten(tmp_path: Path) -> None:
     store = JsonViewSettingsStore(paths)
 
     assert store.load().issues
-    assert store.save(ViewSettings(), ColumnWidths(), PanelState(), Theme.DARK) is False
+    assert store.save(ViewSettings(), ColumnWidths(), PanelState(), DARK) is False
     assert paths.file.read_bytes() == before
 
 

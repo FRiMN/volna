@@ -1,0 +1,54 @@
+/* Darkula — dark palette after Omarchy Darkula.
+   Source: https://github.com/sebday/omarchy-darkula-theme (licence not stated, Sebastien Day).
+   A dark Dracula variant: deep blue night, cyan and pink.
+   Values are «по мотивам»: the source's roles are mapped onto the 36 roles of
+   theme.css; no artwork or wallpapers are used.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #0a0e19;
+@define-color volna_bg_chrome #282a36;
+@define-color volna_bg_inset #080a12;
+@define-color volna_bg_field #080a12;
+
+/* States */
+@define-color volna_hover #30333c;
+@define-color volna_hover_strong #6c6e73;
+@define-color volna_hover_subtle #1d212a;
+@define-color volna_hover_inset #2e3036;
+@define-color volna_tab_hover #43444e;
+@define-color volna_selected #294350;
+@define-color volna_selected_soft #192834;
+
+/* Lines */
+@define-color volna_line #2b2f37;
+@define-color volna_line_gap #1b1e28;
+@define-color volna_line_hover #5e6166;
+
+/* Text and icons */
+@define-color volna_text_primary #f8f8f2;
+@define-color volna_text_secondary #6272a4;
+@define-color volna_text_muted #434f73;
+@define-color volna_text_on_accent #000000;
+@define-color volna_icon_primary #dbdcd8;
+@define-color volna_control_border #86888a;
+
+/* Accents and semantics */
+@define-color volna_accent #8be9fd;
+@define-color volna_accent_hover #a3ecfb;
+@define-color volna_accent_soft #213542;
+@define-color volna_accent_text_hover #b1eef9;
+@define-color volna_error #ff5555;
+@define-color volna_warning_text #f1fa8c;
+@define-color volna_bar_track #2b2f37;
+@define-color volna_scrollbar #51545a;
+@define-color volna_scrollbar_hover #75777b;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #282a36;
+@define-color volna_bg_toolbar_field #080a12;
+@define-color volna_bg_toolbar_invalid #2f1922;
+@define-color volna_toolbar_text #f8f8f2;
+@define-color volna_toolbar_icon #dbdcd8;
+@define-color volna_toolbar_hover #30333c;
+@define-color volna_toolbar_line #2b2f37;

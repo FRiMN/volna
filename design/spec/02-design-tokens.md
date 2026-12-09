@@ -53,7 +53,7 @@
 
 ## 2. Светлая тема (боевая, переключается в настройках)
 
-Источник — `design/artifacts/variant-b.html`, блок `html[data-theme="light"]`. В продукте реализована в `src/volna/palette-light.css`; тёмная остаётся темой по умолчанию (решение [product/light-theme-switch](../decisions/product/light-theme-switch.md)).
+Источник — `design/artifacts/variant-b.html`, блок `html[data-theme="light"]`. В продукте реализована в `src/volna/themes/light.css`; тёмная остаётся темой по умолчанию (решение [product/light-theme-switch](../decisions/product/light-theme-switch.md)).
 
 | Токен | HEX | Роль |
 |---|---|---|
@@ -77,6 +77,58 @@
 | `--error` / `--warning` / `--success` | `#db3b4b` / `#e6a817` / `#208a3c` | семантика |
 
 В отличие от B, в C **шапка окна следует теме**: в светлой теме тулбар использует `--bg-chrome` (`#f7f8fa`), поле пути — `--bg-field` (`#ffffff`); в тёмной остаются `#2b2d30` и `#26282d`. Нейтральные глифы в светлой теме получают класс `volna-icon-on-light` и темнеют до `--icon-primary`; синяя папка `folder-filled` сохраняет свои цвета.
+
+## 2.1. Темы-палитры по мотивам внешних тем
+
+С 2026-12-09 в настройках сорок одна тема: собственная тёмная и светлая (выше) и тридцать девять палитр по мотивам внешних тем (решение [product/theme-palettes](../decisions/product/theme-palettes.md)): тридцать пять Omarchy — Aquarelle, три Bauhaus, Bebop, Berserk 1997, Bellerophon, Bubblegum, Catch the Rainbow, три Cthulhu, Half-Life C.A.G.E.D., Clarity, City 783, Crème Brûlée, Darcula, Daft Punk, Darkula, Dionysus, Dracula, Dream Bureaucracy, Dream of the Red Chamber, Flat Dracula, Focus Light, Fuchsblau, Giants, TheGreek, Gruvbox Material, Gruvbox Lady, Hacker News, Haven, Hermarchy, Jade Crane Light и Kirisame — и четыре Catppuccin: Latte, Frappé, Macchiato, Mocha. В списке настроек темы разделены на группы «Тёмные» и «Светлые». Палитры — «по мотивам», а не побайтовый порт: у Omarchy-тем — терминальные ANSI-цвета и обои, у Catppuccin — 26 именованных цветов флейвора, у «Волны» — 36 ролей и только цвета. Общие правила раскладки: `background` → `--bg-canvas`, `dark_background`/`lighter_background` → `--bg-chrome`/`--bg-inset`, `foreground` → `--text-primary`, `selection` → `--row-selected`, `accent` → `--accent`, `red` → `--error`, `yellow` → `--warning-text`; hover, линии и поля достраиваются под роль и контраст (спека 08 §1). Фоновые изображения исходных тем не используются.
+
+Свойства тем (метка, тип, источник) — не код, а записи `src/volna/themes/manifest.toml`; порядок записей задаёт порядок списка, `id` — и значение `settings.json`, и суффикс файла палитры ([product/theme-manifest](../decisions/product/theme-manifest.md)). Полные значения — в `src/volna/themes/<id>.css`; каждая запись обязана иметь файл палитры, а файл — определить ровно те 36 токенов, которые использует `theme.css` (проверяет `tests/test_theme.py`). Таблица ниже — идентификаторы, характерные цвета и источники; значения в CSS первичны.
+
+| Тема | `theme` | Тип | Характер | Источник |
+|---|---|---|---|---|
+| Тёмная | `dark` | тёмная | C: графит, синий акцент | собственная |
+| Светлая | `light` | светлая | B: белый, синий акцент | собственная |
+| Aquarelle | `aquarelle` | светлая | бумага `#f1ece2`, slate `#2d3440`, синий `#48668b` | [itscallssh/omarchy-aquarelle-theme](https://github.com/itscallssh/omarchy-aquarelle-theme), Saman Shirdel |
+| Bauhaus Dessau | `bauhaus-dessau` | светлая | крем `#ede6d6`, чернила `#16161a`, красный `#c8312c` | [elwoodradley/omarchy-bauhaus-dessau-theme](https://github.com/elwoodradley/omarchy-bauhaus-dessau-theme), Lucas Wood |
+| Bauhaus Weimar | `bauhaus-weimar` | тёмная | чернила `#18181c`, крем `#ede6d6`, красный `#e04a3f` | [elwoodradley/omarchy-bauhaus-weimar-theme](https://github.com/elwoodradley/omarchy-bauhaus-weimar-theme), Lucas Wood |
+| Bauhaus | `bauhaus` | тёмная | slate `#101318`, коралл `#e37b66`, песок `#e0a568` | [mwaltzer/omarchy-bauhaus-theme](https://github.com/mwaltzer/omarchy-bauhaus-theme), mcw |
+| Bebop | `bebop` | тёмная | ночь `#12161e`, крем `#e3d5b8`, горчица `#e8a93a` | [dalejandrot/omarchy-bebop-theme](https://github.com/dalejandrot/omarchy-bebop-theme), dalejandrot |
+| Berserk 1997 | `berserk-1997` | тёмная | уголь `#110f0d`, тан `#d3c9b0`, кровь `#c0402d` | [gustavohariel/omarchy-berserk-1997-theme](https://github.com/gustavohariel/omarchy-berserk-1997-theme), Gustavo Hariel |
+| Bellerophon | `bellerophon` | тёмная | эгейский `#0b0d15`, мрамор `#dbc6b3`, голубой `#94a3ce` | [janooh37-hue/omarchy-bellerophon-theme](https://github.com/janooh37-hue/omarchy-bellerophon-theme), Ahmed Al Ali |
+| Bubblegum | `bubblegum` | светлая | розовая бумага `#fff4f8`, слива `#4a2a4e`, ягода `#d6336c` | [peterholko/omarchy-bubblegum-theme](https://github.com/peterholko/omarchy-bubblegum-theme), Peter Holko |
+| Catch the Rainbow | `catch-the-rainbow` | светлая | лаванда `#b8bfce`, индиго `#252e42`, синий `#2b477f` | [agriby-chaniago/omarchy-catch-the-rainbow-theme](https://github.com/agriby-chaniago/omarchy-catch-the-rainbow-theme), Agriby D. Chaniago |
+| Cthulhu: Colour Out of Space | `cthulhu-colour-out-of-space` | тёмная | фиалковый мрак `#0e0a14`, дым `#dcd3e8`, цвет `#a97cf5` | [sonderbydk/omarchy-cthulhu-colour-out-of-space-theme](https://github.com/sonderbydk/omarchy-cthulhu-colour-out-of-space-theme), Peter Sønderby-Wagner |
+| Cthulhu: Deep One | `cthulhu-deep-one` | тёмная | чёрная вода `#0a1210`, зелёный свет `#43d68c`, фиалка `#a06ee8` | [sonderbydk/omarchy-cthulhu-deep-one-theme](https://github.com/sonderbydk/omarchy-cthulhu-deep-one-theme), Peter Sønderby-Wagner |
+| Cthulhu: R'lyeh | `cthulhu-rlyeh` | тёмная | абиссаль `#070d14`, циан `#3fb6d9`, камень `#1a2a44` | [sonderbydk/omarchy-cthulhu-rlyeh-theme](https://github.com/sonderbydk/omarchy-cthulhu-rlyeh-theme), Peter Sønderby-Wagner |
+| Half-Life Caged | `half-life-caged` | тёмная | сажа `#12100c`, янтарь `#e85800`, предупреждение `#f0c040` | [AlxWolfenstein97/omarchy-half-life-caged-theme](https://github.com/AlxWolfenstein97/omarchy-half-life-caged-theme), Alex Wolfenstein |
+| Catppuccin Latte | `catppuccin-latte` | светлая | латте `#eff1f5`, текст `#4c4f69`, mauve `#8839ef` | [catppuccin.com/palette](https://catppuccin.com/palette/), Catppuccin |
+| Catppuccin Frappé | `catppuccin-frappe` | тёмная | frappé `#303446`, текст `#c6d0f5`, mauve `#ca9ee6` | [catppuccin.com/palette](https://catppuccin.com/palette/), Catppuccin |
+| Catppuccin Macchiato | `catppuccin-macchiato` | тёмная | macchiato `#24273a`, текст `#cad3f5`, mauve `#c6a0f6` | [catppuccin.com/palette](https://catppuccin.com/palette/), Catppuccin |
+| Catppuccin Mocha | `catppuccin-mocha` | тёмная | mocha `#1e1e2e`, текст `#cdd6f4`, mauve `#cba6f7` | [catppuccin.com/palette](https://catppuccin.com/palette/), Catppuccin |
+| Clarity | `clarity` | светлая | тёплый off-white `#f2efe8`, near-black `#1c1b19`, teal `#1a5a70` | [88srzh/omarchy-clarity-theme](https://github.com/88srzh/omarchy-clarity-theme), srzh |
+| City 783 | `city-783` | тёмная | графит `#181a1f`, красный `#ca3f37`, серебро `#b9bec6` | [OldJobobo/omarchy-city-783-theme](https://github.com/OldJobobo/omarchy-city-783-theme), OldJobobo |
+| Crème Brûlée | `creme-brulee` | светлая | крем `#f7f4ed`, зелёный `#3f7347`, чернила `#2d332d` | [AdamIshbib/omarchy-creme-brulee-theme](https://github.com/AdamIshbib/omarchy-creme-brulee-theme), Adam Ishbib |
+| Darcula | `darcula` | тёмная | уголь `#2b2b2b`, оранжевый `#ce7933`, голубой `#6897bb` | [noahljungberg/omarchy-darcula-theme](https://github.com/noahljungberg/omarchy-darcula-theme), Noah |
+| Daft Punk | `daft-punk` | тёмная | почти чёрный `#0f0d10`, золото `#e2b857`, серебро `#c4d3e6` | [eliasib13/omarchy-daft-punk-theme](https://github.com/eliasib13/omarchy-daft-punk-theme), Eliasib García |
+| Darkula | `darkula` | тёмная | ночь `#0a0e19`, циан `#8be9fd`, розовый `#ff79c6` | [sebday/omarchy-darkula-theme](https://github.com/sebday/omarchy-darkula-theme), Sebastien Day |
+| Dionysus | `dionysus` | тёмная | slate `#282c34`, неон `#9cdef2`, nord-синий `#88c0d0` | [joeyvigil/omarchy-dionysus-theme](https://github.com/joeyvigil/omarchy-dionysus-theme), Joseph Vigil |
+| Dracula | `dracula` | тёмная | уголь `#282a36`, циан `#8be9fd`, фиолет `#bd93f9` | [catlee/omarchy-dracula-theme](https://github.com/catlee/omarchy-dracula-theme), Chris AtLee |
+| Dream Bureaucracy | `dream-bureaucracy` | светлая | пыльный беж `#e5ddcc`, чернила `#333432`, красный `#a5453a` | [leaflessbranch/omarchy-dream-bureaucracy-theme](https://github.com/leaflessbranch/omarchy-dream-bureaucracy-theme), Eddie |
+| Dream of the Red Chamber | `dream-of-the-red-chamber` | светлая | бумага `#f8f1e3`, чернила `#342b27`, красный `#a7353a` | [beijingrong/omarchy-dream-of-the-red-chamber-theme](https://github.com/beijingrong/omarchy-dream-of-the-red-chamber-theme), beijingrong |
+| Flat Dracula | `flat-dracula` | тёмная | уголь `#282a36`, фиолет `#bd93f9`, розовый `#ff79c6` | [OldJobobo/omarchy-flat-dracula-theme](https://github.com/OldJobobo/omarchy-flat-dracula-theme), OldJobobo |
+| Focus Light | `focus-light` | светлая | белый `#ffffff`, синий `#005fb8`, серый `#3b3b3b` | [felipeazvedo/omarchy-focus-light-theme](https://github.com/felipeazvedo/omarchy-focus-light-theme), Felipe Azevedo |
+| Fuchsblau | `fuchsblau` | тёмная | navy `#1a2234`, teal `#4dd6c8`, fuchsia `#f0a060` | [fuchsblau/omarchy-fuchsblau-theme](https://github.com/fuchsblau/omarchy-fuchsblau-theme), Matthias Nitsch |
+| Giants | `giants` | тёмная | сепия `#27241f`, бронза `#a28277`, крем `#e1d5c2` | [dhh/omarchy-giants-theme](https://github.com/dhh/omarchy-giants-theme), David Heinemeier Hansson |
+| TheGreek | `thegreek` | светлая | камень `#d0d0c8`, оранжевый `#b1441e`, чернила `#242424` | [HANCORE-linux/omarchy-thegreek-theme](https://github.com/HANCORE-linux/omarchy-thegreek-theme), HANCORE |
+| Gruvbox Material | `gruvbox-material` | тёмная | `#282828`, оранжевый `#e78a4e`, крем `#d4be98` | [curbol/omarchy-gruvbox-material](https://github.com/curbol/omarchy-gruvbox-material), Curtis |
+| Gruvbox Lady | `gruvbox-lady` | тёмная | `#1d2021`, крем `#d4be98`, `#ddc7a1` | [Sinnohman/omarchy-gruvbox-lady-theme](https://github.com/Sinnohman/omarchy-gruvbox-lady-theme), Sinnohman |
+| Hacker News | `hacker-news` | светлая | newsprint `#f6f6ef`, оранжевый `#e34f00`, `#333333` | [xvvhang/omarchy-hacker-news-theme](https://github.com/xvvhang/omarchy-hacker-news-theme), Alec Xu |
+| Haven | `haven` | светлая | минерал `#eee8da`, медь `#795334`, petroleum `#263d40` | [simoz/omarchy-haven-theme](https://github.com/simoz/omarchy-haven-theme), Simone Merli |
+| Hermarchy | `hermarchy` | тёмная | `#08090a`, cyan `#61d6ff`, `#f1f1ec` | [archer-clawbot/omarchy-hermarchy-theme](https://github.com/archer-clawbot/omarchy-hermarchy-theme), Cody Schuldt |
+| Jade Crane Light | `jade-crane-light` | светлая | `#f0efe6`, jade `#2f7a56`, `#1e3a2f` | [rafalyovson/omarchy-jade-crane-light-theme](https://github.com/rafalyovson/omarchy-jade-crane-light-theme), Rafa Lyóvson |
+| Kirisame | `kirisame` | тёмная | `#232829`, mist blue `#85abbc`, `#dcd6d6` | [othavi0/omarchy-kirisame-theme](https://github.com/othavi0/omarchy-kirisame-theme), Othavio Quiliao |
+
+Все источники — MIT, кроме C.A.G.E.D.: у него в README разрешающая заметка без SPDX-лицензии. Catppuccin-темы следуют стилевому гайду в ролях фона и текста: `Base` — холст, `Mantle`/`Crust` — вторичные панели, `Surface0/1/2` — поля, hover и выбранные строки, `Text`/`Subtext*` — текст, `Base` — текст на акценте. Сознательные отклонения: у «Волны» одна акцентная роль, поэтому ссылки и каретка берут `Mauve`, а выделение текста заливается акцентом вместо `Overlay2` 20–30 %; в Latte предупреждение — затемнённый `Yellow`, потому что `#df8e1d` на `Base` даёт 2.3:1, а гайд ставит читаемость выше. Светлые палитры несут фильтр нейтральных глифов: `#ced0d6` в SVG темнеет через `image.volna-icon-on-light` до иконного токена своей палитры; `folder-filled` сохраняет синие цвета контента. У тёмных фильтра нет. `Theme.is_dark` — не проверка на конкретную тему, а свойство палитры: от него зависят и фильтр, и `gtk-application-prefer-dark-theme`.
 
 ## 3. Палитра варианта A (справочно)
 
@@ -238,4 +290,4 @@
 }
 ```
 
-Полный список — [`tokens.json`](tokens.json); при реализации токены обязаны быть переменными, а не хардкодом по месту.
+Полный список дизайн-токенов — [`tokens.json`](tokens.json); боевые палитры всех сорока одной темы — `src/volna/themes/*.css`, значения палитр первичны в CSS. При реализации токены обязаны быть переменными, а не хардкодом по месту.

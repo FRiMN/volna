@@ -20,6 +20,7 @@ from gi.repository import Gtk  # noqa: E402
 from ..display import ViewCapabilities, ViewSettings  # noqa: E402
 from ..glyph import icon  # noqa: E402
 from ..size import px  # noqa: E402
+from ..widgets import dismiss_on_outside_click  # noqa: E402
 from .controls import footer, section, separator  # noqa: E402
 from .presets import PresetsSection  # noqa: E402
 from .settings import SETTING_FEATURES  # noqa: E402
@@ -65,6 +66,9 @@ class ViewPanel:
         self._button.set_popover(self._popover)
         self._popover.connect("show", self._on_show)
         self._popover.connect("closed", self._on_closed)
+        # A click on the preset menu is delivered to this panel's capture
+        # gesture as a toplevel event; the child menu owns that interaction.
+        dismiss_on_outside_click(self._popover)
         self.sync()
 
     @property

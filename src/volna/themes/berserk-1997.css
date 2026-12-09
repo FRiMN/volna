@@ -1,0 +1,55 @@
+/* Berserk 1997 — dark palette after Omarchy Berserk 1997.
+   Source: https://github.com/gustavohariel/omarchy-berserk-1997-theme (MIT, Gustavo Hariel).
+   Near-black warm ground, weathered tan type and a blood-red signal. The
+   source art is not used. Values are «по мотивам»: the source is darker than
+   the default theme, so the surface ramp is compressed to keep hover and
+   selection distinguishable.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #110f0d;
+@define-color volna_bg_chrome #1d1a17;
+@define-color volna_bg_inset #0c0a09;
+@define-color volna_bg_field #0c0a09;
+
+/* States */
+@define-color volna_hover #26211c;
+@define-color volna_hover_strong #3a1a16;
+@define-color volna_hover_subtle #181512;
+@define-color volna_hover_inset #171411;
+@define-color volna_tab_hover #171411;
+@define-color volna_selected #3a1a16;
+@define-color volna_selected_soft #26120f;
+
+/* Lines */
+@define-color volna_line #33251f;
+@define-color volna_line_gap #080706;
+@define-color volna_line_hover #4a352c;
+
+/* Text and icons */
+@define-color volna_text_primary #d3c9b0;
+@define-color volna_text_secondary #a89d85;
+@define-color volna_text_muted #8a8071;
+@define-color volna_text_on_accent #f4ecdc;
+@define-color volna_icon_primary #c9bfa7;
+@define-color volna_control_border #7d7367;
+
+/* Accents and semantics */
+@define-color volna_accent #c0402d;
+@define-color volna_accent_hover #d0503c;
+@define-color volna_accent_soft #33120e;
+@define-color volna_accent_text_hover #ec7460;
+@define-color volna_error #d0503c;
+@define-color volna_warning_text #c9aa63;
+@define-color volna_bar_track #2e2924;
+@define-color volna_scrollbar #4a423a;
+@define-color volna_scrollbar_hover #6b6054;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #0c0a09;
+@define-color volna_bg_toolbar_field #080706;
+@define-color volna_bg_toolbar_invalid #33120e;
+@define-color volna_toolbar_text #d3c9b0;
+@define-color volna_toolbar_icon #c9bfa7;
+@define-color volna_toolbar_hover #26211c;
+@define-color volna_toolbar_line #33251f;

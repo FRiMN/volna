@@ -1,0 +1,54 @@
+/* Giants — dark palette after Omarchy Giants.
+   Source: https://github.com/dhh/omarchy-giants-theme (licence not stated, David Heinemeier Hansson).
+   Warm sepia on paper: a quiet dark theme.
+   Values are «по мотивам»: the source's roles are mapped onto the 36 roles of
+   theme.css; no artwork or wallpapers are used.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #27241f;
+@define-color volna_bg_chrome #3d3a35;
+@define-color volna_bg_inset #1d1b17;
+@define-color volna_bg_field #1d1b17;
+
+/* States */
+@define-color volna_hover #454039;
+@define-color volna_hover_strong #746d62;
+@define-color volna_hover_subtle #36322c;
+@define-color volna_hover_inset #3c3932;
+@define-color volna_tab_hover #524e47;
+@define-color volna_selected #4c4039;
+@define-color volna_selected_soft #362f2a;
+
+/* Lines */
+@define-color volna_line #413d36;
+@define-color volna_line_gap #34302a;
+@define-color volna_line_hover #696359;
+
+/* Text and icons */
+@define-color volna_text_primary #e1d5c2;
+@define-color volna_text_secondary #a9a092;
+@define-color volna_text_muted #8a857a;
+@define-color volna_text_on_accent #000000;
+@define-color volna_icon_primary #cbc0ae;
+@define-color volna_control_border #888074;
+
+/* Accents and semantics */
+@define-color volna_accent #a28277;
+@define-color volna_accent_hover #b09488;
+@define-color volna_accent_soft #3d352f;
+@define-color volna_accent_text_hover #b89f91;
+@define-color volna_error #b3826a;
+@define-color volna_warning_text #fff2c8;
+@define-color volna_bar_track #413d36;
+@define-color volna_scrollbar #5f5950;
+@define-color volna_scrollbar_hover #7b7468;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #3d3a35;
+@define-color volna_bg_toolbar_field #1d1b17;
+@define-color volna_bg_toolbar_invalid #3c322a;
+@define-color volna_toolbar_text #e1d5c2;
+@define-color volna_toolbar_icon #cbc0ae;
+@define-color volna_toolbar_hover #454039;
+@define-color volna_toolbar_line #413d36;

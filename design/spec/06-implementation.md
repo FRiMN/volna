@@ -144,4 +144,4 @@ python3 design/tools/build_compare.py
 5. Настройки отображения — единый state-объект; сохранение в профиль пользователя.
 6. Статус — реальный канал событий (scan/transfer/ready), а не таймер.
 7. Для доступности: сохранить роли/aria из макета, keyboard-only проход по всем интерактивным элементам.
-8. Light-тема реализована по референсу B, не изобретая новую палитру (`palette-light.css`); переключатель — в окне настроек.
+8. Light-тема реализована по референсу B, не изобретая новую палитру (`themes/light.css`); остальные палитры — по мотивам внешних тем (Omarchy и Catppuccin) ([product/theme-palettes](../decisions/product/theme-palettes.md)), значения — в `src/volna/themes/*.css`. Переключатель — выпадающий список в окне настроек; реестр тем и их свойства — статика `src/volna/themes/manifest.toml` ([product/theme-manifest](../decisions/product/theme-manifest.md)).

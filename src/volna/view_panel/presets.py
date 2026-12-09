@@ -84,6 +84,10 @@ class PresetsSection:
         self._popover = Gtk.Popover()
         self._popover.add_css_class("volna-preset-menu-popover")
         self._popover.set_has_arrow(False)
+        # Align with the field and leave the same 4 px gap as the «Вид» panel:
+        # a menu that overlaps its field reads as a glitch, not a dropdown.
+        self._popover.set_halign(Gtk.Align.START)
+        self._popover.set_offset(0, px(4))
         self._list = Gtk.ListBox()
         self._list.add_css_class("volna-preset-menu")
         # No selection state: the check mark names the current preset, and a
@@ -116,6 +120,10 @@ class PresetsSection:
 
     def widget(self) -> Gtk.Widget:
         return self._container
+
+    @property
+    def popover(self) -> Gtk.Popover:
+        return self._popover
 
     @property
     def menu_open(self) -> bool:

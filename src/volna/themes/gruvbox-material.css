@@ -1,0 +1,54 @@
+/* Gruvbox Material — dark palette after Omarchy Gruvbox Material.
+   Source: https://github.com/curbol/omarchy-gruvbox-material (licence not stated, Curtis).
+   Gruvbox Material hard: warm retro surfaces and orange.
+   Values are «по мотивам»: the source's roles are mapped onto the 36 roles of
+   theme.css; no artwork or wallpapers are used.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #282828;
+@define-color volna_bg_chrome #32302f;
+@define-color volna_bg_inset #1b1b1b;
+@define-color volna_bg_field #1b1b1b;
+
+/* States */
+@define-color volna_hover #44403a;
+@define-color volna_hover_strong #6f6656;
+@define-color volna_hover_subtle #363431;
+@define-color volna_hover_inset #39352f;
+@define-color volna_tab_hover #47423c;
+@define-color volna_selected #564031;
+@define-color volna_selected_soft #3f342d;
+
+/* Lines */
+@define-color volna_line #403d38;
+@define-color volna_line_gap #343230;
+@define-color volna_line_hover #655d50;
+
+/* Text and icons */
+@define-color volna_text_primary #d4be98;
+@define-color volna_text_secondary #a09176;
+@define-color volna_text_muted #928374;
+@define-color volna_text_on_accent #000000;
+@define-color volna_icon_primary #bfac8b;
+@define-color volna_control_border #817662;
+
+/* Accents and semantics */
+@define-color volna_accent #e78a4e;
+@define-color volna_accent_hover #e3955e;
+@define-color volna_accent_soft #4a3a2f;
+@define-color volna_accent_text_hover #e09c68;
+@define-color volna_error #ea6962;
+@define-color volna_warning_text #d8a657;
+@define-color volna_bar_track #403d38;
+@define-color volna_scrollbar #5c554a;
+@define-color volna_scrollbar_hover #756c5a;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #32302f;
+@define-color volna_bg_toolbar_field #1b1b1b;
+@define-color volna_bg_toolbar_invalid #453231;
+@define-color volna_toolbar_text #d4be98;
+@define-color volna_toolbar_icon #bfac8b;
+@define-color volna_toolbar_hover #44403a;
+@define-color volna_toolbar_line #403d38;

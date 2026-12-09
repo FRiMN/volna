@@ -1,0 +1,67 @@
+/* Hacker News — light palette after Omarchy Hacker News.
+   Source: https://github.com/xvvhang/omarchy-hacker-news-theme (licence not stated, Alec Xu).
+   Hacker News light: newsprint cream and the orange signal.
+   Values are «по мотивам»: the source's roles are mapped onto the 36 roles of
+   theme.css; no artwork or wallpapers are used.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #f6f6ef;
+@define-color volna_bg_chrome #ebebe2;
+@define-color volna_bg_inset #dadad0;
+@define-color volna_bg_field #ffffff;
+
+/* States */
+@define-color volna_hover #e2e2dc;
+@define-color volna_hover_strong #aeaea9;
+@define-color volna_hover_subtle #ecece6;
+@define-color volna_hover_inset #c9c9c0;
+@define-color volna_tab_hover #dcdcd4;
+@define-color volna_selected #f1ceb6;
+@define-color volna_selected_soft #f4e2d2;
+
+/* Lines */
+@define-color volna_line #dbdbd5;
+@define-color volna_line_gap #e8e8e2;
+@define-color volna_line_hover #b1b1ac;
+
+/* Text and icons */
+@define-color volna_text_primary #333333;
+@define-color volna_text_secondary #828282;
+@define-color volna_text_muted #a7a7a4;
+@define-color volna_text_on_accent #000000;
+@define-color volna_icon_primary #4a4a4a;
+@define-color volna_control_border #91918d;
+
+/* Accents and semantics */
+@define-color volna_accent #e34f00;
+@define-color volna_accent_hover #bc490b;
+@define-color volna_accent_soft #f3d8c4;
+@define-color volna_accent_text_hover #a54512;
+@define-color volna_error #d94600;
+@define-color volna_warning_text #d94600;
+@define-color volna_bar_track #dbdbd5;
+@define-color volna_scrollbar #bcbcb7;
+@define-color volna_scrollbar_hover #9e9e9a;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #ebebe2;
+@define-color volna_bg_toolbar_field #ffffff;
+@define-color volna_bg_toolbar_invalid #f7e0cb;
+@define-color volna_toolbar_text #333333;
+@define-color volna_toolbar_icon #4a4a4a;
+@define-color volna_toolbar_hover #e2e2dc;
+@define-color volna_toolbar_line #dbdbd5;
+
+/* Neutral glyphs ship as #ced0d6 ink. GTK cannot recolour a file-backed SVG,
+   so volna.glyph marks every neutral glyph and this filter brings that ink to
+   the palette's icon token. The saturated folder-filled glyph keeps its own
+   colours. */
+image.volna-icon-on-light {
+  filter: brightness(0.32);
+}
+
+/* On the red close-button hover the ink filter must give way to white. */
+.volna-win-close:hover image {
+  filter: brightness(0) invert(1);
+}

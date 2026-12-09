@@ -1,0 +1,67 @@
+/* TheGreek — light palette after Omarchy TheGreek.
+   Source: https://github.com/HANCORE-linux/omarchy-thegreek-theme (MIT, HANCORE).
+   A light espionage theme: stone paper, ink and an orange signal.
+   Values are «по мотивам»: the source's roles are mapped onto the 36 roles of
+   theme.css; no artwork or wallpapers are used.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #d0d0c8;
+@define-color volna_bg_chrome #c4c4bc;
+@define-color volna_bg_inset #bcbcb4;
+@define-color volna_bg_field #dcdcd4;
+
+/* States */
+@define-color volna_hover #bbbbb4;
+@define-color volna_hover_strong #8e8e89;
+@define-color volna_hover_subtle #c7c7c0;
+@define-color volna_hover_inset #adada6;
+@define-color volna_tab_hover #b7b7b0;
+@define-color volna_selected #c9ae9f;
+@define-color volna_selected_soft #ccbfb4;
+
+/* Lines */
+@define-color volna_line #b8b8b1;
+@define-color volna_line_gap #c4c4bd;
+@define-color volna_line_hover #93938e;
+
+/* Text and icons */
+@define-color volna_text_primary #242424;
+@define-color volna_text_secondary #59574d;
+@define-color volna_text_muted #838178;
+@define-color volna_text_on_accent #ffffff;
+@define-color volna_icon_primary #393938;
+@define-color volna_control_border #777773;
+
+/* Accents and semantics */
+@define-color volna_accent #b1441e;
+@define-color volna_accent_hover #923d1f;
+@define-color volna_accent_soft #cab7a9;
+@define-color volna_accent_text_hover #803920;
+@define-color volna_error #c40021;
+@define-color volna_warning_text #51573b;
+@define-color volna_bar_track #b8b8b1;
+@define-color volna_scrollbar #9c9c97;
+@define-color volna_scrollbar_hover #83837e;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #c4c4bc;
+@define-color volna_bg_toolbar_field #dcdcd4;
+@define-color volna_bg_toolbar_invalid #d2b1b1;
+@define-color volna_toolbar_text #242424;
+@define-color volna_toolbar_icon #393938;
+@define-color volna_toolbar_hover #bbbbb4;
+@define-color volna_toolbar_line #b8b8b1;
+
+/* Neutral glyphs ship as #ced0d6 ink. GTK cannot recolour a file-backed SVG,
+   so volna.glyph marks every neutral glyph and this filter brings that ink to
+   the palette's icon token. The saturated folder-filled glyph keeps its own
+   colours. */
+image.volna-icon-on-light {
+  filter: brightness(0.26);
+}
+
+/* On the red close-button hover the ink filter must give way to white. */
+.volna-win-close:hover image {
+  filter: brightness(0) invert(1);
+}

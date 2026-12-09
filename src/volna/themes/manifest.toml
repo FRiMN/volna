@@ -1,0 +1,292 @@
+# Colour themes of «Волна», in settings-window order (the window splits the
+# list into dark and light groups, preserving this order inside each group).
+#
+# `id` is the value of the "theme" key in settings.json and the stem of
+# <id>.css next to this file: one token, one palette. `source`/`author` are
+# only for a palette inspired by an external theme; our own two have no origin.
+#
+# Add a theme: one record here plus <id>.css in this folder (and the glyph ink
+# filter inside the palette if it is light). No Python change is needed.
+
+[[theme]]
+id = "dark"
+label = "Тёмная"
+dark = true
+
+[[theme]]
+id = "light"
+label = "Светлая"
+dark = false
+
+[[theme]]
+id = "aquarelle"
+label = "Aquarelle"
+dark = false
+source = "https://github.com/itscallssh/omarchy-aquarelle-theme"
+author = "Saman Shirdel"
+
+[[theme]]
+id = "bauhaus-dessau"
+label = "Bauhaus Dessau"
+dark = false
+source = "https://github.com/elwoodradley/omarchy-bauhaus-dessau-theme"
+author = "Lucas Wood"
+
+[[theme]]
+id = "bauhaus-weimar"
+label = "Bauhaus Weimar"
+dark = true
+source = "https://github.com/elwoodradley/omarchy-bauhaus-weimar-theme"
+author = "Lucas Wood"
+
+[[theme]]
+id = "bauhaus"
+label = "Bauhaus"
+dark = true
+source = "https://github.com/mwaltzer/omarchy-bauhaus-theme"
+author = "mcw"
+
+[[theme]]
+id = "bebop"
+label = "Bebop"
+dark = true
+source = "https://github.com/dalejandrot/omarchy-bebop-theme"
+author = "dalejandrot"
+
+[[theme]]
+id = "berserk-1997"
+label = "Berserk 1997"
+dark = true
+source = "https://github.com/gustavohariel/omarchy-berserk-1997-theme"
+author = "Gustavo Hariel"
+
+[[theme]]
+id = "bellerophon"
+label = "Bellerophon"
+dark = true
+source = "https://github.com/janooh37-hue/omarchy-bellerophon-theme"
+author = "Ahmed Al Ali"
+
+[[theme]]
+id = "bubblegum"
+label = "Bubblegum"
+dark = false
+source = "https://github.com/peterholko/omarchy-bubblegum-theme"
+author = "Peter Holko"
+
+[[theme]]
+id = "catch-the-rainbow"
+label = "Catch the Rainbow"
+dark = false
+source = "https://github.com/agriby-chaniago/omarchy-catch-the-rainbow-theme"
+author = "Agriby D. Chaniago"
+
+[[theme]]
+id = "cthulhu-colour-out-of-space"
+label = "Cthulhu: Colour Out of Space"
+dark = true
+source = "https://github.com/sonderbydk/omarchy-cthulhu-colour-out-of-space-theme"
+author = "Peter Sønderby-Wagner"
+
+[[theme]]
+id = "cthulhu-deep-one"
+label = "Cthulhu: Deep One"
+dark = true
+source = "https://github.com/sonderbydk/omarchy-cthulhu-deep-one-theme"
+author = "Peter Sønderby-Wagner"
+
+[[theme]]
+id = "cthulhu-rlyeh"
+label = "Cthulhu: R'lyeh"
+dark = true
+source = "https://github.com/sonderbydk/omarchy-cthulhu-rlyeh-theme"
+author = "Peter Sønderby-Wagner"
+
+[[theme]]
+id = "half-life-caged"
+label = "Half-Life Caged"
+dark = true
+source = "https://github.com/AlxWolfenstein97/omarchy-half-life-caged-theme"
+author = "Alex Wolfenstein"
+
+[[theme]]
+id = "catppuccin-latte"
+label = "Catppuccin Latte"
+dark = false
+source = "https://catppuccin.com/palette/"
+author = "Catppuccin"
+
+[[theme]]
+id = "catppuccin-frappe"
+label = "Catppuccin Frappé"
+dark = true
+source = "https://catppuccin.com/palette/"
+author = "Catppuccin"
+
+[[theme]]
+id = "catppuccin-macchiato"
+label = "Catppuccin Macchiato"
+dark = true
+source = "https://catppuccin.com/palette/"
+author = "Catppuccin"
+
+[[theme]]
+id = "catppuccin-mocha"
+label = "Catppuccin Mocha"
+dark = true
+source = "https://catppuccin.com/palette/"
+author = "Catppuccin"
+
+[[theme]]
+id = "clarity"
+label = "Clarity"
+dark = false
+source = "https://github.com/88srzh/omarchy-clarity-theme"
+author = "srzh"
+
+[[theme]]
+id = "city-783"
+label = "City 783"
+dark = true
+source = "https://github.com/OldJobobo/omarchy-city-783-theme"
+author = "OldJobobo"
+
+[[theme]]
+id = "creme-brulee"
+label = "Crème Brûlée"
+dark = false
+source = "https://github.com/AdamIshbib/omarchy-creme-brulee-theme"
+author = "Adam Ishbib"
+
+[[theme]]
+id = "darcula"
+label = "Darcula"
+dark = true
+source = "https://github.com/noahljungberg/omarchy-darcula-theme"
+author = "Noah"
+
+[[theme]]
+id = "daft-punk"
+label = "Daft Punk"
+dark = true
+source = "https://github.com/eliasib13/omarchy-daft-punk-theme"
+author = "Eliasib García"
+
+[[theme]]
+id = "darkula"
+label = "Darkula"
+dark = true
+source = "https://github.com/sebday/omarchy-darkula-theme"
+author = "Sebastien Day"
+
+[[theme]]
+id = "dionysus"
+label = "Dionysus"
+dark = true
+source = "https://github.com/joeyvigil/omarchy-dionysus-theme"
+author = "Joseph Vigil"
+
+[[theme]]
+id = "dracula"
+label = "Dracula"
+dark = true
+source = "https://github.com/catlee/omarchy-dracula-theme"
+author = "Chris AtLee"
+
+[[theme]]
+id = "dream-bureaucracy"
+label = "Dream Bureaucracy"
+dark = false
+source = "https://github.com/leaflessbranch/omarchy-dream-bureaucracy-theme"
+author = "Eddie"
+
+[[theme]]
+id = "dream-of-the-red-chamber"
+label = "Dream of the Red Chamber"
+dark = false
+source = "https://github.com/beijingrong/omarchy-dream-of-the-red-chamber-theme"
+author = "beijingrong"
+
+[[theme]]
+id = "flat-dracula"
+label = "Flat Dracula"
+dark = true
+source = "https://github.com/OldJobobo/omarchy-flat-dracula-theme"
+author = "OldJobobo"
+
+[[theme]]
+id = "focus-light"
+label = "Focus Light"
+dark = false
+source = "https://github.com/felipeazvedo/omarchy-focus-light-theme"
+author = "Felipe Azevedo"
+
+[[theme]]
+id = "fuchsblau"
+label = "Fuchsblau"
+dark = true
+source = "https://github.com/fuchsblau/omarchy-fuchsblau-theme"
+author = "Matthias Nitsch"
+
+[[theme]]
+id = "giants"
+label = "Giants"
+dark = true
+source = "https://github.com/dhh/omarchy-giants-theme"
+author = "David Heinemeier Hansson"
+
+[[theme]]
+id = "thegreek"
+label = "TheGreek"
+dark = false
+source = "https://github.com/HANCORE-linux/omarchy-thegreek-theme"
+author = "HANCORE"
+
+[[theme]]
+id = "gruvbox-material"
+label = "Gruvbox Material"
+dark = true
+source = "https://github.com/curbol/omarchy-gruvbox-material"
+author = "Curtis"
+
+[[theme]]
+id = "gruvbox-lady"
+label = "Gruvbox Lady"
+dark = true
+source = "https://github.com/Sinnohman/omarchy-gruvbox-lady-theme"
+author = "Sinnohman"
+
+[[theme]]
+id = "hacker-news"
+label = "Hacker News"
+dark = false
+source = "https://github.com/xvvhang/omarchy-hacker-news-theme"
+author = "Alec Xu"
+
+[[theme]]
+id = "haven"
+label = "Haven"
+dark = false
+source = "https://github.com/simoz/omarchy-haven-theme"
+author = "Simone Merli"
+
+[[theme]]
+id = "hermarchy"
+label = "Hermarchy"
+dark = true
+source = "https://github.com/archer-clawbot/omarchy-hermarchy-theme"
+author = "Cody Schuldt"
+
+[[theme]]
+id = "jade-crane-light"
+label = "Jade Crane Light"
+dark = false
+source = "https://github.com/rafalyovson/omarchy-jade-crane-light-theme"
+author = "Rafa Lyóvson"
+
+[[theme]]
+id = "kirisame"
+label = "Kirisame"
+dark = true
+source = "https://github.com/othavi0/omarchy-kirisame-theme"
+author = "Othavio Quiliao"

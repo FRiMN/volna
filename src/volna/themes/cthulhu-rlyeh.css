@@ -1,0 +1,55 @@
+/* Cthulhu: R'lyeh — dark palette after Omarchy Cthulhu R'lyeh.
+   Source: https://github.com/sonderbydk/omarchy-cthulhu-rlyeh-theme
+   (MIT, Peter Sønderby-Wagner).
+   Black water, abyssal blue and cyan light; the 4K wallpapers are not used.
+   Values are «по мотивам»: the source's 16 ANSI colours are mapped onto the
+   36 roles.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #070d14;
+@define-color volna_bg_chrome #0c1622;
+@define-color volna_bg_inset #040810;
+@define-color volna_bg_field #040810;
+
+/* States */
+@define-color volna_hover #10192a;
+@define-color volna_hover_strong #16233a;
+@define-color volna_hover_subtle #0a1119;
+@define-color volna_hover_inset #0c1521;
+@define-color volna_tab_hover #0c1521;
+@define-color volna_selected #1a2a44;
+@define-color volna_selected_soft #142038;
+
+/* Lines */
+@define-color volna_line #1a2a44;
+@define-color volna_line_gap #02050a;
+@define-color volna_line_hover #2a3f5e;
+
+/* Text and icons */
+@define-color volna_text_primary #c3d2e2;
+@define-color volna_text_secondary #8aa2ba;
+@define-color volna_text_muted #587290;
+@define-color volna_text_on_accent #04121a;
+@define-color volna_icon_primary #9db4cc;
+@define-color volna_control_border #587290;
+
+/* Accents and semantics */
+@define-color volna_accent #3fb6d9;
+@define-color volna_accent_hover #5fcbe8;
+@define-color volna_accent_soft #10283a;
+@define-color volna_accent_text_hover #7ad9ef;
+@define-color volna_error #e0606b;
+@define-color volna_warning_text #d8bf62;
+@define-color volna_bar_track #1a2a44;
+@define-color volna_scrollbar #2a3f5e;
+@define-color volna_scrollbar_hover #3d587c;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #0c1622;
+@define-color volna_bg_toolbar_field #040810;
+@define-color volna_bg_toolbar_invalid #2c1620;
+@define-color volna_toolbar_text #cfdbe8;
+@define-color volna_toolbar_icon #9db4cc;
+@define-color volna_toolbar_hover #10192a;
+@define-color volna_toolbar_line #1a2a44;

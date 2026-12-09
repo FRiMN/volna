@@ -148,6 +148,22 @@ def test_hover_and_selection_are_visible_on_every_surface(theme: Theme) -> None:
 
 
 @pytest.mark.parametrize("theme", THEMES, ids=[theme.id for theme in THEMES])
+def test_the_focus_outline_reads_on_every_surface(theme: Theme) -> None:
+    """Focus is an @volna_accent outline, not only a fill.
+
+    AGENTS R-STATE-CONTRAST: a keyboard user must see where focus is without
+    relying on colour; the outline needs WCAG's 3:1 against the surface.
+    """
+    colours = _colours(_palette_path(theme))
+
+    for surface in ("volna_bg_canvas", "volna_bg_chrome", "volna_bg_field"):
+        ratio = _contrast(colours["volna_accent"], colours[surface])
+        assert ratio >= 3.0, (
+            f"{theme.id}: accent outline on {surface} has {ratio:.1f}:1"
+        )
+
+
+@pytest.mark.parametrize("theme", THEMES, ids=[theme.id for theme in THEMES])
 def test_palette_keeps_text_readable(theme: Theme) -> None:
     """A palette is data, so contrast is checked for every theme, not by eye.
 

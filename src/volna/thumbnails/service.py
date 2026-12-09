@@ -25,6 +25,7 @@ cannot bury the feed; the technical detail stays in the record and in the log.
 from __future__ import annotations
 
 import logging
+import os
 import queue
 import shutil
 import subprocess
@@ -138,6 +139,10 @@ class Thumbnailer:
         journal: Journal | None = None,
     ) -> None:
         self._cache = cache
+        # The cache's own files are never previewed; see ``_inside_cache``.
+        self._cache_prefix = (
+            None if cache.root is None else os.path.normpath(str(cache.root))
+        )
         # Optional so tests and a headless build need no journal; the app hands
         # its own over in ``main.py``.
         self._journal = journal
@@ -171,10 +176,16 @@ class Thumbnailer:
     def lookup(self, path: str, mtime: float, device_px: int) -> Gdk.Texture | None:
         """A ready preview of exactly ``device_px`` square, or ``None``.
 
+        Stored previews are skipped: a preview of a preview is noise, and the
+        cache's own files are not media anyone browses for pictures.
+
         Square on purpose: the view draws it with ``Gtk.Image``, which measures
         at its pixel size whatever the texture is, and the preview fits inside
         the square without touching the layout around it.
         """
+        if self._inside_cache(path):
+            return None
+
         found = self._cache.lookup(path, mtime, self._cache.size_for(device_px))
         if found is None:
             return None
@@ -207,7 +218,7 @@ class Thumbnailer:
             device_px=device_px,
             callback=callback,
         )
-        if self._closed:
+        if self._closed or self._inside_cache(path):
             ticket.cancelled = True
             return ticket
 
@@ -279,6 +290,22 @@ class Thumbnailer:
                 with self._lock:
                     self._backlog.appendleft(job)
                 return
+
+    def _inside_cache(self, path: str) -> bool:
+        """Whether ``path`` is one of the shared cache's own files.
+
+        Thumbnailing the cache would write a thumbnail of a thumbnail into the
+        same directory, and every later scan of that directory would find a new
+        file to thumbnail: opening it once doubles the cache, twice triples it.
+        The comparison is normalised text, so a cache reached through a symlink
+        is not recognised — the old behaviour, not a crash.
+        """
+        prefix = self._cache_prefix
+        if prefix is None:
+            return False
+
+        candidate = os.path.normpath(path)
+        return candidate == prefix or candidate.startswith(prefix + os.sep)
 
     def cancel(self, ticket: Ticket) -> None:
         """Drop the callback of a request nobody needs any more."""

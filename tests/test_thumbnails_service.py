@@ -729,3 +729,60 @@ def test_a_cancelled_deferred_request_gets_no_callback(
         thumbnailer.close()
 
     assert len(delivered) <= 2
+
+
+# -- the cache's own files ---------------------------------------------------
+
+
+def test_a_file_inside_the_shared_cache_is_not_previewed(
+    gtk_display, tmp_path: Path
+) -> None:
+    """Browsing the cache must not thumbnail its thumbnails.
+
+    A thumbnail of a thumbnail is written into the same directory, so every
+    later scan of that directory finds one more file to thumbnail.
+    """
+    from volna.thumbnails import ThumbnailCache, Thumbnailer
+
+    root = tmp_path / "thumbnails"
+    (root / "normal").mkdir(parents=True)
+    stored = _image_file(root / "normal" / "cached.png")
+    cache = ThumbnailCache(root)
+    journal = _FakeJournal()
+    delivered: list[Any] = []
+    thumbnailer = Thumbnailer(cache, journal=journal)  # type: ignore[arg-type]
+    try:
+        assert thumbnailer.lookup(str(stored), stored.stat().st_mtime, 60) is None
+        ticket = thumbnailer.request(
+            str(stored), stored.stat().st_mtime, 60, delivered.append
+        )
+        _pump(0.4)
+    finally:
+        thumbnailer.close()
+
+    assert ticket.cancelled
+    assert delivered == []
+    assert [path.name for path in (root / "normal").iterdir()] == ["cached.png"]
+    assert journal.events == []
+
+
+def test_a_directory_next_to_the_cache_is_still_previewed(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.thumbnails import ThumbnailCache, Thumbnailer, ThumbnailSize
+
+    root = tmp_path / "thumbnails"
+    neighbour = tmp_path / "thumbnails-copy"
+    neighbour.mkdir()
+    image = _image_file(neighbour / "photo.png")
+    cache = ThumbnailCache(root)
+    delivered: list[Any] = []
+    thumbnailer = Thumbnailer(cache)
+    try:
+        assert thumbnailer.lookup(str(image), image.stat().st_mtime, 60) is None
+        thumbnailer.request(str(image), image.stat().st_mtime, 60, delivered.append)
+        assert _pump_until(lambda: bool(delivered))
+    finally:
+        thumbnailer.close()
+
+    assert cache.lookup(str(image), image.stat().st_mtime, ThumbnailSize.NORMAL)

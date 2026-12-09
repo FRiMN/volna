@@ -909,7 +909,10 @@ popover.volna-menu > contents {
   font-size: 0.8571em;
 }
 
-.volna-journal-filter {
+/* «Уровни» — a menu button drawn like the search field's neighbours. The
+   accent border says "the feed is filtered"; the caption names the choice, so
+   the state reads without colour. */
+.volna-journal-levels > button {
   min-height: 1.8571em;
   padding: 0 0.6429em;
   background: transparent;
@@ -921,12 +924,12 @@ popover.volna-menu > contents {
   font-size: 0.8571em;
 }
 
-.volna-journal-filter:hover {
+.volna-journal-levels > button:hover {
   background-color: @volna_hover;
   color: @volna_text_primary;
 }
 
-.volna-journal-filter:checked {
+.volna-journal-levels-on > button {
   background-color: @volna_accent_soft;
   border-color: @volna_accent;
   color: @volna_text_primary;

@@ -1,7 +1,7 @@
 """The bottom panel's «Журнал» tab: the event feed, search and clearing.
 
 The panel is a renderer for :class:`volna.journal.Journal`: rows are built from
-the event feed, the search and the error filter narrow the same list, and the
+the event feed, the search and the level filter narrow the same list, and the
 clear action asks first, because a journal cleared by accident is evidence
 lost. The journal's persistence and retention live in :mod:`volna.journal`;
 this module owns only presentation and the clear confirmation.
@@ -13,6 +13,7 @@ and may hold thousands of rows, so ``Gtk.ListView`` virtualises the rendering.
 from __future__ import annotations
 
 from collections.abc import Callable
+from collections.abc import Set as AbstractSet
 
 import gi
 
@@ -21,6 +22,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 from .dialogs import dialog_button, dialog_card, escape_cancels  # noqa: E402
+from .glyph import icon  # noqa: E402
 from .journal import Event, Journal, Level, source_label  # noqa: E402
 from .size import px  # noqa: E402
 from .widgets import dismiss_on_outside_click, hbox, icon_button, label, vbox  # noqa: E402
@@ -30,6 +32,155 @@ _LEVEL_TEXT = {
     Level.WARNING: "Внимание",
     Level.ERROR: "Ошибка",
 }
+
+# The filter's checkboxes, in severity order; the labels are the words the rows
+# already use, so a checkbox and an event read the same.
+_LEVEL_OPTIONS: tuple[tuple[Level, str], ...] = (
+    (Level.INFO, "Информация"),
+    (Level.WARNING, "Внимание"),
+    (Level.ERROR, "Ошибки"),
+)
+_ALL_LEVELS = frozenset(level for level, _text in _LEVEL_OPTIONS)
+_LAST_LEVEL_TOOLTIP = "Хотя бы один уровень должен оставаться включённым"
+
+
+def levels_label(levels: AbstractSet[Level]) -> str:
+    """The filter's caption: which levels the feed currently shows."""
+    chosen = frozenset(levels)
+    if chosen == _ALL_LEVELS:
+        return "Все уровни"
+
+    if chosen == {Level.ERROR}:
+        return "Только ошибки"
+    if chosen == {Level.WARNING}:
+        return "Только внимание"
+    if chosen == {Level.INFO}:
+        return "Только информация"
+    if chosen == {Level.WARNING, Level.ERROR}:
+        return "Внимание и ошибки"
+    if chosen == {Level.INFO, Level.ERROR}:
+        return "Без внимания"
+    if chosen == {Level.INFO, Level.WARNING}:
+        return "Без ошибок"
+
+    return "Ничего"
+
+
+class _LevelsMenu(Gtk.MenuButton):
+    """Which levels the journal feed shows.
+
+    The old «Ошибки» toggle could only say "errors only"; a failed preview is
+    usually read as «Внимание и ошибки», and a start-up problem may need
+    «Информация» as well. Three checkboxes express every combination, and the
+    button carries the current choice as text, so the filter's state never
+    depends on a colour. The last enabled level cannot be switched off: an
+    empty feed with no visible cause is worse than a control that refuses one
+    step.
+    """
+
+    def __init__(self, on_change: Callable[[frozenset[Level]], None]) -> None:
+        super().__init__()
+        self._on_change = on_change
+        self._levels: set[Level] = set(_ALL_LEVELS)
+        self._buttons: dict[Level, Gtk.CheckButton] = {}
+        self._syncing = False
+        self._filtered: bool | None = None
+
+        self._caption = Gtk.Label()
+        self._caption.add_css_class("volna-journal-levels-caption")
+        content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(4))
+        content.append(self._caption)
+        content.append(icon("down", px(16), dim=True))
+        self.set_child(content)
+        self.add_css_class("volna-journal-levels")
+        self.set_valign(Gtk.Align.CENTER)
+        self.set_size_request(-1, px(26))
+
+        popover = Gtk.Popover()
+        popover.add_css_class("volna-journal-levels-menu")
+        popover.set_has_arrow(False)
+        popover.set_halign(Gtk.Align.END)
+        popover.set_offset(0, px(4))
+
+        rows = vbox(px(2))
+        rows.set_margin_start(px(8))
+        rows.set_margin_end(px(8))
+        rows.set_margin_top(px(6))
+        rows.set_margin_bottom(px(6))
+        for level, text in _LEVEL_OPTIONS:
+            button = Gtk.CheckButton(label=text)
+            button.add_css_class("volna-check")
+            button.set_active(level in self._levels)
+            button.connect("toggled", self._on_level_toggled, level)
+            self._buttons[level] = button
+            rows.append(button)
+
+        popover.set_child(rows)
+        dismiss_on_outside_click(popover)
+        self.set_popover(popover)
+
+        self._sync()
+
+    def set_levels(self, levels: AbstractSet[Level]) -> None:
+        """Choose the levels programmatically (reset, tests); tells the filter."""
+        chosen = frozenset(levels) & _ALL_LEVELS
+        if not chosen:
+            chosen = frozenset({Level.ERROR})
+
+        self._syncing = True
+        try:
+            for level, button in self._buttons.items():
+                button.set_active(level in chosen)
+        finally:
+            self._syncing = False
+
+        self._apply(chosen)
+
+    def _on_level_toggled(self, _button: Gtk.CheckButton, level: Level) -> None:
+        if self._syncing:
+            return
+
+        chosen = frozenset(
+            value for value, button in self._buttons.items() if button.get_active()
+        )
+        if not chosen:
+            # The last enabled checkbox is insensitive, so this is only a
+            # programmatic path; restore it rather than show an empty feed.
+            self._syncing = True
+            self._buttons[level].set_active(True)
+            self._syncing = False
+            return
+
+        self._apply(chosen)
+
+    def _apply(self, levels: frozenset[Level]) -> None:
+        if levels == self._levels:
+            return
+
+        self._levels = set(levels)
+        self._sync()
+        self._on_change(levels)
+
+    def _sync(self) -> None:
+        caption = levels_label(self._levels)
+        self._caption.set_text(caption)
+        self.set_tooltip_text(f"Уровни: {caption}")
+        self.update_property(
+            [Gtk.AccessibleProperty.LABEL], [f"Уровни событий: {caption}"]
+        )
+
+        for level, button in self._buttons.items():
+            last = self._levels == {level}
+            button.set_sensitive(not last)
+            button.set_tooltip_text(_LAST_LEVEL_TOOLTIP if last else None)
+
+        filtered = self._levels != _ALL_LEVELS
+        if filtered != self._filtered:
+            self._filtered = filtered
+            if filtered:
+                self.add_css_class("volna-journal-levels-on")
+            else:
+                self.remove_css_class("volna-journal-levels-on")
 
 
 def _plural(count: int, one: str, few: str, many: str) -> str:
@@ -86,7 +237,7 @@ class JournalRow(GObject.Object):
 
 
 class _JournalFilter:
-    """The search field, the error toggle and the filtered view of the rows.
+    """The search field, the level menu and the filtered view of the rows.
 
     The widgets are the inputs of this filter, so they live with the predicate
     and the model. The panel places the controls and reacts to a change through
@@ -100,7 +251,7 @@ class _JournalFilter:
         on_changed: Callable[[], None],
     ) -> None:
         self._query = ""
-        self._errors_only = False
+        self._levels: set[Level] = set(_ALL_LEVELS)
         self._on_changed = on_changed
         self._filter = Gtk.CustomFilter.new(self.matches, None)
         self.model = Gtk.FilterListModel(model=rows, filter=self._filter)
@@ -113,30 +264,24 @@ class _JournalFilter:
         self.entry.connect("search-changed", self._on_search_changed)
         self.entry.connect("stop-search", self._on_search_stopped)
 
-        self.errors = Gtk.ToggleButton(label="Ошибки")
-        self.errors.add_css_class("volna-journal-filter")
-        self.errors.set_tooltip_text("Показать только ошибки")
-        self.errors.set_size_request(-1, px(26))
-        self.errors.connect("toggled", self._on_errors_toggled)
+        self.levels_menu = _LevelsMenu(self._on_levels_changed)
 
     def reset(self) -> None:
         """Clear both inputs at once, without waiting for the delayed signal."""
         changed = self.is_active()
         self._query = ""
-        self._errors_only = False
         self.entry.set_text("")
-        if self.errors.get_active():
-            self.errors.set_active(False)
+        self.levels_menu.set_levels(_ALL_LEVELS)
         if changed:
             self._changed()
 
     def is_active(self) -> bool:
-        return bool(self._query or self._errors_only)
+        return bool(self._query) or self._levels != set(_ALL_LEVELS)
 
     def matches(self, item: GObject.Object, _data: object = None) -> bool:
         if not isinstance(item, JournalRow):
             return False
-        if self._errors_only and item.event.level is not Level.ERROR:
+        if item.event.level not in self._levels:
             return False
         return not self._query or self._query in item.search_text
 
@@ -150,11 +295,10 @@ class _JournalFilter:
     def _on_search_stopped(self, _entry: Gtk.SearchEntry) -> None:
         self.entry.set_text("")
 
-    def _on_errors_toggled(self, button: Gtk.ToggleButton) -> None:
-        enabled = button.get_active()
-        if enabled == self._errors_only:
+    def _on_levels_changed(self, levels: frozenset[Level]) -> None:
+        if set(levels) == self._levels:
             return
-        self._errors_only = enabled
+        self._levels = set(levels)
         self._changed()
 
     def _changed(self) -> None:
@@ -436,7 +580,7 @@ class JournalPanel:
         self._controls.set_valign(Gtk.Align.CENTER)
         self._controls.append(self._filters.entry)
         self._controls.append(self._count_label)
-        self._controls.append(self._filters.errors)
+        self._controls.append(self._filters.levels_menu)
         self._controls.append(self._clear)
 
         self._dialog = _ClearDialog(parent)
@@ -445,7 +589,7 @@ class JournalPanel:
 
     @property
     def controls(self) -> Gtk.Box:
-        """Search, count, error filter and clear: the header's journal actions."""
+        """Search, count, level filter and clear: the header's journal actions."""
         return self._controls
 
     def activate(self) -> None:

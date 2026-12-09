@@ -1,4 +1,4 @@
-"""The journal tab: rows, search, the error filter and the clear confirmation."""
+"""The journal tab: rows, search, the level filter and the clear confirmation."""
 
 from __future__ import annotations
 
@@ -119,7 +119,7 @@ def test_search_narrows_the_feed_and_reports_the_share(gtk_display) -> None:
         parent.destroy()
 
 
-def test_the_error_filter_keeps_only_errors(gtk_display) -> None:
+def test_the_level_filter_keeps_the_chosen_levels(gtk_display) -> None:
     journal, panel, parent, _messages = _panel(gtk_display)
     try:
         journal.record(Level.INFO, "app", "Волна запущена")
@@ -127,18 +127,100 @@ def test_the_error_filter_keeps_only_errors(gtk_display) -> None:
         journal.record(Level.ERROR, "launch", "Не удалось открыть: report.pdf")
         _pump()
 
-        panel._filters.errors.set_active(True)
+        menu = panel._filters.levels_menu
+        menu.set_levels({Level.ERROR})
         _pump(0.1)
 
         assert panel._filters.model.get_n_items() == 1
         assert panel._filters.model.get_item(0).event.level is Level.ERROR
         assert panel._count_label.get_text() == "1 из 3"
+        assert menu._caption.get_text() == "Только ошибки"
 
-        panel._filters.errors.set_active(False)
+        menu.set_levels({Level.WARNING, Level.ERROR})
         _pump(0.1)
+
+        assert panel._filters.model.get_n_items() == 2
+        assert menu._caption.get_text() == "Внимание и ошибки"
+
+        # A set the old toggle could not express: everything but warnings.
+        menu.set_levels({Level.INFO, Level.ERROR})
+        _pump(0.1)
+
+        assert [
+            panel._filters.model.get_item(index).event.level
+            for index in range(panel._filters.model.get_n_items())
+        ] == [Level.INFO, Level.ERROR]
+        assert menu._caption.get_text() == "Без внимания"
+
+        menu.set_levels({Level.INFO, Level.WARNING, Level.ERROR})
+        _pump(0.1)
+
         assert panel._filters.model.get_n_items() == 3
+        assert menu._caption.get_text() == "Все уровни"
     finally:
         parent.destroy()
+
+
+def test_the_last_enabled_level_cannot_be_switched_off(gtk_display) -> None:
+    journal, panel, parent, _messages = _panel(gtk_display)
+    try:
+        journal.record(Level.INFO, "app", "Волна запущена")
+        journal.record(Level.ERROR, "launch", "Не удалось открыть: report.pdf")
+        _pump()
+
+        menu = panel._filters.levels_menu
+        menu.set_levels({Level.ERROR})
+        _pump(0.1)
+
+        buttons = menu._buttons
+        assert not buttons[Level.ERROR].get_sensitive()
+        assert buttons[Level.ERROR].get_tooltip_text() == (
+            "Хотя бы один уровень должен оставаться включённым"
+        )
+        assert buttons[Level.INFO].get_sensitive()
+
+        # Even a programmatic toggle must not leave the feed empty.
+        buttons[Level.ERROR].set_active(False)
+        _pump(0.1)
+
+        assert menu._levels == {Level.ERROR}
+        assert panel._filters.model.get_n_items() == 1
+    finally:
+        parent.destroy()
+
+
+def test_resetting_the_filter_restores_every_level(gtk_display) -> None:
+    journal, panel, parent, _messages = _panel(gtk_display)
+    try:
+        journal.record(Level.INFO, "app", "Волна запущена")
+        journal.record(Level.ERROR, "launch", "Не удалось открыть: report.pdf")
+        _pump()
+
+        panel._filters.levels_menu.set_levels({Level.ERROR})
+        _pump(0.1)
+        assert panel._filters.is_active()
+
+        panel._filters.reset()
+        _pump(0.1)
+
+        assert not panel._filters.is_active()
+        assert panel._filters.model.get_n_items() == 2
+        assert panel._filters.levels_menu._caption.get_text() == "Все уровни"
+    finally:
+        parent.destroy()
+
+
+def test_levels_label_names_every_combination(gtk_display) -> None:
+    from volna.journal_panel import levels_label
+
+    assert levels_label({Level.INFO, Level.WARNING, Level.ERROR}) == "Все уровни"
+    assert levels_label({Level.ERROR}) == "Только ошибки"
+    assert levels_label({Level.WARNING}) == "Только внимание"
+    assert levels_label({Level.INFO}) == "Только информация"
+    assert levels_label({Level.WARNING, Level.ERROR}) == "Внимание и ошибки"
+    assert levels_label({Level.INFO, Level.ERROR}) == "Без внимания"
+    assert levels_label({Level.INFO, Level.WARNING}) == "Без ошибок"
+    assert levels_label(set()) == "Ничего"
 
 
 def test_clearing_asks_first_and_leaves_a_marker(gtk_display) -> None:

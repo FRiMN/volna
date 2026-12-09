@@ -1,16 +1,21 @@
 /* Catppuccin Mocha — dark palette after the Catppuccin Mocha flavour.
    Source: https://catppuccin.com/palette/ (MIT, Catppuccin).
    The darkest Catppuccin flavour: lavender text, orchid accent and deep
-   charcoal surfaces. Only the flavour's named colours are used; its
-   wallpapers and ports are not. Values are «по мотивам»: the flavour's roles
+   charcoal surfaces. Built from the flavour's named colours;
+   a few state colours are mixes over Base. Values are «по мотивам»: the flavour's roles
    are mapped onto the 36 roles of theme.css.
+   The style guide's role mapping is followed for backgrounds and surfaces
+   (Base canvas, Mantle/Crust panes, Surface 0/1/2 fields and states) and for
+   text (Text/Subtext, Base on accent). Deliberate app-level deviations: the
+   app has one accent role, so links and the caret are Mauve, and text
+   selection is accent-filled instead of Overlay 2 at 20-30%.
 */
 
 /* Surfaces */
 @define-color volna_bg_canvas #1e1e2e;
-@define-color volna_bg_chrome #313244;
+@define-color volna_bg_chrome #181825;
 @define-color volna_bg_inset #11111b;
-@define-color volna_bg_field #11111b;
+@define-color volna_bg_field #313244;
 
 /* States */
 @define-color volna_hover #313244;
@@ -30,7 +35,7 @@
 @define-color volna_text_primary #cdd6f4;
 @define-color volna_text_secondary #bac2de;
 @define-color volna_text_muted #a6adc8;
-@define-color volna_text_on_accent #11111b;
+@define-color volna_text_on_accent #1e1e2e;
 @define-color volna_icon_primary #a6adc8;
 @define-color volna_control_border #7f849c;
 
@@ -46,10 +51,10 @@
 @define-color volna_scrollbar_hover #585b70;
 
 /* Toolbar */
-@define-color volna_bg_toolbar #313244;
-@define-color volna_bg_toolbar_field #11111b;
-@define-color volna_bg_toolbar_invalid #3a222c;
+@define-color volna_bg_toolbar #181825;
+@define-color volna_bg_toolbar_field #313244;
+@define-color volna_bg_toolbar_invalid #3e2e40;
 @define-color volna_toolbar_text #cdd6f4;
 @define-color volna_toolbar_icon #a6adc8;
-@define-color volna_toolbar_hover #45475a;
+@define-color volna_toolbar_hover #313244;
 @define-color volna_toolbar_line #313244;

@@ -130,7 +130,16 @@ class SettingsWindow(Gtk.Window):
         # second, competing highlight (same reason as the preset picker).
         listing.set_selection_mode(Gtk.SelectionMode.NONE)
         listing.connect("row-activated", self._on_theme_activated)
-        popover.set_child(listing)
+
+        # The list outgrew the screen: cap it and let it scroll, or the last
+        # themes fall below the bottom edge of the display.
+        scroller = Gtk.ScrolledWindow()
+        scroller.add_css_class("volna-theme-menu-scroller")
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_propagate_natural_height(True)
+        scroller.set_max_content_height(px(360))
+        scroller.set_child(listing)
+        popover.set_child(scroller)
         dismiss_on_outside_click(popover)
         menu.set_popover(popover)
 

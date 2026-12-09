@@ -1734,8 +1734,11 @@ popover.volna-theme-menu-popover > contents {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
-.volna-theme-menu {
+.volna-theme-menu,
+.volna-theme-menu-scroller {
   background: transparent;
+  border: none;
+  box-shadow: none;
 }
 
 .volna-theme-menu > row {

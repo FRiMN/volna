@@ -1,0 +1,54 @@
+/* Kirisame — dark palette after Omarchy Kirisame.
+   Source: https://github.com/othavi0/omarchy-kirisame-theme (licence not stated, Othavio Quiliao).
+   Muted slate and mist blue.
+   Values are «по мотивам»: the source's roles are mapped onto the 36 roles of
+   theme.css; no artwork or wallpapers are used.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #232829;
+@define-color volna_bg_chrome #2d3435;
+@define-color volna_bg_inset #1c2021;
+@define-color volna_bg_field #1c2021;
+
+/* States */
+@define-color volna_hover #414445;
+@define-color volna_hover_strong #707070;
+@define-color volna_hover_subtle #323637;
+@define-color volna_hover_inset #3b3d3e;
+@define-color volna_tab_hover #43494a;
+@define-color volna_selected #3b474c;
+@define-color volna_selected_soft #2f383b;
+
+/* Lines */
+@define-color volna_line #3d4041;
+@define-color volna_line_gap #303435;
+@define-color volna_line_hover #656666;
+
+/* Text and icons */
+@define-color volna_text_primary #dcd6d6;
+@define-color volna_text_secondary #7f8c8e;
+@define-color volna_text_muted #5f696b;
+@define-color volna_text_on_accent #000000;
+@define-color volna_icon_primary #c6c1c1;
+@define-color volna_control_border #838283;
+
+/* Accents and semantics */
+@define-color volna_accent #85abbc;
+@define-color volna_accent_hover #98b4c2;
+@define-color volna_accent_soft #354043;
+@define-color volna_accent_text_hover #a3bac5;
+@define-color volna_error #cf9494;
+@define-color volna_warning_text #d1c391;
+@define-color volna_bar_track #3d4041;
+@define-color volna_scrollbar #5a5c5d;
+@define-color volna_scrollbar_hover #767677;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #2d3435;
+@define-color volna_bg_toolbar_field #1c2021;
+@define-color volna_bg_toolbar_invalid #3d3839;
+@define-color volna_toolbar_text #dcd6d6;
+@define-color volna_toolbar_icon #c6c1c1;
+@define-color volna_toolbar_hover #414445;
+@define-color volna_toolbar_line #3d4041;

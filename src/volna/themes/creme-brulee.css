@@ -1,0 +1,67 @@
+/* Crème Brûlée — light palette after Omarchy Crème Brûlée.
+   Source: https://github.com/AdamIshbib/omarchy-creme-brulee-theme (licence not stated, Adam Ishbib).
+   Warm cream, caramel and a green accent.
+   Values are «по мотивам»: the source's roles are mapped onto the 36 roles of
+   theme.css; no artwork or wallpapers are used.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #f7f4ed;
+@define-color volna_bg_chrome #eee9de;
+@define-color volna_bg_inset #e3ddcf;
+@define-color volna_bg_field #fffdf9;
+
+/* States */
+@define-color volna_hover #e3e1da;
+@define-color volna_hover_strong #acada6;
+@define-color volna_hover_subtle #edeae3;
+@define-color volna_hover_inset #d1ccbf;
+@define-color volna_tab_hover #dfdad0;
+@define-color volna_selected #cbd5c5;
+@define-color volna_selected_soft #e1e5d9;
+
+/* Lines */
+@define-color volna_line #dbd9d2;
+@define-color volna_line_gap #e9e6e0;
+@define-color volna_line_hover #b0b0a9;
+
+/* Text and icons */
+@define-color volna_text_primary #2d332d;
+@define-color volna_text_secondary #646d65;
+@define-color volna_text_muted #768073;
+@define-color volna_text_on_accent #ffffff;
+@define-color volna_icon_primary #454a44;
+@define-color volna_control_border #8e9089;
+
+/* Accents and semantics */
+@define-color volna_accent #3f7347;
+@define-color volna_accent_hover #3b6541;
+@define-color volna_accent_soft #d6ddcf;
+@define-color volna_accent_text_hover #395d3e;
+@define-color volna_error #b03a36;
+@define-color volna_warning_text #997116;
+@define-color volna_bar_track #dbd9d2;
+@define-color volna_scrollbar #babab3;
+@define-color volna_scrollbar_hover #9c9d97;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #eee9de;
+@define-color volna_bg_toolbar_field #fffdf9;
+@define-color volna_bg_toolbar_invalid #ecd8d2;
+@define-color volna_toolbar_text #2d332d;
+@define-color volna_toolbar_icon #454a44;
+@define-color volna_toolbar_hover #e3e1da;
+@define-color volna_toolbar_line #dbd9d2;
+
+/* Neutral glyphs ship as #ced0d6 ink. GTK cannot recolour a file-backed SVG,
+   so volna.glyph marks every neutral glyph and this filter brings that ink to
+   the palette's icon token. The saturated folder-filled glyph keeps its own
+   colours. */
+image.volna-icon-on-light {
+  filter: brightness(0.31);
+}
+
+/* On the red close-button hover the ink filter must give way to white. */
+.volna-win-close:hover image {
+  filter: brightness(0) invert(1);
+}

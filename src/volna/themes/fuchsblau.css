@@ -1,0 +1,54 @@
+/* Fuchsblau — dark palette after Omarchy Fuchsblau.
+   Source: https://github.com/fuchsblau/omarchy-fuchsblau-theme (MIT, Matthias Nitsch).
+   Teal and fuchsia on deep navy; three counted accents.
+   Values are «по мотивам»: the source's roles are mapped onto the 36 roles of
+   theme.css; no artwork or wallpapers are used.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #1a2234;
+@define-color volna_bg_chrome #232c44;
+@define-color volna_bg_inset #141a27;
+@define-color volna_bg_field #141a27;
+
+/* States */
+@define-color volna_hover #373f52;
+@define-color volna_hover_strong #646c81;
+@define-color volna_hover_subtle #283043;
+@define-color volna_hover_inset #323847;
+@define-color volna_tab_hover #39425a;
+@define-color volna_selected #264d58;
+@define-color volna_selected_soft #203846;
+
+/* Lines */
+@define-color volna_line #333b4e;
+@define-color volna_line_gap #272f41;
+@define-color volna_line_hover #5a6276;
+
+/* Text and icons */
+@define-color volna_text_primary #cdd6ee;
+@define-color volna_text_secondary #97a0b6;
+@define-color volna_text_muted #4e5784;
+@define-color volna_text_on_accent #000000;
+@define-color volna_icon_primary #b8c0d8;
+@define-color volna_control_border #778095;
+
+/* Accents and semantics */
+@define-color volna_accent #4dd6c8;
+@define-color volna_accent_hover #69d6d0;
+@define-color volna_accent_soft #23424f;
+@define-color volna_accent_text_hover #7ad6d5;
+@define-color volna_error #e89a8a;
+@define-color volna_warning_text #f0a060;
+@define-color volna_bar_track #333b4e;
+@define-color volna_scrollbar #50586c;
+@define-color volna_scrollbar_hover #6b7388;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #232c44;
+@define-color volna_bg_toolbar_field #141a27;
+@define-color volna_bg_toolbar_invalid #393441;
+@define-color volna_toolbar_text #cdd6ee;
+@define-color volna_toolbar_icon #b8c0d8;
+@define-color volna_toolbar_hover #373f52;
+@define-color volna_toolbar_line #333b4e;

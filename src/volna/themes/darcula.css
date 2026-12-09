@@ -1,0 +1,54 @@
+/* Darcula — dark palette after Omarchy Darcula.
+   Source: https://github.com/noahljungberg/omarchy-darcula-theme (licence not stated, Noah).
+   JetBrains Darcula: charcoal, warm orange keywords and powder-blue selection.
+   Values are «по мотивам»: the source's roles are mapped onto the 36 roles of
+   theme.css; no artwork or wallpapers are used.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #2b2b2b;
+@define-color volna_bg_chrome #3c3f41;
+@define-color volna_bg_inset #212121;
+@define-color volna_bg_field #212121;
+
+/* States */
+@define-color volna_hover #444649;
+@define-color volna_hover_strong #62686e;
+@define-color volna_hover_subtle #353637;
+@define-color volna_hover_inset #37393b;
+@define-color volna_tab_hover #4a4e52;
+@define-color volna_selected #523e2d;
+@define-color volna_selected_soft #3f342c;
+
+/* Lines */
+@define-color volna_line #3d3f41;
+@define-color volna_line_gap #343536;
+@define-color volna_line_hover #585d62;
+
+/* Text and icons */
+@define-color volna_text_primary #a9b7c6;
+@define-color volna_text_secondary #808080;
+@define-color volna_text_muted #626262;
+@define-color volna_text_on_accent #000000;
+@define-color volna_icon_primary #9aa6b3;
+@define-color volna_control_border #6d747c;
+
+/* Accents and semantics */
+@define-color volna_accent #ce7933;
+@define-color volna_accent_hover #c68753;
+@define-color volna_accent_soft #48392c;
+@define-color volna_accent_text_hover #c18f66;
+@define-color volna_error #ff6b68;
+@define-color volna_warning_text #cc7832;
+@define-color volna_bar_track #3d3f41;
+@define-color volna_scrollbar #51555a;
+@define-color volna_scrollbar_hover #646a71;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #3c3f41;
+@define-color volna_bg_toolbar_field #212121;
+@define-color volna_bg_toolbar_invalid #4b3534;
+@define-color volna_toolbar_text #a9b7c6;
+@define-color volna_toolbar_icon #9aa6b3;
+@define-color volna_toolbar_hover #444649;
+@define-color volna_toolbar_line #3d3f41;

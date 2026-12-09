@@ -1,0 +1,54 @@
+/* Hermarchy — dark palette after Omarchy Hermarchy.
+   Source: https://github.com/archer-clawbot/omarchy-hermarchy-theme (MIT, Cody Schuldt).
+   A restrained research workstation: monochrome with a cyan agent signal.
+   Values are «по мотивам»: the source's roles are mapped onto the 36 roles of
+   theme.css; no artwork or wallpapers are used.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #08090a;
+@define-color volna_bg_chrome #101214;
+@define-color volna_bg_inset #060708;
+@define-color volna_bg_field #060708;
+
+/* States */
+@define-color volna_hover #2d2e2e;
+@define-color volna_hover_strong #686867;
+@define-color volna_hover_subtle #1b1c1c;
+@define-color volna_hover_inset #2c2c2c;
+@define-color volna_tab_hover #2d2f30;
+@define-color volna_selected #1d3a45;
+@define-color volna_selected_soft #132227;
+
+/* Lines */
+@define-color volna_line #29292a;
+@define-color volna_line_gap #18191a;
+@define-color volna_line_hover #5b5b5a;
+
+/* Text and icons */
+@define-color volna_text_primary #f1f1ec;
+@define-color volna_text_secondary #606468;
+@define-color volna_text_muted #474a4d;
+@define-color volna_text_on_accent #000000;
+@define-color volna_icon_primary #d5d5d1;
+@define-color volna_control_border #818280;
+
+/* Accents and semantics */
+@define-color volna_accent #61d6ff;
+@define-color volna_accent_hover #81dcfb;
+@define-color volna_accent_soft #182e36;
+@define-color volna_accent_text_hover #93dff8;
+@define-color volna_error #e46e6e;
+@define-color volna_warning_text #e2c275;
+@define-color volna_bar_track #29292a;
+@define-color volna_scrollbar #4e4f4e;
+@define-color volna_scrollbar_hover #717170;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #101214;
+@define-color volna_bg_toolbar_field #060708;
+@define-color volna_bg_toolbar_invalid #291819;
+@define-color volna_toolbar_text #f1f1ec;
+@define-color volna_toolbar_icon #d5d5d1;
+@define-color volna_toolbar_hover #2d2e2e;
+@define-color volna_toolbar_line #29292a;

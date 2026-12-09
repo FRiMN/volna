@@ -1,0 +1,67 @@
+/* Dream Bureaucracy — light palette after Omarchy Dream Bureaucracy.
+   Source: https://github.com/leaflessbranch/omarchy-dream-bureaucracy-theme (MIT, Eddie).
+   A surreal institutional paper world: dusty beige, ink and bureaucratic red.
+   Values are «по мотивам»: the source's roles are mapped onto the 36 roles of
+   theme.css; no artwork or wallpapers are used.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #e5ddcc;
+@define-color volna_bg_chrome #d5ccb9;
+@define-color volna_bg_inset #c7bca7;
+@define-color volna_bg_field #f0e9da;
+
+/* States */
+@define-color volna_hover #cdc6b8;
+@define-color volna_hover_strong #9f9a90;
+@define-color volna_hover_subtle #dcd5c4;
+@define-color volna_hover_inset #b8ae9b;
+@define-color volna_tab_hover #c8c0ae;
+@define-color volna_selected #d6b9a9;
+@define-color volna_selected_soft #ddcbba;
+
+/* Lines */
+@define-color volna_line #ccc5b6;
+@define-color volna_line_gap #d9d1c1;
+@define-color volna_line_hover #a6a195;
+
+/* Text and icons */
+@define-color volna_text_primary #333432;
+@define-color volna_text_secondary #777263;
+@define-color volna_text_muted #9b9485;
+@define-color volna_text_on_accent #ffffff;
+@define-color volna_icon_primary #484844;
+@define-color volna_control_border #88857c;
+
+/* Accents and semantics */
+@define-color volna_accent #a5453a;
+@define-color volna_accent_hover #8c4138;
+@define-color volna_accent_soft #d9c2b2;
+@define-color volna_accent_text_hover #7d3f37;
+@define-color volna_error #a5453a;
+@define-color volna_warning_text #836516;
+@define-color volna_bar_track #ccc5b6;
+@define-color volna_scrollbar #b0aa9e;
+@define-color volna_scrollbar_hover #959187;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #d5ccb9;
+@define-color volna_bg_toolbar_field #f0e9da;
+@define-color volna_bg_toolbar_invalid #dbc6b6;
+@define-color volna_toolbar_text #333432;
+@define-color volna_toolbar_icon #484844;
+@define-color volna_toolbar_hover #cdc6b8;
+@define-color volna_toolbar_line #ccc5b6;
+
+/* Neutral glyphs ship as #ced0d6 ink. GTK cannot recolour a file-backed SVG,
+   so volna.glyph marks every neutral glyph and this filter brings that ink to
+   the palette's icon token. The saturated folder-filled glyph keeps its own
+   colours. */
+image.volna-icon-on-light {
+  filter: brightness(0.31);
+}
+
+/* On the red close-button hover the ink filter must give way to white. */
+.volna-win-close:hover image {
+  filter: brightness(0) invert(1);
+}

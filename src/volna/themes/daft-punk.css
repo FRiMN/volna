@@ -1,0 +1,54 @@
+/* Daft Punk — dark palette after Omarchy Daft Punk.
+   Source: https://github.com/eliasib13/omarchy-daft-punk-theme (licence not stated, Eliasib García).
+   Unofficial Daft Punk fan theme: gold accents, silver text, near-black.
+   Values are «по мотивам»: the source's roles are mapped onto the 36 roles of
+   theme.css; no artwork or wallpapers are used.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #0f0d10;
+@define-color volna_bg_chrome #1d1a1e;
+@define-color volna_bg_inset #0a090b;
+@define-color volna_bg_field #0a090b;
+
+/* States */
+@define-color volna_hover #2c2d32;
+@define-color volna_hover_strong #5a5f68;
+@define-color volna_hover_subtle #1d1d21;
+@define-color volna_hover_inset #28292e;
+@define-color volna_tab_hover #323238;
+@define-color volna_selected #423621;
+@define-color volna_selected_soft #282219;
+
+/* Lines */
+@define-color volna_line #28292e;
+@define-color volna_line_gap #1c1b1f;
+@define-color volna_line_hover #4f545c;
+
+/* Text and icons */
+@define-color volna_text_primary #c4d3e6;
+@define-color volna_text_secondary #8d99b0;
+@define-color volna_text_muted #595b65;
+@define-color volna_text_on_accent #000000;
+@define-color volna_icon_primary #aebbcc;
+@define-color volna_control_border #6d747f;
+
+/* Accents and semantics */
+@define-color volna_accent #e2b857;
+@define-color volna_accent_hover #dbbe76;
+@define-color volna_accent_soft #352c1d;
+@define-color volna_accent_text_hover #d8c189;
+@define-color volna_error #c8695a;
+@define-color volna_warning_text #f6de66;
+@define-color volna_bar_track #28292e;
+@define-color volna_scrollbar #454850;
+@define-color volna_scrollbar_hover #606670;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #1d1a1e;
+@define-color volna_bg_toolbar_field #0a090b;
+@define-color volna_bg_toolbar_invalid #2b1b1b;
+@define-color volna_toolbar_text #c4d3e6;
+@define-color volna_toolbar_icon #aebbcc;
+@define-color volna_toolbar_hover #2c2d32;
+@define-color volna_toolbar_line #28292e;

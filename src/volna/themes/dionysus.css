@@ -1,0 +1,54 @@
+/* Dionysus — dark palette after Omarchy Dionysus.
+   Source: https://github.com/joeyvigil/omarchy-dionysus-theme (licence not stated, Joseph Vigil).
+   One Dark/Nord hybrid keyed on neon cyan.
+   Values are «по мотивам»: the source's roles are mapped onto the 36 roles of
+   theme.css; no artwork or wallpapers are used.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #282c34;
+@define-color volna_bg_chrome #3b4252;
+@define-color volna_bg_inset #1e2127;
+@define-color volna_bg_field #1e2127;
+
+/* States */
+@define-color volna_hover #414b52;
+@define-color volna_hover_strong #687b81;
+@define-color volna_hover_subtle #343b43;
+@define-color volna_hover_inset #394147;
+@define-color volna_tab_hover #4d5866;
+@define-color volna_selected #445762;
+@define-color volna_selected_soft #36414b;
+
+/* Lines */
+@define-color volna_line #3e474e;
+@define-color volna_line_gap #333941;
+@define-color volna_line_hover #607076;
+
+/* Text and icons */
+@define-color volna_text_primary #c4ecf0;
+@define-color volna_text_secondary #828997;
+@define-color volna_text_muted #626874;
+@define-color volna_text_on_accent #000000;
+@define-color volna_icon_primary #b1d5d9;
+@define-color volna_control_border #799096;
+
+/* Accents and semantics */
+@define-color volna_accent #9cdef2;
+@define-color volna_accent_hover #a5e1f2;
+@define-color volna_accent_soft #3d4c56;
+@define-color volna_accent_text_hover #aae3f1;
+@define-color volna_error #e06c75;
+@define-color volna_warning_text #e5c07b;
+@define-color volna_bar_track #3e474e;
+@define-color volna_scrollbar #57666c;
+@define-color volna_scrollbar_hover #6e8289;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #3b4252;
+@define-color volna_bg_toolbar_field #1e2127;
+@define-color volna_bg_toolbar_invalid #44363e;
+@define-color volna_toolbar_text #c4ecf0;
+@define-color volna_toolbar_icon #b1d5d9;
+@define-color volna_toolbar_hover #414b52;
+@define-color volna_toolbar_line #3e474e;

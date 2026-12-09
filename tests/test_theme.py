@@ -78,7 +78,7 @@ def test_borrowed_palettes_carry_their_source() -> None:
 
         source = theme.source
         assert source is not None, theme.id
-        assert source.url.startswith("https://github.com/"), theme.id
+        assert source.url.startswith("https://"), theme.id
         assert source.author, theme.id
 
 

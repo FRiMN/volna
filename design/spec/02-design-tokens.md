@@ -78,9 +78,9 @@
 
 В отличие от B, в C **шапка окна следует теме**: в светлой теме тулбар использует `--bg-chrome` (`#f7f8fa`), поле пути — `--bg-field` (`#ffffff`); в тёмной остаются `#2b2d30` и `#26282d`. Нейтральные глифы в светлой теме получают класс `volna-icon-on-light` и темнеют до `--icon-primary`; синяя папка `folder-filled` сохраняет свои цвета.
 
-## 2.1. Темы-палитры по мотивам Omarchy
+## 2.1. Темы-палитры по мотивам внешних тем
 
-С 2026-12-09 в настройках пятнадцать тем: собственная тёмная и светлая (выше) и тринадцать палитр по мотивам Omarchy-тем (решение [product/theme-palettes](../decisions/product/theme-palettes.md)); вторая партия — Bubblegum, Catch the Rainbow, три Cthulhu и Half-Life C.A.G.E.D. В списке настроек темы разделены на группы «Тёмные» и «Светлые». Палитры — «по мотивам», а не побайтовый порт: у исходных тем — терминальные ANSI-цвета и обои, у «Волны» — 36 ролей и только цвета. Общие правила раскладки: `background` → `--bg-canvas`, `dark_background`/`lighter_background` → `--bg-chrome`/`--bg-inset`, `foreground` → `--text-primary`, `selection` → `--row-selected`, `accent` → `--accent`, `red` → `--error`, `yellow` → `--warning-text`; hover, линии и поля достраиваются под роль и контраст (спека 08 §1). Фоновые изображения исходных тем не используются.
+С 2026-12-09 в настройках девятнадцать тем: собственная тёмная и светлая (выше) и семнадцать палитр по мотивам внешних тем (решение [product/theme-palettes](../decisions/product/theme-palettes.md)): тринадцать Omarchy — Aquarelle, три Bauhaus, Bebop, Berserk 1997, Bellerophon, Bubblegum, Catch the Rainbow, три Cthulhu и Half-Life C.A.G.E.D. — и четыре Catppuccin: Latte, Frappé, Macchiato, Mocha. В списке настроек темы разделены на группы «Тёмные» и «Светлые». Палитры — «по мотивам», а не побайтовый порт: у Omarchy-тем — терминальные ANSI-цвета и обои, у Catppuccin — 26 именованных цветов флейвора, у «Волны» — 36 ролей и только цвета. Общие правила раскладки: `background` → `--bg-canvas`, `dark_background`/`lighter_background` → `--bg-chrome`/`--bg-inset`, `foreground` → `--text-primary`, `selection` → `--row-selected`, `accent` → `--accent`, `red` → `--error`, `yellow` → `--warning-text`; hover, линии и поля достраиваются под роль и контраст (спека 08 §1). Фоновые изображения исходных тем не используются.
 
 Свойства тем (метка, тип, источник) — не код, а записи `src/volna/themes/manifest.toml`; порядок записей задаёт порядок списка, `id` — и значение `settings.json`, и суффикс файла палитры ([product/theme-manifest](../decisions/product/theme-manifest.md)). Полные значения — в `src/volna/themes/<id>.css`; каждая запись обязана иметь файл палитры, а файл — определить ровно те 36 токенов, которые использует `theme.css` (проверяет `tests/test_theme.py`). Таблица ниже — идентификаторы, характерные цвета и источники; значения в CSS первичны.
 
@@ -101,6 +101,10 @@
 | Cthulhu: Deep One | `cthulhu-deep-one` | тёмная | чёрная вода `#0a1210`, зелёный свет `#43d68c`, фиалка `#a06ee8` | [sonderbydk/omarchy-cthulhu-deep-one-theme](https://github.com/sonderbydk/omarchy-cthulhu-deep-one-theme), Peter Sønderby-Wagner |
 | Cthulhu: R'lyeh | `cthulhu-rlyeh` | тёмная | абиссаль `#070d14`, циан `#3fb6d9`, камень `#1a2a44` | [sonderbydk/omarchy-cthulhu-rlyeh-theme](https://github.com/sonderbydk/omarchy-cthulhu-rlyeh-theme), Peter Sønderby-Wagner |
 | Half-Life Caged | `half-life-caged` | тёмная | сажа `#12100c`, янтарь `#e85800`, предупреждение `#f0c040` | [AlxWolfenstein97/omarchy-half-life-caged-theme](https://github.com/AlxWolfenstein97/omarchy-half-life-caged-theme), Alex Wolfenstein |
+| Catppuccin Latte | `catppuccin-latte` | светлая | латте `#eff1f5`, текст `#4c4f69`, mauve `#8839ef` | [catppuccin.com/palette](https://catppuccin.com/palette/), Catppuccin |
+| Catppuccin Frappé | `catppuccin-frappe` | тёмная | frappé `#303446`, текст `#c6d0f5`, mauve `#ca9ee6` | [catppuccin.com/palette](https://catppuccin.com/palette/), Catppuccin |
+| Catppuccin Macchiato | `catppuccin-macchiato` | тёмная | macchiato `#24273a`, текст `#cad3f5`, mauve `#c6a0f6` | [catppuccin.com/palette](https://catppuccin.com/palette/), Catppuccin |
+| Catppuccin Mocha | `catppuccin-mocha` | тёмная | mocha `#1e1e2e`, текст `#cdd6f4`, mauve `#cba6f7` | [catppuccin.com/palette](https://catppuccin.com/palette/), Catppuccin |
 
 Все источники — MIT, кроме C.A.G.E.D.: у него в README разрешающая заметка без SPDX-лицензии. Светлые палитры несут фильтр нейтральных глифов: `#ced0d6` в SVG темнеет через `image.volna-icon-on-light` до иконного токена своей палитры; `folder-filled` сохраняет синие цвета контента. У тёмных фильтра нет. `Theme.is_dark` — не проверка на конкретную тему, а свойство палитры: от него зависят и фильтр, и `gtk-application-prefer-dark-theme`.
 
@@ -264,4 +268,4 @@
 }
 ```
 
-Полный список дизайн-токенов — [`tokens.json`](tokens.json); боевые палитры всех пятнадцати тем — `src/volna/themes/*.css`, значения палитр первичны в CSS. При реализации токены обязаны быть переменными, а не хардкодом по месту.
+Полный список дизайн-токенов — [`tokens.json`](tokens.json); боевые палитры всех девятнадцати тем — `src/volna/themes/*.css`, значения палитр первичны в CSS. При реализации токены обязаны быть переменными, а не хардкодом по месту.

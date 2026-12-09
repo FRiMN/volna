@@ -40,7 +40,7 @@ class Theme:
     ``id`` is both the stored ``settings.json`` value and the stem of
     ``themes/<id>.css``, so a record cannot store one token and load another
     file. The manifest order is the settings-window order; ``source``
-    is set only for a palette inspired by an Omarchy theme.
+    is set only for a palette inspired by an external theme.
     """
 
     id: str

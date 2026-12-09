@@ -1,0 +1,68 @@
+/* Catppuccin Latte — light palette after the Catppuccin Latte flavour.
+   Source: https://catppuccin.com/palette/ (MIT, Catppuccin).
+   Catppuccin's pastel palette on its lightest background: mauve accent, blue
+   links and soft lavender surfaces. Only the flavour's named colours are
+   used; its wallpapers and ports are not. Values are «по мотивам»: the
+   flavour's roles are mapped onto the 36 roles of theme.css.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #eff1f5;
+@define-color volna_bg_chrome #e6e9ef;
+@define-color volna_bg_inset #dce0e8;
+@define-color volna_bg_field #eff1f5;
+
+/* States */
+@define-color volna_hover #e6e9ef;
+@define-color volna_hover_strong #ccd0da;
+@define-color volna_hover_subtle #e9ecf2;
+@define-color volna_hover_inset #dce0e8;
+@define-color volna_tab_hover #e6e9ef;
+@define-color volna_selected #ccd0da;
+@define-color volna_selected_soft #dce0e8;
+
+/* Lines */
+@define-color volna_line #ccd0da;
+@define-color volna_line_gap #bcc0cc;
+@define-color volna_line_hover #acb0be;
+
+/* Text and icons */
+@define-color volna_text_primary #4c4f69;
+@define-color volna_text_secondary #5c5f77;
+@define-color volna_text_muted #6c6f85;
+@define-color volna_text_on_accent #ffffff;
+@define-color volna_icon_primary #5c5f77;
+@define-color volna_control_border #8c8fa1;
+
+/* Accents and semantics */
+@define-color volna_accent #8839ef;
+@define-color volna_accent_hover #772ce0;
+@define-color volna_accent_soft #e9defb;
+@define-color volna_accent_text_hover #7226d9;
+@define-color volna_error #d20f39;
+@define-color volna_warning_text #9a6400;
+@define-color volna_bar_track #ccd0da;
+@define-color volna_scrollbar #bcc0cc;
+@define-color volna_scrollbar_hover #9ca0b0;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #e6e9ef;
+@define-color volna_bg_toolbar_field #eff1f5;
+@define-color volna_bg_toolbar_invalid #f5d7dc;
+@define-color volna_toolbar_text #4c4f69;
+@define-color volna_toolbar_icon #5c5f77;
+@define-color volna_toolbar_hover #dce0e8;
+@define-color volna_toolbar_line #ccd0da;
+
+/* Neutral glyphs ship as #ced0d6 ink. GTK cannot recolour a file-backed SVG,
+   so volna.glyph marks every neutral glyph and this filter brings that ink to
+   the palette's icon token. The saturated folder-filled glyph keeps its own
+   colours. */
+image.volna-icon-on-light {
+  filter: brightness(0.44);
+}
+
+/* On the red close-button hover the ink filter must give way to white. */
+.volna-win-close:hover image {
+  filter: brightness(0) invert(1);
+}

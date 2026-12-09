@@ -1,0 +1,55 @@
+/* Catppuccin Frappé — dark palette after the Catppuccin Frappé flavour.
+   Source: https://catppuccin.com/palette/ (MIT, Catppuccin).
+   The muted, low-contrast Catppuccin flavour: dust-blue text, soft violet
+   accent and dim slate surfaces. Only the flavour's named colours are used;
+   its wallpapers and ports are not. Values are «по мотивам»: the flavour's
+   roles are mapped onto the 36 roles of theme.css.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #303446;
+@define-color volna_bg_chrome #414559;
+@define-color volna_bg_inset #232634;
+@define-color volna_bg_field #232634;
+
+/* States */
+@define-color volna_hover #414559;
+@define-color volna_hover_strong #51576d;
+@define-color volna_hover_subtle #292c3c;
+@define-color volna_hover_inset #292c3c;
+@define-color volna_tab_hover #292c3c;
+@define-color volna_selected #51576d;
+@define-color volna_selected_soft #414559;
+
+/* Lines */
+@define-color volna_line #414559;
+@define-color volna_line_gap #232634;
+@define-color volna_line_hover #51576d;
+
+/* Text and icons */
+@define-color volna_text_primary #c6d0f5;
+@define-color volna_text_secondary #b5bfe2;
+@define-color volna_text_muted #a5adce;
+@define-color volna_text_on_accent #232634;
+@define-color volna_icon_primary #a5adce;
+@define-color volna_control_border #838ba7;
+
+/* Accents and semantics */
+@define-color volna_accent #ca9ee6;
+@define-color volna_accent_hover #babbf1;
+@define-color volna_accent_soft #51576d;
+@define-color volna_accent_text_hover #babbf1;
+@define-color volna_error #e78284;
+@define-color volna_warning_text #e5c890;
+@define-color volna_bar_track #414559;
+@define-color volna_scrollbar #51576d;
+@define-color volna_scrollbar_hover #626880;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #414559;
+@define-color volna_bg_toolbar_field #232634;
+@define-color volna_bg_toolbar_invalid #4a2a33;
+@define-color volna_toolbar_text #c6d0f5;
+@define-color volna_toolbar_icon #a5adce;
+@define-color volna_toolbar_hover #51576d;
+@define-color volna_toolbar_line #414559;

@@ -1,0 +1,55 @@
+/* Catppuccin Macchiato — dark palette after the Catppuccin Macchiato flavour.
+   Source: https://catppuccin.com/palette/ (MIT, Catppuccin).
+   The deeper Catppuccin flavour: cold blue text, pale mauve accent and navy
+   surfaces. Only the flavour's named colours are used; its wallpapers and
+   ports are not. Values are «по мотивам»: the flavour's roles are mapped onto
+   the 36 roles of theme.css.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #24273a;
+@define-color volna_bg_chrome #363a4f;
+@define-color volna_bg_inset #181926;
+@define-color volna_bg_field #181926;
+
+/* States */
+@define-color volna_hover #363a4f;
+@define-color volna_hover_strong #494d64;
+@define-color volna_hover_subtle #1e2030;
+@define-color volna_hover_inset #1e2030;
+@define-color volna_tab_hover #1e2030;
+@define-color volna_selected #494d64;
+@define-color volna_selected_soft #363a4f;
+
+/* Lines */
+@define-color volna_line #363a4f;
+@define-color volna_line_gap #181926;
+@define-color volna_line_hover #494d64;
+
+/* Text and icons */
+@define-color volna_text_primary #cad3f5;
+@define-color volna_text_secondary #b8c0e0;
+@define-color volna_text_muted #a5adcb;
+@define-color volna_text_on_accent #181926;
+@define-color volna_icon_primary #a5adcb;
+@define-color volna_control_border #8087a2;
+
+/* Accents and semantics */
+@define-color volna_accent #c6a0f6;
+@define-color volna_accent_hover #b7bdf8;
+@define-color volna_accent_soft #494d64;
+@define-color volna_accent_text_hover #b7bdf8;
+@define-color volna_error #ed8796;
+@define-color volna_warning_text #eed49f;
+@define-color volna_bar_track #363a4f;
+@define-color volna_scrollbar #494d64;
+@define-color volna_scrollbar_hover #5b6078;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #363a4f;
+@define-color volna_bg_toolbar_field #181926;
+@define-color volna_bg_toolbar_invalid #3d232e;
+@define-color volna_toolbar_text #cad3f5;
+@define-color volna_toolbar_icon #a5adcb;
+@define-color volna_toolbar_hover #494d64;
+@define-color volna_toolbar_line #363a4f;

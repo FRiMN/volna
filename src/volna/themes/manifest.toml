@@ -3,7 +3,7 @@
 #
 # `id` is the value of the "theme" key in settings.json and the stem of
 # <id>.css next to this file: one token, one palette. `source`/`author` are
-# only for a palette inspired by an Omarchy theme; our own two have no origin.
+# only for a palette inspired by an external theme; our own two have no origin.
 #
 # Add a theme: one record here plus <id>.css in this folder (and the glyph ink
 # filter inside the palette if it is light). No Python change is needed.
@@ -108,3 +108,31 @@ label = "Half-Life Caged"
 dark = true
 source = "https://github.com/AlxWolfenstein97/omarchy-half-life-caged-theme"
 author = "Alex Wolfenstein"
+
+[[theme]]
+id = "catppuccin-latte"
+label = "Catppuccin Latte"
+dark = false
+source = "https://catppuccin.com/palette/"
+author = "Catppuccin"
+
+[[theme]]
+id = "catppuccin-frappe"
+label = "Catppuccin Frappé"
+dark = true
+source = "https://catppuccin.com/palette/"
+author = "Catppuccin"
+
+[[theme]]
+id = "catppuccin-macchiato"
+label = "Catppuccin Macchiato"
+dark = true
+source = "https://catppuccin.com/palette/"
+author = "Catppuccin"
+
+[[theme]]
+id = "catppuccin-mocha"
+label = "Catppuccin Mocha"
+dark = true
+source = "https://catppuccin.com/palette/"
+author = "Catppuccin"

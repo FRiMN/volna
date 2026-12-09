@@ -642,32 +642,90 @@ def test_a_successful_generation_stays_out_of_the_journal(
     assert journal.events == []
 
 
-def test_a_full_queue_is_explained(gtk_display, tmp_path: Path, monkeypatch) -> None:
+def _slow_thumbnailer(
+    tmp_path: Path, monkeypatch: Any, journal: Any, **kwargs: Any
+) -> Any:
+    """A thumbnailer whose generation takes long enough to fill the queue."""
     from volna.thumbnails import Thumbnailer
     from volna.thumbnails.service import Thumbnailer as ServiceThumbnailer
 
-    images = [_image_file(tmp_path / f"photo-{index}.png") for index in range(4)]
-    journal = _FakeJournal()
     original = ServiceThumbnailer._render
 
     def slow(self: Any, job: Any) -> Any:
-        time.sleep(0.4)
+        time.sleep(0.2)
         return original(self, job)
 
     monkeypatch.setattr(ServiceThumbnailer, "_render", slow)
 
-    thumbnailer = Thumbnailer(
-        _cache(tmp_path),
-        journal=journal,  # type: ignore[arg-type]
-        workers=1,
-        queue_limit=1,
+    return Thumbnailer(_cache(tmp_path), journal=journal, **kwargs)
+
+
+def test_a_deferred_request_is_served_without_another_bind(
+    gtk_display, tmp_path: Path, monkeypatch
+) -> None:
+    """A full queue must delay a preview, not lose it.
+
+    A tile that already shows its glyph has no reason to ask again, so a
+    dropped request would stay a glyph for the rest of the session — the tile
+    does not rebind while it stays on screen.
+    """
+    images = [_image_file(tmp_path / f"photo-{index}.png") for index in range(4)]
+    journal = _FakeJournal()
+    thumbnailer = _slow_thumbnailer(
+        tmp_path, monkeypatch, journal, workers=1, queue_limit=1
     )
+    delivered: list[Any] = []
     try:
-        for index in range(4):
-            image = images[index]
-            thumbnailer.request(str(image), image.stat().st_mtime, 60, lambda _t: None)
-        assert _pump_until(
-            lambda: any("Очередь" in event[2] for event in journal.events)
-        )
+        for image in images:
+            thumbnailer.request(str(image), image.stat().st_mtime, 60, delivered.append)
+        assert _pump_until(lambda: len(delivered) == len(images), timeout=15)
     finally:
         thumbnailer.close()
+
+    assert journal.events == [], "deferring is not an error worth a record"
+
+
+def test_the_backlog_is_finite_and_reports_its_own_overflow(
+    gtk_display, tmp_path: Path, monkeypatch
+) -> None:
+    images = [_image_file(tmp_path / f"photo-{index}.png") for index in range(6)]
+    journal = _FakeJournal()
+    thumbnailer = _slow_thumbnailer(
+        tmp_path, monkeypatch, journal, workers=1, queue_limit=1, backlog_limit=1
+    )
+    tickets = []
+    try:
+        for image in images:
+            tickets.append(
+                thumbnailer.request(
+                    str(image), image.stat().st_mtime, 60, lambda _t: None
+                )
+            )
+        assert _pump_until(lambda: bool(journal.events))
+    finally:
+        thumbnailer.close()
+
+    assert [event[2] for event in journal.events] == ["Слишком много запросов превью"]
+    assert any(ticket.cancelled for ticket in tickets)
+
+
+def test_a_cancelled_deferred_request_gets_no_callback(
+    gtk_display, tmp_path: Path, monkeypatch
+) -> None:
+    images = [_image_file(tmp_path / f"photo-{index}.png") for index in range(3)]
+    thumbnailer = _slow_thumbnailer(
+        tmp_path, monkeypatch, _FakeJournal(), workers=1, queue_limit=1
+    )
+    delivered: list[Any] = []
+    try:
+        for index, image in enumerate(images):
+            ticket = thumbnailer.request(
+                str(image), image.stat().st_mtime, 60, delivered.append
+            )
+            if index == 2:
+                thumbnailer.cancel(ticket)
+        _pump(1.5)
+    finally:
+        thumbnailer.close()
+
+    assert len(delivered) <= 2

@@ -30,7 +30,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -64,6 +64,10 @@ _READ_CHUNK = 1 << 16
 _FAILURE_LIMIT = 4096
 # «Превью» in the journal: the source key stays ASCII, the panel translates it.
 _JOURNAL_SOURCE = "preview"
+# Requests the job queue cannot take right now wait here instead of dying: a
+# tile that already shows its glyph does not ask again, so a dropped request
+# would stay a glyph for the rest of the session.
+_BACKLOG_LIMIT = 2048
 # A directory of unsupported files must not bury the feed; past this many
 # records the journal gets one notice and the log keeps the rest.
 _REPORT_LIMIT = 50
@@ -129,6 +133,7 @@ class Thumbnailer:
         # drop visible tiles: a dropped request only comes back on the next
         # bind, so the tile would sit on its glyph.
         queue_limit: int = 256,
+        backlog_limit: int = _BACKLOG_LIMIT,
         video_timeout: float = 10.0,
         journal: Journal | None = None,
     ) -> None:
@@ -144,6 +149,8 @@ class Thumbnailer:
             _LOG.info("%s is not installed: videos get no previews", VIDEO_GENERATOR)
 
         self._jobs: queue.Queue[_Job | None] = queue.Queue(maxsize=self._queue_limit)
+        self._backlog: deque[_Job] = deque()
+        self._backlog_limit = max(1, backlog_limit)
         # Requests by (path, size): two views asking for the same file share
         # one generation, and each keeps its own callback.
         self._pending: dict[tuple[str, ThumbnailSize, int], list[Ticket]] = {}
@@ -218,18 +225,60 @@ class Thumbnailer:
             self._pending[key] = [ticket]
 
         self._start_workers()
+        job = _Job(path=path, mtime=mtime, size=ticket.size, device_px=device_px)
         try:
-            self._jobs.put_nowait(
-                _Job(path=path, mtime=mtime, size=ticket.size, device_px=device_px)
-            )
+            self._jobs.put_nowait(job)
         except queue.Full:
-            with self._lock:
-                self._pending.pop(key, None)
-            ticket.cancelled = True
-            _LOG.debug("thumbnail queue is full, keeping the glyph for %s", path)
-            self._report_queue()
+            if self._defer(job, key):
+                ticket.cancelled = True
 
         return ticket
+
+    def _defer(self, job: _Job, key: tuple[str, ThumbnailSize, int]) -> bool:
+        """Hold a job the queue cannot take; ``True`` when it is dropped.
+
+        Dropping is the last resort: the backlog keeps the request alive until a
+        worker frees a slot, so a preview still arrives without a rebind.
+        """
+        with self._lock:
+            if len(self._backlog) >= self._backlog_limit:
+                self._pending.pop(key, None)
+                dropped = True
+            else:
+                # Newest first: that is where the user is looking right now,
+                # and stale entries are skipped when their ticket is gone.
+                self._backlog.appendleft(job)
+                dropped = False
+
+        if dropped:
+            _LOG.debug("preview backlog is full, dropping %s", job.path)
+            self._report_queue()
+        else:
+            _LOG.debug("preview deferred: %s", job.path)
+
+        return dropped
+
+    def _admit_backlog(self) -> None:
+        """Move one still-wanted deferred job into the queue once it has room."""
+        while True:
+            with self._lock:
+                if not self._backlog:
+                    return
+
+                job = self._backlog.popleft()
+                key = (job.path, job.size, job.device_px)
+                waiting = self._pending.get(key)
+                if not waiting or all(ticket.cancelled for ticket in waiting):
+                    self._pending.pop(key, None)
+                    continue
+
+            try:
+                self._jobs.put_nowait(job)
+                return
+            except queue.Full:
+                with self._lock:
+                    self._backlog.appendleft(job)
+                return
 
     def cancel(self, ticket: Ticket) -> None:
         """Drop the callback of a request nobody needs any more."""
@@ -254,6 +303,7 @@ class Thumbnailer:
                 for ticket in group:
                     ticket.cancelled = True
             self._pending.clear()
+            self._backlog.clear()
 
         for _thread in threads:
             try:
@@ -288,6 +338,10 @@ class Thumbnailer:
             job = self._jobs.get()
             if job is None:
                 return
+
+            # The slot this job just freed belongs to the oldest deferred
+            # request, not to whatever arrives next.
+            self._admit_backlog()
 
             key = (job.path, job.size, job.device_px)
             with self._lock:
@@ -483,7 +537,7 @@ class Thumbnailer:
         journal.record(
             Level.WARNING,
             _JOURNAL_SOURCE,
-            "Очередь превью переполнена",
+            "Слишком много запросов превью",
             "часть плиток осталась без превью; они появятся при следующей прокрутке",
         )
 

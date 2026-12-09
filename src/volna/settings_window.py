@@ -180,10 +180,33 @@ class SettingsWindow(Gtk.Window):
             child = following
 
         self._theme_rows.clear()
-        for theme in self._themes:
-            row = self._theme_row(theme, is_current=theme is self._theme)
-            self._theme_rows[row] = theme
-            self._theme_list.append(row)
+        for title, themes in self._theme_groups():
+            self._theme_list.append(self._theme_group_row(title))
+            for theme in themes:
+                row = self._theme_row(theme, is_current=theme is self._theme)
+                self._theme_rows[row] = theme
+                self._theme_list.append(row)
+
+    def _theme_groups(self) -> tuple[tuple[str, tuple[Theme, ...]], ...]:
+        """Dark palettes first, then light ones; order inside a group is Theme's."""
+        return (
+            ("Тёмные", tuple(theme for theme in self._themes if theme.is_dark)),
+            ("Светлые", tuple(theme for theme in self._themes if not theme.is_dark)),
+        )
+
+    def _theme_group_row(self, title: str) -> Gtk.ListBoxRow:
+        """A caption that splits the list; it is not a palette to pick."""
+        row = Gtk.ListBoxRow()
+        row.add_css_class("volna-theme-group-row")
+        row.set_activatable(False)
+        row.set_selectable(False)
+        row.set_focusable(False)
+
+        caption = Gtk.Label(label=title)
+        caption.add_css_class("volna-theme-group")
+        caption.set_halign(Gtk.Align.START)
+        row.set_child(caption)
+        return row
 
     def _theme_row(self, theme: Theme, *, is_current: bool) -> Gtk.ListBoxRow:
         row = Gtk.ListBoxRow()

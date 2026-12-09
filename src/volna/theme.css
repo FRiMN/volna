@@ -1761,6 +1761,24 @@ popover.volna-theme-menu-popover > contents {
   outline-offset: -1px;
 }
 
+/* The list is split into «Тёмные» and «Светлые»: the caption is a label, not
+   a palette, so it takes no hover, focus or activation. The first caption sits
+   flush with the popover padding, the second opens the light group. */
+.volna-theme-menu > row.volna-theme-group-row,
+.volna-theme-menu > row.volna-theme-group-row:hover {
+  background-color: transparent;
+  min-height: 1.4286em;
+  padding: 0.4286em 0.2857em 0.1429em;
+  border-radius: 0;
+}
+
+.volna-theme-group {
+  color: @volna_text_muted;
+  font-size: 0.8571em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
 .volna-theme-item-name {
   color: @volna_text_primary;
   font-size: 1em;

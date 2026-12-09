@@ -2320,6 +2320,10 @@ def _theme_labels(settings: object) -> list[str]:
     return [label.get_text() for label in _by_class(settings, "volna-theme-item-name")]
 
 
+def _theme_groups(settings: object) -> list[str]:
+    return [label.get_text() for label in _by_class(settings, "volna-theme-group")]
+
+
 def _choose_theme(settings: object, theme: object) -> None:
     for label in _by_class(settings, "volna-theme-item-name"):
         if label.get_text() == theme.label:
@@ -2345,7 +2349,15 @@ def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) ->
         assert settings is not None
         assert settings.get_visible()
         menu = _theme_menu(settings)
-        assert _theme_labels(settings) == [theme.label for theme in Theme]
+        dark = [theme.label for theme in Theme if theme.is_dark]
+        light = [theme.label for theme in Theme if not theme.is_dark]
+        assert _theme_labels(settings) == dark + light
+        assert _theme_groups(settings) == ["Тёмные", "Светлые"]
+
+        # The captions split the list; they are not palettes to pick.
+        groups = _by_class(settings, "volna-theme-group-row")
+        assert [row.get_activatable() for row in groups] == [False, False]
+
         assert settings._theme_name.get_text() == Theme.DARK.label
         assert menu.get_popover() is not None
         assert not settings._theme_popover.get_visible()

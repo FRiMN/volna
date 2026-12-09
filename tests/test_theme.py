@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import time
 from pathlib import Path
@@ -49,6 +50,30 @@ def _luminance(colour: tuple[int, int, int]) -> float:
 def _contrast(first: tuple[int, int, int], second: tuple[int, int, int]) -> float:
     high, low = sorted((_luminance(first), _luminance(second)), reverse=True)
     return (high + 0.05) / (low + 0.05)
+
+
+def _lab(colour: tuple[int, int, int]) -> tuple[float, float, float]:
+    """sRGB to CIE L*a*b* (D65), for a perceptual state difference."""
+
+    def linear(value: int) -> float:
+        value = value / 255
+        return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+    red, green, blue = (linear(value) for value in colour)
+    x = (0.4124564 * red + 0.3575761 * green + 0.1804375 * blue) / 0.95047
+    y = 0.2126729 * red + 0.7151522 * green + 0.0721750 * blue
+    z = (0.0193339 * red + 0.1191920 * green + 0.9503041 * blue) / 1.08883
+
+    def pivot(value: float) -> float:
+        return value ** (1 / 3) if value > 216 / 24389 else (841 / 108) * value + 4 / 29
+
+    fx, fy, fz = pivot(x), pivot(y), pivot(z)
+    return (116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz))
+
+
+def _delta_e(first: tuple[int, int, int], second: tuple[int, int, int]) -> float:
+    """CIE76 colour difference; >= 3 reads as a different patch to the eye."""
+    return math.dist(_lab(first), _lab(second))
 
 
 def test_theme_ids_name_palette_files() -> None:
@@ -105,14 +130,21 @@ def test_every_theme_file_is_packaged(theme: Theme) -> None:
 
 
 @pytest.mark.parametrize("theme", THEMES, ids=[theme.id for theme in THEMES])
-def test_hover_is_not_painted_in_the_surface_behind_it(theme: Theme) -> None:
-    """Menus paint @volna_hover over @volna_bg_field; equal tokens hide the hover."""
-    colours = _colours(_palette_path(theme))
-    hover = colours["volna_hover"]
+def test_hover_and_selection_are_visible_on_every_surface(theme: Theme) -> None:
+    """A state must read as a different patch on every surface it lands on.
 
-    assert hover != colours["volna_bg_field"], theme.id
-    assert hover != colours["volna_bg_canvas"], theme.id
-    assert hover != colours["volna_bg_chrome"], theme.id
+    AGENTS R-STATE-CONTRAST: a different hex is not enough — Bubblegum's hover
+    was one step away from its menu chrome and looked like no hover at all. A
+    CIE76 ΔE of 3 is the floor where a large patch reads as another colour.
+    """
+    colours = _colours(_palette_path(theme))
+
+    for state in ("volna_hover", "volna_selected"):
+        for surface in ("volna_bg_canvas", "volna_bg_chrome", "volna_bg_field"):
+            difference = _delta_e(colours[state], colours[surface])
+            assert difference >= 3.0, (
+                f"{theme.id}: {state} on {surface} has ΔE {difference:.1f}"
+            )
 
 
 @pytest.mark.parametrize("theme", THEMES, ids=[theme.id for theme in THEMES])

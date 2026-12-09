@@ -12,12 +12,12 @@
 @define-color volna_bg_field #fffafc;
 
 /* States */
-@define-color volna_hover #f9dce9;
-@define-color volna_hover_strong #f2c4d8;
+@define-color volna_hover #f2c4d8;
+@define-color volna_hover_strong #e8b3c9;
 @define-color volna_hover_subtle #fceaf2;
 @define-color volna_hover_inset #f7dcea;
 @define-color volna_tab_hover #fceaf2;
-@define-color volna_selected #f2c4d8;
+@define-color volna_selected #dfa6bf;
 @define-color volna_selected_soft #f8c8dc;
 
 /* Lines */

@@ -14,8 +14,8 @@
 @define-color volna_bg_field #09060e;
 
 /* States */
-@define-color volna_hover #1a1424;
-@define-color volna_hover_strong #241a33;
+@define-color volna_hover #221a30;
+@define-color volna_hover_strong #2e2340;
 @define-color volna_hover_subtle #120d1a;
 @define-color volna_hover_inset #16111f;
 @define-color volna_tab_hover #16111f;

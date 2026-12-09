@@ -136,3 +136,10 @@ label = "Catppuccin Mocha"
 dark = true
 source = "https://catppuccin.com/palette/"
 author = "Catppuccin"
+
+[[theme]]
+id = "clarity"
+label = "Clarity"
+dark = false
+source = "https://github.com/88srzh/omarchy-clarity-theme"
+author = "srzh"

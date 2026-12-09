@@ -78,6 +78,26 @@
 
 В отличие от B, в C **шапка окна следует теме**: в светлой теме тулбар использует `--bg-chrome` (`#f7f8fa`), поле пути — `--bg-field` (`#ffffff`); в тёмной остаются `#2b2d30` и `#26282d`. Нейтральные глифы в светлой теме получают класс `volna-icon-on-light` и темнеют до `--icon-primary`; синяя папка `folder-filled` сохраняет свои цвета.
 
+## 2.1. Темы-палитры по мотивам Omarchy
+
+С 2026-12-09 в настройках девять тем: собственная тёмная и светлая (выше) и семь палитр по мотивам Omarchy-тем (решение [product/theme-palettes](../decisions/product/theme-palettes.md)). Палитры — «по мотивам», а не побайтовый порт: у исходных тем — терминальные ANSI-цвета и обои, у «Волны» — 36 ролей и только цвета. Общие правила раскладки: `background` → `--bg-canvas`, `dark_background`/`lighter_background` → `--bg-chrome`/`--bg-inset`, `foreground` → `--text-primary`, `selection` → `--row-selected`, `accent` → `--accent`, `red` → `--error`, `yellow` → `--warning-text`; hover, линии и поля достраиваются под роль и контраст (спека 08 §1). Фоновые изображения исходных тем не используются.
+
+Полные значения — в `src/volna/palette-<value>.css`; каждая палитра обязана определить ровно те 36 токенов, которые использует `theme.css` (проверяет `tests/test_theme.py`). Таблица ниже — идентификаторы, характерные цвета и источники; значения в CSS первичны.
+
+| Тема | `theme` | Тип | Характер | Источник (MIT) |
+|---|---|---|---|---|
+| Тёмная | `dark` | тёмная | C: графит, синий акцент | собственная |
+| Светлая | `light` | светлая | B: белый, синий акцент | собственная |
+| Aquarelle | `aquarelle` | светлая | бумага `#f1ece2`, slate `#2d3440`, синий `#48668b` | [itscallssh/omarchy-aquarelle-theme](https://github.com/itscallssh/omarchy-aquarelle-theme), Saman Shirdel |
+| Bauhaus Dessau | `bauhaus-dessau` | светлая | крем `#ede6d6`, чернила `#16161a`, красный `#c8312c` | [elwoodradley/omarchy-bauhaus-dessau-theme](https://github.com/elwoodradley/omarchy-bauhaus-dessau-theme), Lucas Wood |
+| Bauhaus Weimar | `bauhaus-weimar` | тёмная | чернила `#18181c`, крем `#ede6d6`, красный `#e04a3f` | [elwoodradley/omarchy-bauhaus-weimar-theme](https://github.com/elwoodradley/omarchy-bauhaus-weimar-theme), Lucas Wood |
+| Bauhaus | `bauhaus` | тёмная | slate `#101318`, коралл `#e37b66`, песок `#e0a568` | [mwaltzer/omarchy-bauhaus-theme](https://github.com/mwaltzer/omarchy-bauhaus-theme), mcw |
+| Bebop | `bebop` | тёмная | ночь `#12161e`, крем `#e3d5b8`, горчица `#e8a93a` | [dalejandrot/omarchy-bebop-theme](https://github.com/dalejandrot/omarchy-bebop-theme), dalejandrot |
+| Berserk 1997 | `berserk-1997` | тёмная | уголь `#110f0d`, тан `#d3c9b0`, кровь `#c0402d` | [gustavohariel/omarchy-berserk-1997-theme](https://github.com/gustavohariel/omarchy-berserk-1997-theme), Gustavo Hariel |
+| Bellerophon | `bellerophon` | тёмная | эгейский `#0b0d15`, мрамор `#dbc6b3`, голубой `#94a3ce` | [janooh37-hue/omarchy-bellerophon-theme](https://github.com/janooh37-hue/omarchy-bellerophon-theme), Ahmed Al Ali |
+
+Светлые палитры несут фильтр нейтральных глифов: `#ced0d6` в SVG темнеет через `image.volna-icon-on-light` до иконного токена своей палитры; `folder-filled` сохраняет синие цвета контента. У тёмных фильтра нет. `Theme.is_dark` — не проверка на конкретную тему, а свойство палитры: от него зависят и фильтр, и `gtk-application-prefer-dark-theme`.
+
 ## 3. Палитра варианта A (справочно)
 
 Эталон Dolphin для сверки контента; подробные значения — в [`design/reference/dolphin-spec.md`](../reference/dolphin-spec.md). Кратко: фон `#181616`, хром `#282727`, view `#0d0c0c`, текст `#d9dcd9/#a1a49f`, папки `#1e3545/#2d4f67`, steel-blue акцент `#455661`, salmon `#c4746e`. В C не используется (кроме синего семейства папок).
@@ -238,4 +258,4 @@
 }
 ```
 
-Полный список — [`tokens.json`](tokens.json); при реализации токены обязаны быть переменными, а не хардкодом по месту.
+Полный список дизайн-токенов — [`tokens.json`](tokens.json); боевые палитры всех девяти тем — `src/volna/palette-*.css`, значения палитр первичны в CSS. При реализации токены обязаны быть переменными, а не хардкодом по месту.

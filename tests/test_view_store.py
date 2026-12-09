@@ -144,6 +144,24 @@ def test_theme_round_trips_as_an_application_setting(tmp_path: Path) -> None:
     assert json.loads(paths.file.read_text(encoding="utf-8"))["theme"] == "light"
 
 
+@pytest.mark.parametrize("theme", list(Theme))
+def test_every_theme_round_trips_as_an_application_setting(
+    tmp_path: Path, theme: Theme
+) -> None:
+    """The settings file carries the palette as a plain value, whatever it is."""
+    paths = _paths(tmp_path)
+
+    assert (
+        JsonViewSettingsStore(paths).save(
+            ViewSettings(), ColumnWidths(), PanelState(), theme
+        )
+        is True
+    )
+
+    assert JsonViewSettingsStore(paths).load().theme is theme
+    assert json.loads(paths.file.read_text(encoding="utf-8"))["theme"] == theme.value
+
+
 def test_a_file_without_theme_opens_in_the_dark_theme(tmp_path: Path) -> None:
     """The theme key is newer than the first settings file: no migration."""
     paths = _paths(tmp_path)

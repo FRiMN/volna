@@ -2308,7 +2308,31 @@ def test_a_main_popup_dismisses_the_settings_window(
     finally:
         window._view_panel.close()
         _close(window)
+
+
+def _theme_menu(settings: object) -> object:
+    menus = _by_class(settings, "volna-theme-select")
+    assert len(menus) == 1
+    return menus[0]
+
+
+def _theme_labels(settings: object) -> list[str]:
+    return [label.get_text() for label in _by_class(settings, "volna-theme-item-name")]
+
+
+def _choose_theme(settings: object, theme: object) -> None:
+    for label in _by_class(settings, "volna-theme-item-name"):
+        if label.get_text() == theme.label:
+            row = label.get_parent().get_parent()
+            settings._theme_list.emit("row-activated", row)
+            return
+
+    raise AssertionError(f"theme row for {theme.value!r} not found")
+
+
 def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) -> None:
+    from volna.display import Theme
+
     window = _main_window(tmp_path)
     try:
         window.present()
@@ -2320,9 +2344,15 @@ def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) ->
         settings = window._settings_window
         assert settings is not None
         assert settings.get_visible()
-        rows = _by_class(settings, "volna-radio")
-        assert [row.get_label() for row in rows] == ["Тёмная", "Светлая"]
-        assert rows[0].get_active()
+        menu = _theme_menu(settings)
+        assert _theme_labels(settings) == [theme.label for theme in Theme]
+        assert settings._theme_name.get_text() == Theme.DARK.label
+        assert menu.get_popover() is not None
+        assert not settings._theme_popover.get_visible()
+
+        # «Тёмная» is our own palette: there is no source to attribute.
+        source = _by_class(settings, "volna-theme-source")[0]
+        assert not source.get_visible()
     finally:
         _close(window)
 
@@ -2330,7 +2360,7 @@ def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) ->
 def test_switching_to_light_theme_applies_and_persists(
     gtk_display, tmp_path: Path
 ) -> None:
-    """One radio click is the whole switch: it applies at once and is stored."""
+    """One selection is the whole switch: it applies at once and is stored."""
     import gi
 
     gi.require_version("Gtk", "4.0")
@@ -2350,13 +2380,13 @@ def test_switching_to_light_theme_applies_and_persists(
 
         settings = window._settings_window
         assert settings is not None
-        light = next(
-            row
-            for row in _by_class(settings, "volna-radio")
-            if row.get_label() == "Светлая"
-        )
-        light.set_active(True)
+        settings._theme_menu.set_active(True)
         _pump_seconds(0.05)
+        assert settings._theme_popover.get_visible()
+
+        _choose_theme(settings, Theme.LIGHT)
+        _pump_seconds(0.05)
+        assert not settings._theme_popover.get_visible()
 
         assert window._theme is Theme.LIGHT
         assert manager.theme is Theme.LIGHT
@@ -2372,6 +2402,52 @@ def test_switching_to_light_theme_applies_and_persists(
         reopened = window._settings_window
         assert reopened is not None
         assert reopened._theme is Theme.LIGHT
+        assert reopened._theme_name.get_text() == Theme.LIGHT.label
+    finally:
+        _close(window)
+        manager.apply(Theme.DARK)
+
+
+def test_an_inspired_palette_shows_its_source(gtk_display, tmp_path: Path) -> None:
+    """A palette after an Omarchy theme names and links where it came from."""
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
+
+    from volna.appearance import ThemeManager
+    from volna.display import MemoryViewSettingsStore, Theme
+
+    store = MemoryViewSettingsStore()
+    manager = ThemeManager()
+    window = _main_window(tmp_path, settings_store=store, theme_manager=manager)
+    try:
+        window.present()
+        _pump_seconds(0.1)
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+
+        settings = window._settings_window
+        assert settings is not None
+        _choose_theme(settings, Theme.BEBOP)
+        _pump_seconds(0.05)
+
+        source = Theme.BEBOP.source
+        assert source is not None
+        assert window._theme is Theme.BEBOP
+        assert manager.theme is Theme.BEBOP
+        assert store.load().theme is Theme.BEBOP
+        gtk_settings = Gtk.Settings.get_default()
+        assert gtk_settings is not None
+        assert gtk_settings.get_property("gtk-application-prefer-dark-theme") is True
+
+        row = _by_class(settings, "volna-theme-source")[0]
+        assert row.get_visible()
+        link = _by_class(settings, "volna-theme-source-link")[0]
+        assert link.get_uri() == source.url
+        assert link.get_label() == Theme.BEBOP.label
+        author = _by_class(settings, "volna-theme-source-author")[0]
+        assert author.get_text() == f"— {source.author}"
     finally:
         _close(window)
         manager.apply(Theme.DARK)

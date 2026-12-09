@@ -1,0 +1,54 @@
+/* Bebop — dark palette after Omarchy Bebop.
+   Source: https://github.com/dalejandrot/omarchy-bebop-theme (MIT, dalejandrot).
+   Ink-blue night, cream text, mustard accent and brick red, like a 1970s jazz
+   sleeve. The source backgrounds and art are not used. Values are «по мотивам»:
+   the source's 16 ANSI colours are mapped onto the 36 roles.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #12161e;
+@define-color volna_bg_chrome #1c222c;
+@define-color volna_bg_inset #0d1016;
+@define-color volna_bg_field #0d1016;
+
+/* States */
+@define-color volna_hover #232b37;
+@define-color volna_hover_strong #2c3442;
+@define-color volna_hover_subtle #181e27;
+@define-color volna_hover_inset #171c24;
+@define-color volna_tab_hover #171c24;
+@define-color volna_selected #2c3442;
+@define-color volna_selected_soft #202733;
+
+/* Lines */
+@define-color volna_line #2c3442;
+@define-color volna_line_gap #080a0e;
+@define-color volna_line_hover #3b465a;
+
+/* Text and icons */
+@define-color volna_text_primary #e3d5b8;
+@define-color volna_text_secondary #b9ac93;
+@define-color volna_text_muted #8c8473;
+@define-color volna_text_on_accent #161a22;
+@define-color volna_icon_primary #c8b997;
+@define-color volna_control_border #8c8473;
+
+/* Accents and semantics */
+@define-color volna_accent #e8a93a;
+@define-color volna_accent_hover #f5c05a;
+@define-color volna_accent_soft #3a2f17;
+@define-color volna_accent_text_hover #f5cf72;
+@define-color volna_error #f0735c;
+@define-color volna_warning_text #f5cf72;
+@define-color volna_bar_track #2c3442;
+@define-color volna_scrollbar #4a5160;
+@define-color volna_scrollbar_hover #6b7488;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #1c222c;
+@define-color volna_bg_toolbar_field #0d1016;
+@define-color volna_bg_toolbar_invalid #3a2020;
+@define-color volna_toolbar_text #efe3c8;
+@define-color volna_toolbar_icon #c8b997;
+@define-color volna_toolbar_hover #232b37;
+@define-color volna_toolbar_line #2c3442;

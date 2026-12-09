@@ -1,0 +1,67 @@
+/* Aquarelle — light palette after Omarchy Aquarelle.
+   Source: https://github.com/itscallssh/omarchy-aquarelle-theme (MIT, Saman Shirdel).
+   Warm cold-press paper, slate ink, ochre and sand washes; the watercolour
+   backgrounds are not used. Values are «по мотивам», not a byte-for-byte port:
+   the source has 16 ANSI colours, while theme.css asks for 36 roles.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #f1ece2;
+@define-color volna_bg_chrome #e8e1d4;
+@define-color volna_bg_inset #e4ddcf;
+@define-color volna_bg_field #f7f3ea;
+
+/* States */
+@define-color volna_hover #e0d8ca;
+@define-color volna_hover_strong #d0c6b4;
+@define-color volna_hover_subtle #ebe6da;
+@define-color volna_hover_inset #e5ddd0;
+@define-color volna_tab_hover #ebe6da;
+@define-color volna_selected #d9d1c2;
+@define-color volna_selected_soft #ded7c9;
+
+/* Lines */
+@define-color volna_line #d9d1c2;
+@define-color volna_line_gap #c9bfae;
+@define-color volna_line_hover #b3a78f;
+
+/* Text and icons */
+@define-color volna_text_primary #2d3440;
+@define-color volna_text_secondary #545c69;
+@define-color volna_text_muted #7c8087;
+@define-color volna_text_on_accent #faf6ee;
+@define-color volna_icon_primary #46505f;
+@define-color volna_control_border #9a9384;
+
+/* Accents and semantics */
+@define-color volna_accent #48668b;
+@define-color volna_accent_hover #3b5675;
+@define-color volna_accent_soft #dae1e8;
+@define-color volna_accent_text_hover #35506e;
+@define-color volna_error #a8432f;
+@define-color volna_warning_text #7a5a12;
+@define-color volna_bar_track #ddd5c6;
+@define-color volna_scrollbar #c6bba6;
+@define-color volna_scrollbar_hover #a99c82;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #e8e1d4;
+@define-color volna_bg_toolbar_field #f7f3ea;
+@define-color volna_bg_toolbar_invalid #f3dcd4;
+@define-color volna_toolbar_text #2d3440;
+@define-color volna_toolbar_icon #46505f;
+@define-color volna_toolbar_hover #ddd5c6;
+@define-color volna_toolbar_line #d9d1c2;
+
+/* Neutral glyphs ship as #ced0d6 ink. GTK cannot recolour a file-backed SVG,
+   so volna.glyph marks every neutral glyph and this filter brings that ink to
+   the palette's icon token. The saturated folder-filled glyph keeps its own
+   colours. */
+image.volna-icon-on-light {
+  filter: brightness(0.36);
+}
+
+/* On the red close-button hover the ink filter must give way to white. */
+.volna-win-close:hover image {
+  filter: brightness(0) invert(1);
+}

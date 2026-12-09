@@ -1,0 +1,54 @@
+/* Bauhaus Weimar — dark palette after Omarchy Bauhaus Weimar.
+   Source: https://github.com/elwoodradley/omarchy-bauhaus-weimar-theme (MIT, Lucas Wood).
+   Ink ground, cream type and Bauhaus primary signals; the source backgrounds
+   are not used. Values are «по мотивам»: the red accent and cream text are
+   taken from the source, the surface ramp is rebuilt for 36 roles.
+*/
+
+/* Surfaces */
+@define-color volna_bg_canvas #18181c;
+@define-color volna_bg_chrome #24242a;
+@define-color volna_bg_inset #1f1f24;
+@define-color volna_bg_field #121215;
+
+/* States */
+@define-color volna_hover #2e2e35;
+@define-color volna_hover_strong #3a3a42;
+@define-color volna_hover_subtle #212127;
+@define-color volna_hover_inset #1f1f24;
+@define-color volna_tab_hover #1f1f24;
+@define-color volna_selected #34343c;
+@define-color volna_selected_soft #2a2a31;
+
+/* Lines */
+@define-color volna_line #34343c;
+@define-color volna_line_gap #0c0c0e;
+@define-color volna_line_hover #4a4a54;
+
+/* Text and icons */
+@define-color volna_text_primary #ede6d6;
+@define-color volna_text_secondary #b7b1a2;
+@define-color volna_text_muted #8c8a85;
+@define-color volna_text_on_accent #1a1a1e;
+@define-color volna_icon_primary #d3ccbd;
+@define-color volna_control_border #6e6c67;
+
+/* Accents and semantics */
+@define-color volna_accent #e04a3f;
+@define-color volna_accent_hover #f0685d;
+@define-color volna_accent_soft #3a2020;
+@define-color volna_accent_text_hover #f58a80;
+@define-color volna_error #f0685d;
+@define-color volna_warning_text #f2b91e;
+@define-color volna_bar_track #34343c;
+@define-color volna_scrollbar #4a4a54;
+@define-color volna_scrollbar_hover #6e6c67;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #121215;
+@define-color volna_bg_toolbar_field #0c0c0e;
+@define-color volna_bg_toolbar_invalid #3a2020;
+@define-color volna_toolbar_text #ede6d6;
+@define-color volna_toolbar_icon #d3ccbd;
+@define-color volna_toolbar_hover #2e2e35;
+@define-color volna_toolbar_line #34343c;

@@ -17,15 +17,41 @@ from .grouping import Grouping
 
 
 class Theme(StrEnum):
-    """Application colour theme; persisted once, outside the per-tab snapshot."""
+    """Application colour theme; persisted once, outside the per-tab snapshot.
+
+    The first two entries are «Волна»'s own palettes; the rest are inspired by
+    Omarchy themes (design/decisions/product/theme-palettes.md). The value is
+    the ``palette-<value>.css`` suffix, so it is also the settings-file token.
+    """
 
     DARK = "dark"
     LIGHT = "light"
+    AQUARELLE = "aquarelle"
+    BAUHAUS_DESSAU = "bauhaus-dessau"
+    BAUHAUS_WEIMAR = "bauhaus-weimar"
+    BAUHAUS = "bauhaus"
+    BEBOP = "bebop"
+    BERSERK_1997 = "berserk-1997"
+    BELLEROPHON = "bellerophon"
 
     @property
     def label(self) -> str:
         """Display name for the settings window."""
         return _THEME_LABELS[self]
+
+    @property
+    def is_dark(self) -> bool:
+        """Whether the palette wants the toolkit's dark preference.
+
+        Also used by the palette tests: only light palettes carry the glyph
+        ink filter.
+        """
+        return self in _DARK_THEMES
+
+    @property
+    def source(self) -> ThemeSource | None:
+        """Where an inspired palette comes from; ``None`` for our own."""
+        return _THEME_SOURCES.get(self)
 
     @classmethod
     def from_value(cls, raw: object) -> Theme:
@@ -39,9 +65,70 @@ class Theme(StrEnum):
         return DEFAULT_THEME
 
 
+@dataclass(frozen=True, slots=True)
+class ThemeSource:
+    """Attribution shown next to the theme selector and in the palette file.
+
+    The seven palettes are derived from MIT-licensed Omarchy themes; the
+    settings window links to the repository so the origin stays visible.
+    """
+
+    url: str
+    author: str
+
+
 _THEME_LABELS: dict[Theme, str] = {
     Theme.DARK: "Тёмная",
     Theme.LIGHT: "Светлая",
+    Theme.AQUARELLE: "Aquarelle",
+    Theme.BAUHAUS_DESSAU: "Bauhaus Dessau",
+    Theme.BAUHAUS_WEIMAR: "Bauhaus Weimar",
+    Theme.BAUHAUS: "Bauhaus",
+    Theme.BEBOP: "Bebop",
+    Theme.BERSERK_1997: "Berserk 1997",
+    Theme.BELLEROPHON: "Bellerophon",
+}
+
+_DARK_THEMES: frozenset[Theme] = frozenset(
+    {
+        Theme.DARK,
+        Theme.BAUHAUS_WEIMAR,
+        Theme.BAUHAUS,
+        Theme.BEBOP,
+        Theme.BERSERK_1997,
+        Theme.BELLEROPHON,
+    }
+)
+
+_THEME_SOURCES: dict[Theme, ThemeSource] = {
+    Theme.AQUARELLE: ThemeSource(
+        url="https://github.com/itscallssh/omarchy-aquarelle-theme",
+        author="Saman Shirdel",
+    ),
+    Theme.BAUHAUS_DESSAU: ThemeSource(
+        url="https://github.com/elwoodradley/omarchy-bauhaus-dessau-theme",
+        author="Lucas Wood",
+    ),
+    Theme.BAUHAUS_WEIMAR: ThemeSource(
+        url="https://github.com/elwoodradley/omarchy-bauhaus-weimar-theme",
+        author="Lucas Wood",
+    ),
+    Theme.BAUHAUS: ThemeSource(
+        url="https://github.com/mwaltzer/omarchy-bauhaus-theme",
+        author="mcw",
+    ),
+    Theme.BEBOP: ThemeSource(
+        url="https://github.com/dalejandrot/omarchy-bebop-theme",
+        author="dalejandrot",
+    ),
+    Theme.BERSERK_1997: ThemeSource(
+        url="https://github.com/gustavohariel/omarchy-berserk-1997-theme",
+        author="Gustavo Hariel",
+    ),
+    Theme.BELLEROPHON: ThemeSource(
+        url="https://github.com/janooh37-hue/omarchy-bellerophon-theme",
+        author="Ahmed Al Ali",
+    ),
 }
 
 DEFAULT_THEME = Theme.DARK

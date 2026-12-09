@@ -5,9 +5,10 @@ palette file defines those names; loading it after ``theme.css`` wins the
 cascade (a later provider wins the name) and reloading the same provider swaps
 the whole palette without rebuilding a single widget.
 
-The light palette additionally carries the icon filter: GTK cannot recolour a
+A light palette additionally carries the icon filter: GTK cannot recolour a
 file-backed SVG, so neutral glyphs are marked by ``volna.glyph`` and darkened
-there; the saturated folder icon is the exception.
+there; the saturated folder icon is the exception. Which themes are light is
+the palette's own ``Theme.is_dark``, not a hard-coded pair.
 """
 
 from __future__ import annotations
@@ -65,9 +66,7 @@ class ThemeManager:
 
         settings = Gtk.Settings.get_default()
         if settings is not None:
-            settings.set_property(
-                "gtk-application-prefer-dark-theme", theme is Theme.DARK
-            )
+            settings.set_property("gtk-application-prefer-dark-theme", theme.is_dark)
         self._theme = theme
 
 

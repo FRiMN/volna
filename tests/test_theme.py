@@ -6,11 +6,20 @@ import re
 import time
 from pathlib import Path
 
+import pytest
+
+from volna.display import Theme
+
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src/volna"
 
 _TOKEN_DEF = re.compile(r"@define-color\s+(volna_[a-z0-9_]+)")
 _TOKEN_REF = re.compile(r"@(volna_[a-z0-9_]+)")
+_COLOUR_DEF = re.compile(r"@define-color\s+(volna_[a-z0-9_]+)\s+#([0-9a-fA-F]{6});")
+
+
+def _palette_path(theme: Theme) -> Path:
+    return SRC / f"palette-{theme.value}.css"
 
 
 def _tokens(text: str) -> set[str]:
@@ -21,21 +30,87 @@ def _definitions(path: Path) -> set[str]:
     return set(_TOKEN_DEF.findall(path.read_text(encoding="utf-8")))
 
 
-def test_each_palette_defines_exactly_the_tokens_theme_css_uses() -> None:
+def _colours(path: Path) -> dict[str, tuple[int, int, int]]:
+    return {
+        token: tuple(int(raw[index : index + 2], 16) for index in (0, 2, 4))
+        for token, raw in _COLOUR_DEF.findall(path.read_text(encoding="utf-8"))
+    }
+
+
+def _luminance(colour: tuple[int, int, int]) -> float:
+    def channel(value: int) -> float:
+        value = value / 255
+        return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+    red, green, blue = (channel(value) for value in colour)
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def _contrast(first: tuple[int, int, int], second: tuple[int, int, int]) -> float:
+    high, low = sorted((_luminance(first), _luminance(second)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def test_theme_values_name_palette_files() -> None:
+    """A Theme value is the ``palette-<value>.css`` suffix, not a second table."""
+    for theme in Theme:
+        assert _palette_path(theme).is_file(), theme.value
+
+
+def test_theme_labels_are_unique() -> None:
+    labels = [theme.label for theme in Theme]
+    assert len(labels) == len(set(labels))
+
+
+def test_borrowed_palettes_carry_their_source() -> None:
+    """Attribution is part of the palette: the settings window links it."""
+    for theme in Theme:
+        if theme in (Theme.DARK, Theme.LIGHT):
+            assert theme.source is None
+            continue
+
+        source = theme.source
+        assert source is not None, theme.value
+        assert source.url.startswith("https://github.com/"), theme.value
+        assert source.author, theme.value
+
+
+@pytest.mark.parametrize("theme", list(Theme))
+def test_each_palette_defines_exactly_the_tokens_theme_css_uses(theme: Theme) -> None:
     """A missing token renders as an invalid colour; an extra one is dead data."""
     used = _tokens((SRC / "theme.css").read_text(encoding="utf-8"))
     assert used, "theme.css has no palette tokens"
 
-    for name in ("palette-dark.css", "palette-light.css"):
-        assert _definitions(SRC / name) == used, name
+    assert _definitions(_palette_path(theme)) == used, theme.value
 
 
-def test_only_the_light_palette_carries_the_icon_filter() -> None:
-    light = (SRC / "palette-light.css").read_text(encoding="utf-8")
-    dark = (SRC / "palette-dark.css").read_text(encoding="utf-8")
+@pytest.mark.parametrize("theme", list(Theme))
+def test_palette_keeps_text_readable(theme: Theme) -> None:
+    """A palette is data, so contrast is checked for every theme, not by eye.
 
-    assert "image.volna-icon-on-light" in light
-    assert "volna-icon-on-light" not in dark
+    The acceptance floor (design/spec/08 §1): primary text 4.5:1 and secondary
+    text 3:1 on the canvas; action glyphs 3:1 on the chrome.
+    """
+    colours = _colours(_palette_path(theme))
+    canvas = colours["volna_bg_canvas"]
+    chrome = colours["volna_bg_chrome"]
+
+    assert _contrast(colours["volna_text_primary"], canvas) >= 4.5, theme.value
+    assert _contrast(colours["volna_text_secondary"], canvas) >= 3.0, theme.value
+    assert _contrast(colours["volna_icon_primary"], chrome) >= 3.0, theme.value
+
+
+@pytest.mark.parametrize("theme", [theme for theme in Theme if not theme.is_dark])
+def test_a_light_palette_carries_the_icon_filter(theme: Theme) -> None:
+    """File-backed glyphs cannot take ``color``; the light palette darkens ink."""
+    text = _palette_path(theme).read_text(encoding="utf-8")
+    assert "image.volna-icon-on-light" in text, theme.value
+
+
+@pytest.mark.parametrize("theme", [theme for theme in Theme if theme.is_dark])
+def test_a_dark_palette_carries_no_icon_filter(theme: Theme) -> None:
+    text = _palette_path(theme).read_text(encoding="utf-8")
+    assert "volna-icon-on-light" not in text, theme.value
 
 
 def test_neutral_glyphs_are_marked_for_the_light_filter(gtk_display) -> None:
@@ -68,13 +143,28 @@ def _pump(seconds: float) -> None:
         time.sleep(0.005)
 
 
-def test_light_palette_paints_the_canvas_and_the_header(
-    gtk_display, project_theme, x11_pixels
-) -> None:
-    """The light theme is a real palette, not an inverted dark one.
+def _wait_for_surface(window: object, timeout: float = 5.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        _pump(0.01)
+        if window.get_surface() is not None:
+            return True
 
-    The header follows the theme in C: both surfaces switch to the light
-    tokens, while the dark theme keeps its dark toolbar.
+    return False
+
+
+@pytest.mark.parametrize("theme", list(Theme))
+def test_palette_paints_the_canvas_and_the_header(
+    theme: Theme,
+    gtk_display,
+    project_theme,
+    x11_pixels,
+) -> None:
+    """Every palette is a real surface pair, not just a token table.
+
+    The window shows the palette's canvas and its toolbar; both must come from
+    this palette's file. A palette that fails to load would leave the
+    fallbacks from theme.css and the check would see the dark pair instead.
     """
     import gi
 
@@ -82,8 +172,9 @@ def test_light_palette_paints_the_canvas_and_the_header(
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gdk, Gtk
 
+    colours = _colours(_palette_path(theme))
     palette = Gtk.CssProvider()
-    palette.load_from_string((SRC / "palette-light.css").read_text(encoding="utf-8"))
+    palette.load_from_string(_palette_path(theme).read_text(encoding="utf-8"))
     display = Gdk.Display.get_default()
     Gtk.StyleContext.add_provider_for_display(
         display, palette, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
@@ -111,24 +202,14 @@ def test_light_palette_paints_the_canvas_and_the_header(
 
         surface = window.get_surface()
         assert surface is not None
-        colours = x11_pixels(surface)
+        seen = x11_pixels(surface)
 
-        canvas = (0xFF, 0xFF, 0xFF)
-        toolbar_colour = (0xF7, 0xF8, 0xFA)
-        assert colours[canvas] > colours[toolbar_colour], (
-            f"the light canvas does not dominate the window: {colours.most_common(4)}"
+        canvas = colours["volna_bg_canvas"]
+        toolbar_colour = colours["volna_bg_toolbar"]
+        assert seen[canvas] > seen[toolbar_colour], (
+            f"{theme.value}: the canvas does not dominate: {seen.most_common(4)}"
         )
-        assert colours[toolbar_colour] > 0, "the toolbar is not the dark band"
+        assert seen[toolbar_colour] > 0, f"{theme.value}: the toolbar is missing"
     finally:
         window.destroy()
         Gtk.StyleContext.remove_provider_for_display(display, palette)
-
-
-def _wait_for_surface(window: object, timeout: float = 5.0) -> bool:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        _pump(0.01)
-        if window.get_surface() is not None:
-            return True
-
-    return False

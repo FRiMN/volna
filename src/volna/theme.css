@@ -1,6 +1,6 @@
 /* Волна — design direction C (Dolphin × JetBrains).
    Tokens: design/spec/tokens.json. Colours are @define-color names; the app
-   loads palette-dark.css or palette-light.css after this sheet, and the
+   loads the selected palette-<theme>.css after this sheet, and the dark
    fallbacks below keep the sheet usable on its own (widget tests).
 
    Метрики — компактная сетка дизайна (100 %) в em: 1em = 14 px при системном
@@ -11,9 +11,9 @@
 
 
 /* ---- palette fallbacks ------------------------------------------------
-   The app loads palette-dark.css / palette-light.css after this sheet, and a
-   later provider wins the @define-color name. The dark values here keep the
-   sheet self-contained for widget tests and for a missing palette file. */
+   The app loads the selected palette after this sheet, and a later provider
+   wins the @define-color name. The dark values here keep the sheet
+   self-contained for widget tests and for a missing palette file. */
 @define-color volna_bg_canvas #1e1f22;
 @define-color volna_bg_chrome #2b2d30;
 @define-color volna_bg_inset #26282d;
@@ -1305,9 +1305,12 @@ popover.volna-preset-menu-popover {
 
 popover.volna-preset-menu-popover > contents {
   background-color: @volna_bg_field;
-  border: 1px solid @volna_line;
+  border: 1px solid @volna_line_hover;
   border-radius: 6px;
-  padding: 0.1429em;
+  padding: 0.2857em;
+  /* No large shadow: GTK adds its blur to the popover surface, and the preset
+     menu has a hard height cap (a 24 px blur pushed it 76 px over). The border
+     separates it from the panel well enough on dark themes. */
   /* The text field is the panel content minus the 4 px gap and the 28 px save
      button (px(320) - 2 x 0.8571em padding - 4 - 2em = 18.8571em). */
   min-width: 18.8571em;
@@ -1349,6 +1352,9 @@ popover.volna-preset-menu-popover > contents {
 }
 
 .volna-preset-menu > row {
+  /* Same reason as the theme picker: a ListBox row keeps the toolkit's dark
+     menu fill, which paints a black slab over the panel's field surface. */
+  background-color: transparent;
   min-height: 1.8571em;
   padding: 0 0.2857em;
   border-radius: 4px;
@@ -1356,6 +1362,13 @@ popover.volna-preset-menu-popover > contents {
 
 .volna-preset-menu > row:hover {
   background-color: @volna_hover;
+}
+
+/* The popup's foreground is the GTK menu colour, which stays light even in a
+   light palette; the name must come from the palette's own text token. */
+.volna-preset-menu > row,
+.volna-preset-item-name {
+  color: @volna_text_primary;
 }
 
 .volna-preset-item.is-current .volna-preset-item-name {
@@ -1648,4 +1661,146 @@ window.volna-preset-dialog-window {
 .volna-settings-hint {
   color: @volna_text_muted;
   font-size: 0.8571em;
+}
+
+/* «Тема» in the settings window: a menu button, the same select pattern as
+   the «Вид» preset picker. The chevron is a shipped glyph, not the desktop's
+   `pan-down-symbolic`, so the field always looks like a dropdown; the rows are
+   a flat ListBox with the current palette marked by a check. */
+.volna-theme-select {
+  min-width: 15em;
+}
+
+.volna-theme-select > button {
+  min-height: 2em;
+  padding: 0 0.5714em;
+  background-color: @volna_bg_field;
+  background-image: none;
+  border: 1px solid @volna_line;
+  border-radius: 4px;
+  box-shadow: none;
+  color: @volna_text_primary;
+  font-size: 1em;
+}
+
+.volna-theme-select > button:hover {
+  background-color: @volna_bg_inset;
+  border-color: @volna_line_hover;
+}
+
+.volna-theme-select > button:checked,
+.volna-theme-select > button:focus-visible {
+  border-color: @volna_accent;
+}
+
+/* Adwaita draws its own blue focus ring on buttons; the select's focus is the
+   palette accent, like every other focus state in the app. */
+.volna-theme-select > button:focus-visible {
+  outline: 1px solid @volna_accent;
+  outline-offset: -1px;
+}
+
+/* MenuButton's internal toggle paints its own background on a `contents`
+   node below the box; without this the GTK theme's fill shows through. */
+.volna-theme-select button contents {
+  background-color: @volna_bg_field;
+  background-image: none;
+}
+
+.volna-theme-select button:hover contents {
+  background-color: @volna_bg_inset;
+}
+
+.volna-theme-name {
+  color: @volna_text_primary;
+  font-size: 1em;
+}
+
+popover.volna-theme-menu-popover {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+popover.volna-theme-menu-popover > contents {
+  /* The settings window is chrome; the menu uses the field surface and a
+     shadow so it reads as a popup instead of a list painted on the window. */
+  background-color: @volna_bg_field;
+  border: 1px solid @volna_line_hover;
+  border-radius: 6px;
+  padding: 0.2857em;
+  min-width: 15em;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.volna-theme-menu {
+  background: transparent;
+}
+
+.volna-theme-menu > row {
+  /* A ListBox row carries the GTK theme's fill unless it is reset; on a
+     popover that fill is the dark menu background even in a light palette. */
+  background-color: transparent;
+  min-height: 1.7143em;
+  padding: 0 0.2857em;
+  border-radius: 4px;
+}
+
+.volna-theme-menu > row:hover {
+  background-color: @volna_hover;
+}
+
+.volna-theme-menu > row:selected {
+  background-color: @volna_selected;
+  color: @volna_text_primary;
+}
+
+.volna-theme-menu > row:focus-visible {
+  outline: 1px solid @volna_accent;
+  outline-offset: -1px;
+}
+
+.volna-theme-item-name {
+  color: @volna_text_primary;
+  font-size: 1em;
+}
+
+/* Text selection follows the palette. Adwaita hardcodes a blue selection for
+   entries and selectable labels; that blue is foreign to every palette except
+   the default one. The accent/on-accent pair keeps the selected text readable
+   (path edit, journal search, preset name). */
+entry > text > selection,
+entry > text > selection:focus-within,
+spinbutton > text > selection,
+spinbutton > text > selection:focus-within,
+editablelabel > stack > text > selection,
+editablelabel > stack > text > selection:focus-within,
+label > selection,
+label > selection:focus-within {
+  background-color: @volna_accent;
+  color: @volna_text_on_accent;
+}
+
+/* Attribution for an inspired palette: a link to its Omarchy repository. */
+.volna-theme-source {
+  color: @volna_text_secondary;
+  font-size: 0.8571em;
+}
+
+/* Gtk.LinkButton is a `button` node with the `link` class: Adwaita colours
+   `button.link` blue, so the theme's accent has to be set on that pair. */
+.volna-theme-source button.link,
+.volna-theme-source button.link > label {
+  padding: 0;
+  color: @volna_accent;
+}
+
+.volna-theme-source button.link:hover,
+.volna-theme-source button.link:hover > label {
+  color: @volna_accent_text_hover;
+}
+
+.volna-theme-source button.link:focus-visible {
+  outline: 1px solid @volna_accent;
+  outline-offset: 1px;
 }

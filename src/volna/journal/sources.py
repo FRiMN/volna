@@ -9,6 +9,7 @@ from __future__ import annotations
 
 SOURCE_LABELS: dict[str, str] = {
     "app": "Волна",
+    "files": "Файлы",
     "journal": "Журнал",
     "launch": "Запуск",
     "network": "Сеть",

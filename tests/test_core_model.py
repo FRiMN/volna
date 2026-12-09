@@ -107,3 +107,49 @@ def test_scan_of_missing_path_sets_error(tmp_path) -> None:
 
     assert model.state is ScanState.ERROR
     assert model.entries() == []
+
+
+def test_remove_paths_updates_the_loaded_listing_in_place() -> None:
+    model = DirModel(sort_key=SortKey.NAME, reverse=False)
+    generation = model.begin_scan("/d")
+    model.ingest(
+        Batch(
+            generation,
+            Phase.DIRENT,
+            [make("b.txt"), make("a.txt"), make("c.txt")],
+        )
+    )
+    model.finish_scan(generation)
+    events: list[Event] = []
+    model.subscribe(
+        Event.ORDER_CHANGED, lambda *_args: events.append(Event.ORDER_CHANGED)
+    )
+    model.subscribe(
+        Event.COUNTERS_CHANGED, lambda *_args: events.append(Event.COUNTERS_CHANGED)
+    )
+    before = model.generation
+
+    removed = model.remove_paths(["/d/a.txt"])
+
+    assert [entry.name for entry in removed] == ["a.txt"]
+    assert [entry.name for entry in model.entries()] == ["b.txt", "c.txt"]
+    assert model.counters() == Counters(files=2)
+    assert model.state is ScanState.READY
+    assert model.generation == before
+    assert Event.ORDER_CHANGED in events
+    assert Event.COUNTERS_CHANGED in events
+
+
+def test_remove_paths_ignores_an_unknown_path() -> None:
+    model = DirModel()
+    generation = model.begin_scan("/d")
+    model.ingest(Batch(generation, Phase.DIRENT, [make("a.txt")]))
+    model.finish_scan(generation)
+    events: list[Event] = []
+    model.subscribe(
+        Event.ORDER_CHANGED, lambda *_args: events.append(Event.ORDER_CHANGED)
+    )
+
+    assert model.remove_paths(["/d/missing.txt"]) == ()
+    assert [entry.name for entry in model.entries()] == ["a.txt"]
+    assert events == []

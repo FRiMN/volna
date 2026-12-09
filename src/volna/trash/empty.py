@@ -25,6 +25,7 @@ gi.require_version("Gio", "2.0")
 
 from gi.repository import Gio, GLib  # noqa: E402
 
+from ..files.delete import delete_tree as _delete_tree  # noqa: E402
 from .location import TRASH_URI  # noqa: E402
 
 _LOG = logging.getLogger("volna.trash")
@@ -126,71 +127,8 @@ def empty_target(target: EmptyTarget, *, root_uri: str = TRASH_URI) -> EmptyResu
     return EmptyResult(target, EmptyOutcome.REMOVED)
 
 
-def _delete_tree(file: Gio.File) -> None:
-    """Delete ``file`` without following a final symlink.
-
-    The first attempt is a plain ``Gio.File.delete``. The GVfs trash backend
-    accepts it only for a **top-level** item and removes the whole item, even a
-    non-empty directory; trying to delete its children is exactly what the
-    backend rejects with “Items in the trash may not be modified”. A local
-    backend (the test root) returns ``NOT_EMPTY`` for a directory instead, so
-    only that error falls back to deleting the children first.
-    """
-    try:
-        file.delete(None)
-        return
-    except GLib.Error as exc:
-        if _is_not_found(exc):
-            return
-        if not _is_not_empty(exc):
-            raise
-
-    children = _children(file)
-    for child in children:
-        _delete_tree(child)
-    try:
-        file.delete(None)
-    except GLib.Error as exc:
-        if not _is_not_found(exc):
-            raise
-
-
-def _children(file: Gio.File) -> tuple[Gio.File, ...]:
-    try:
-        enumerator = file.enumerate_children(
-            Gio.FILE_ATTRIBUTE_STANDARD_NAME,
-            Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
-            None,
-        )
-    except GLib.Error as exc:
-        if _is_not_found(exc):
-            return ()
-        raise
-
-    children: list[Gio.File] = []
-    try:
-        while True:
-            info = enumerator.next_file(None)
-            if info is None:
-                break
-            child = enumerator.get_child(info)
-            if child is not None:
-                children.append(child)
-    finally:
-        try:
-            enumerator.close(None)
-        except GLib.Error:
-            _LOG.debug("closing a trash directory failed", exc_info=True)
-
-    return tuple(children)
-
-
 def _is_not_found(exc: GLib.Error) -> bool:
     return bool(exc.matches(Gio.io_error_quark(), Gio.IOErrorEnum.NOT_FOUND))
-
-
-def _is_not_empty(exc: GLib.Error) -> bool:
-    return bool(exc.matches(Gio.io_error_quark(), Gio.IOErrorEnum.NOT_EMPTY))
 
 
 def empty_summary(results: Sequence[EmptyResult]) -> str:

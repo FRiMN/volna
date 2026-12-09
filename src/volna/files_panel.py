@@ -50,7 +50,6 @@ class DirectoryNode(GObject.Object):
 
     def reload(self) -> None:
         """Read the children again, replacing the cached list."""
-        self.children.remove_all()
         self._fill()
 
     def search(self, path: Path) -> int | None:
@@ -68,10 +67,16 @@ class DirectoryNode(GObject.Object):
             paths = subdirectories(self.path)
         except OSError as exc:
             self.error = str(exc)
+            self.children.splice(0, self.children.get_n_items(), [])
             return
 
-        for path in paths:
-            self.children.append(DirectoryNode(path))
+        # One splice, not an append per child: every append is a separate
+        # items-changed, and the tree model rebinds rows on each one. Expanding
+        # a home directory with a few hundred subdirectories turned that into a
+        # freeze; one batch keeps the bind count proportional to what is shown
+        # (R-GTK-FACTORY).
+        children = [DirectoryNode(path) for path in paths]
+        self.children.splice(0, self.children.get_n_items(), children)
 
 
 class FilesPanel:
@@ -268,7 +273,15 @@ class FilesPanel:
 
         node = row.get_item()
         if isinstance(node, DirectoryNode):
-            node.load()
+            # Fill the child store after the expansion signal, not inside it:
+            # the tree model is walking its rows while the arrow toggles, and
+            # mutating the store re-enters that walk.
+            GLib.idle_add(self._load_node, node)
+
+    @staticmethod
+    def _load_node(node: DirectoryNode) -> bool:
+        node.load()
+        return False
 
     def _on_activated(self, _view: Gtk.ListView, position: int) -> None:
         row = self._model.get_row(position)

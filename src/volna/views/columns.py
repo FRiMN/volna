@@ -100,7 +100,7 @@ class ColumnsView(ListingView):
         on_activate: Callable[[ListingItem], None],
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
-        on_context: Callable[[ListingItem, float, float], bool] | None = None,
+        on_context: Callable[[ListingItem, float, float, bool], bool] | None = None,
         thumbnails: Thumbnailer | None = None,
     ) -> None:
         # The callback is stored contract-wide but unused here: «Столбцы» keep

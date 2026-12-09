@@ -72,6 +72,7 @@ def test_right_click_on_a_row_reaches_the_item_context(gtk_display) -> None:
             candidate: ListingItem,
             _x: float,
             _y: float,
+            _shift: bool,
             seen: list[ListingItem] = seen,
         ) -> bool:
             seen.append(candidate)
@@ -103,3 +104,20 @@ def test_right_click_on_a_row_reaches_the_item_context(gtk_display) -> None:
             assert seen == [item]
         finally:
             window.destroy()
+
+
+def test_shift_is_read_from_the_press(gtk_display) -> None:
+    from gi.repository import Gdk
+
+    from volna.views.base import _shift_held
+
+    class Gesture:
+        def __init__(self, state: Gdk.ModifierType) -> None:
+            self.state = state
+
+        def get_current_event_state(self) -> Gdk.ModifierType:
+            return self.state
+
+    assert _shift_held(Gesture(Gdk.ModifierType.SHIFT_MASK))
+    assert not _shift_held(Gesture(Gdk.ModifierType.CONTROL_MASK))
+    assert not _shift_held(None)

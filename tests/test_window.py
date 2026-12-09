@@ -94,6 +94,7 @@ def _main_window(
     trash_uri=None,
     restorer=None,
     emptier=None,
+    deleter=None,
     trash_probe=None,
     journal=None,
     startup_issues=(),
@@ -115,6 +116,8 @@ def _main_window(
         extra["restorer"] = restorer
     if emptier is not None:
         extra["emptier"] = emptier
+    if deleter is not None:
+        extra["deleter"] = deleter
     if trash_probe is not None:
         extra["trash_probe"] = trash_probe
 
@@ -1415,6 +1418,26 @@ def test_invalid_path_keeps_the_directory_and_reports_it(
         _close(window)
 
 
+def test_a_path_too_long_to_stat_is_unavailable_not_a_crash(
+    gtk_display, tmp_path: Path
+) -> None:
+    first = tmp_path / "first"
+    first.mkdir()
+    overlong = tmp_path / ("x" * 300)
+
+    window = _main_window(first)
+    try:
+        window._start_path_edit()
+        window._path_entry.set_text(str(overlong))
+        window._path_entry.emit("activate")
+
+        assert window._active_tab.path == first
+        assert window._path_stack.get_visible_child_name() == "display"
+        assert _status_text(window) == "Путь недоступен"
+    finally:
+        _close(window)
+
+
 def test_starting_a_new_edit_clears_invalid_highlight(
     gtk_display, tmp_path: Path
 ) -> None:
@@ -1952,6 +1975,15 @@ def _x11_libraries():
         ctypes.c_int,
         ctypes.c_ulong,
     ]
+    x11.XKeysymToKeycode.restype = ctypes.c_ubyte
+    x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    xtst.XTestFakeKeyEvent.restype = ctypes.c_int
+    xtst.XTestFakeKeyEvent.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint,
+        ctypes.c_int,
+        ctypes.c_ulong,
+    ]
 
     _X11_LIBRARIES = (x11, xtst)
     return _X11_LIBRARIES
@@ -2001,13 +2033,25 @@ def _root_point(window, widget, dx: float = 0.0, dy: float = 0.0) -> tuple[int, 
         x11.XCloseDisplay(display)
 
 
-def _fake_click(x: int, y: int, count: int = 1, button: int = 1) -> None:
+def _fake_click(
+    x: int,
+    y: int,
+    count: int = 1,
+    button: int = 1,
+    *,
+    shift: bool = False,
+) -> None:
     """Send real X11 button events (the pointer press path GTK handles)."""
     x11, xtst = _x11_libraries()
     display = x11.XOpenDisplay(None)
     assert display, "cannot open the X display"
+    shift_keycode = x11.XKeysymToKeycode(display, 0xFFE1)  # XK_Shift_L
     try:
         screen = x11.XDefaultScreen(display)
+        if shift:
+            xtst.XTestFakeKeyEvent(display, shift_keycode, True, 0)
+            x11.XFlush(display)
+            _pump_seconds(0.05)
         xtst.XTestFakeMotionEvent(display, screen, x, y, 0)
         x11.XFlush(display)
         _pump_seconds(0.05)
@@ -2017,6 +2061,9 @@ def _fake_click(x: int, y: int, count: int = 1, button: int = 1) -> None:
             x11.XFlush(display)
             _pump_seconds(0.08)
     finally:
+        if shift:
+            xtst.XTestFakeKeyEvent(display, shift_keycode, False, 0)
+            x11.XFlush(display)
         x11.XCloseDisplay(display)
 
 
@@ -3196,4 +3243,262 @@ def test_the_journal_context_menu_opens_on_a_real_right_click(
         assert [label.get_text() for label in labels] == ["Копировать"]
     finally:
         window._journal_panel._context_menu.close()
+        _close(window)
+
+
+def _ready_tab(window: object):
+    from volna.core import ScanState
+
+    tab = window._active_tab
+    assert tab is not None
+    assert _pump_until(lambda: tab.model.state is ScanState.READY)
+    return tab
+
+
+def _entry_item(tab: object, name: str):
+    entry = next(entry for entry in tab.model.entries() if entry.name == name)
+    return tab._item(entry)
+
+
+def _item_menu_labels(tab: object) -> list[str]:
+    assert tab._context_popover is not None
+    assert _pump_until(lambda: tab._context_popover.get_visible())
+    buttons = _by_class(tab._context_popover, "volna-menu-item")
+    return [button.get_child().get_text() for button in buttons]
+
+
+def test_context_menu_opens_a_file_and_moves_it_to_the_trash(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.core import Event, ScanState
+    from volna.files.delete import DeleteKind, DeleteResult
+    from volna.launch import LaunchKind, LaunchResult
+
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+    opened: list[tuple[Path, Path]] = []
+    calls: list[tuple[tuple[object, ...], Path, bool]] = []
+
+    def launcher(path: Path, directory: Path) -> LaunchResult:
+        opened.append((path, directory))
+        return LaunchResult(LaunchKind.OPENED)
+
+    def deleter(targets, directory, permanent):
+        calls.append((tuple(targets), directory, permanent))
+        for target in targets:
+            target.path.unlink()
+        return tuple(DeleteResult(target, DeleteKind.TRASHED) for target in targets)
+
+    window = _main_window(tmp_path, launcher=launcher, deleter=deleter)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        item = _entry_item(tab, "a.txt")
+        states: list[object] = []
+        tab.model.subscribe(Event.SCAN_STATE, lambda state, _gen: states.append(state))
+
+        assert tab._on_item_context(item, 10.0, 10.0)
+        assert _item_menu_labels(tab) == ["Открыть", "Удалить"]
+        _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
+        _pump_seconds(0.1)
+        assert opened == [(tmp_path / "a.txt", tmp_path)]
+
+        assert tab._on_item_context(item, 10.0, 10.0)
+        assert _item_menu_labels(tab) == ["Открыть", "Удалить"]
+        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+
+        assert _pump_until(lambda: bool(calls))
+        targets, directory, permanent = calls[0]
+        assert [target.name for target in targets] == ["a.txt"]
+        assert directory == tmp_path
+        assert permanent is False
+        assert _pump_until(lambda: _status_text(window) == "В корзину: a.txt")
+        # A rescan would clear and refill the view; the delete updates the
+        # loaded model instead, so a large listing does not blink.
+        assert ScanState.SCANNING not in states
+    finally:
+        _close(window)
+
+
+def test_shift_context_menu_deletes_permanently_after_confirmation(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.files.delete import DeleteKind, DeleteResult
+
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+    calls: list[tuple[tuple[object, ...], Path, bool]] = []
+
+    def deleter(targets, directory, permanent):
+        calls.append((tuple(targets), directory, permanent))
+        for target in targets:
+            target.path.unlink()
+        return tuple(DeleteResult(target, DeleteKind.REMOVED) for target in targets)
+
+    window = _main_window(tmp_path, deleter=deleter)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        item = _entry_item(tab, "a.txt")
+
+        assert tab._on_item_context(item, 10.0, 10.0, shift=True)
+        assert _item_menu_labels(tab) == ["Открыть", "Удалить безвозвратно"]
+        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        _pump_seconds(0.1)
+
+        assert window._file_delete_dialog.is_open
+        text = _by_class(window._file_delete_dialog.widget, "volna-preset-dialog-text")[
+            0
+        ]
+        assert "безвозвратно" in text.get_text()
+        assert "нельзя отменить" in text.get_text()
+        _dialog_button(window._file_delete_dialog.widget, "Отмена").emit("clicked")
+        _pump_seconds(0.1)
+        assert calls == []
+
+        assert tab._on_item_context(item, 10.0, 10.0, shift=True)
+        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        _pump_seconds(0.1)
+        _dialog_button(window._file_delete_dialog.widget, "Удалить").emit("clicked")
+
+        assert _pump_until(lambda: bool(calls))
+        assert calls[0][2] is True
+        assert _pump_until(lambda: _status_text(window) == "Удалено: a.txt")
+    finally:
+        _close(window)
+
+
+def test_context_menu_names_run_for_an_executable(gtk_display, tmp_path: Path) -> None:
+    script = tmp_path / "run.sh"
+    script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    script.chmod(0o755)
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        item = _entry_item(tab, "run.sh")
+
+        assert tab._on_item_context(item, 10.0, 10.0)
+        assert _item_menu_labels(tab) == ["Запустить", "Удалить"]
+    finally:
+        _close(window)
+
+
+def test_context_menu_opens_a_directory(gtk_display, tmp_path: Path) -> None:
+    folder = tmp_path / "folder"
+    folder.mkdir()
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        item = _entry_item(tab, "folder")
+
+        assert tab._on_item_context(item, 10.0, 10.0)
+        assert _item_menu_labels(tab) == ["Открыть", "Удалить"]
+        _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
+
+        assert _pump_until(lambda: tab.path == folder)
+        assert _path_label(window) == str(folder)
+    finally:
+        _close(window)
+
+
+def test_context_menu_refuses_an_item_from_another_directory(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.views.item import ListingItem
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        stale = ListingItem("outside.txt", "/elsewhere/outside.txt", "1 Б", "", False)
+
+        assert not tab._on_item_context(stale, 10.0, 10.0)
+        assert tab._context_popover is None
+    finally:
+        _close(window)
+
+
+def test_permanent_delete_dialog_keeps_cancel_as_the_safe_default(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.files.delete import DeleteKind, DeleteResult
+
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+    calls: list[tuple[tuple[object, ...], Path, bool]] = []
+
+    def deleter(targets, directory, permanent):
+        calls.append((tuple(targets), directory, permanent))
+        return tuple(DeleteResult(target, DeleteKind.REMOVED) for target in targets)
+
+    window = _main_window(tmp_path, deleter=deleter)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        item = _entry_item(tab, "a.txt")
+
+        assert tab._on_item_context(item, 10.0, 10.0, shift=True)
+        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        _pump_seconds(0.1)
+
+        dialog = window._file_delete_dialog
+        assert dialog.is_open
+        assert dialog._root.get_default_widget() is dialog._cancel_button
+        assert calls == []
+    finally:
+        _close(window)
+
+
+def test_shift_right_click_offers_permanent_delete(gtk_display, tmp_path: Path) -> None:
+    """Shift is read from the real press, not from a test-injected argument."""
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _pump_seconds(0.2)
+
+        marked = next(
+            widget
+            for widget in _walk(window)
+            if getattr(widget, "volna_item", None) is not None
+        )
+        x, y = _root_point(window, marked)
+        _fake_click(x, y, button=3, shift=True)
+
+        assert _pump_until(
+            lambda: (
+                tab._context_popover is not None and tab._context_popover.get_visible()
+            )
+        )
+        labels = _by_class(tab._context_popover, "volna-menu-label")
+        assert [label.get_text() for label in labels] == [
+            "Открыть",
+            "Удалить безвозвратно",
+        ]
+    finally:
+        _close(window)
+
+
+def test_permanent_delete_runs_the_real_backend(gtk_display, tmp_path: Path) -> None:
+    """The confirmation reaches Gio.File.delete, not only the test seam."""
+    file = tmp_path / "a.txt"
+    file.write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        item = _entry_item(tab, "a.txt")
+
+        assert tab._on_item_context(item, 10.0, 10.0, shift=True)
+        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        _pump_seconds(0.1)
+        _dialog_button(window._file_delete_dialog.widget, "Удалить").emit("clicked")
+
+        assert _pump_until(lambda: not file.exists())
+        assert _pump_until(lambda: _status_text(window) == "Удалено: a.txt")
+    finally:
         _close(window)

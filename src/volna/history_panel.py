@@ -102,6 +102,7 @@ class HistoryPanel:
             or not self.widget.get_mapped()
             or row.get_parent() is not self._rows
             or not row.get_mapped()
+            or row.get_root() is None
         ):
             return False
 

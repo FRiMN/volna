@@ -98,6 +98,7 @@ module = [
     "volna.trash.scan",
     "volna.trash.restore",
     "volna.dialogs",
+    "volna.files.dialog",
     "volna.trash.dialog",
     "volna.views.*",
     "volna.view_panel.*",

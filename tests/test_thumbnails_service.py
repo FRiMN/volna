@@ -130,8 +130,8 @@ def _chunk(kind: bytes, data: bytes) -> bytes:
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
 
 
-def _chunked_png(text: dict[str, str]) -> bytes:
-    header = struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0)
+def _chunked_png(text: dict[str, str], width: int = 1, height: int = 1) -> bytes:
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
     body = b"".join(
         _chunk(b"tEXt", key.encode() + b"\x00" + value.encode())
         for key, value in text.items()
@@ -734,36 +734,79 @@ def test_a_cancelled_deferred_request_gets_no_callback(
 # -- the cache's own files ---------------------------------------------------
 
 
-def test_a_file_inside_the_shared_cache_is_not_previewed(
-    gtk_display, tmp_path: Path
-) -> None:
-    """Browsing the cache must not thumbnail its thumbnails.
+def test_a_cache_file_is_its_own_preview(gtk_display, tmp_path: Path) -> None:
+    """Browsing the cache shows its files as they are and writes nothing.
 
-    A thumbnail of a thumbnail is written into the same directory, so every
-    later scan of that directory finds one more file to thumbnail.
+    A thumbnail of a thumbnail would land in the same directory, so every later
+    scan of that directory would find one more file to thumbnail.
     """
     from volna.thumbnails import ThumbnailCache, Thumbnailer
 
     root = tmp_path / "thumbnails"
     (root / "normal").mkdir(parents=True)
     stored = _image_file(root / "normal" / "cached.png")
+    mtime = stored.stat().st_mtime
     cache = ThumbnailCache(root)
     journal = _FakeJournal()
     delivered: list[Any] = []
     thumbnailer = Thumbnailer(cache, journal=journal)  # type: ignore[arg-type]
     try:
-        assert thumbnailer.lookup(str(stored), stored.stat().st_mtime, 60) is None
-        ticket = thumbnailer.request(
-            str(stored), stored.stat().st_mtime, 60, delivered.append
-        )
+        own = thumbnailer.lookup(str(stored), mtime, 60)
+        ticket = thumbnailer.request(str(stored), mtime, 60, delivered.append)
+        _pump(0.4)
+    finally:
+        thumbnailer.close()
+
+    assert own is not None
+    assert (own.get_width(), own.get_height()) == (60, 60)
+    assert ticket.cancelled, "the cache is never generated into"
+    assert delivered == []
+    assert [path.name for path in (root / "normal").iterdir()] == ["cached.png"]
+    assert journal.events == []
+
+
+def test_a_broken_cache_file_falls_back_to_the_glyph(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.thumbnails import ThumbnailCache, Thumbnailer
+
+    root = tmp_path / "thumbnails"
+    (root / "normal").mkdir(parents=True)
+    broken = root / "normal" / "half-written.png"
+    broken.write_bytes(b"\x89PNG\r\n\x1a\n half")
+    mtime = broken.stat().st_mtime
+    thumbnailer = Thumbnailer(ThumbnailCache(root))
+    journal = _FakeJournal()
+    thumbnailer._journal = journal
+    delivered: list[Any] = []
+    try:
+        assert thumbnailer.lookup(str(broken), mtime, 60) is None
+        ticket = thumbnailer.request(str(broken), mtime, 60, delivered.append)
         _pump(0.4)
     finally:
         thumbnailer.close()
 
     assert ticket.cancelled
     assert delivered == []
-    assert [path.name for path in (root / "normal").iterdir()] == ["cached.png"]
-    assert journal.events == []
+    assert journal.events == [], "a foreign half-written entry is not our error"
+    assert [path.name for path in (root / "normal").iterdir()] == ["half-written.png"]
+
+
+def test_a_huge_cache_file_is_not_decoded(gtk_display, tmp_path: Path) -> None:
+    """The cache is written by other applications: a bogus header must not
+    become a multi-gigabyte allocation on a bind."""
+    from volna.thumbnails import ThumbnailCache, Thumbnailer
+
+    root = tmp_path / "thumbnails"
+    (root / "normal").mkdir(parents=True)
+    huge = root / "normal" / "huge.png"
+    huge.write_bytes(_chunked_png({}, width=20_000, height=20_000))
+
+    thumbnailer = Thumbnailer(ThumbnailCache(root))
+    try:
+        assert thumbnailer.lookup(str(huge), huge.stat().st_mtime, 60) is None
+    finally:
+        thumbnailer.close()
 
 
 def test_a_directory_next_to_the_cache_is_still_previewed(

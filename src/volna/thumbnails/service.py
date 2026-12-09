@@ -139,7 +139,7 @@ class Thumbnailer:
         journal: Journal | None = None,
     ) -> None:
         self._cache = cache
-        # The cache's own files are never previewed; see ``_inside_cache``.
+        # The cache's own files are shown as they are; see ``_inside_cache``.
         self._cache_prefix = (
             None if cache.root is None else os.path.normpath(str(cache.root))
         )
@@ -161,6 +161,10 @@ class Thumbnailer:
         self._pending: dict[tuple[str, ThumbnailSize, int], list[Ticket]] = {}
         self._failures: dict[tuple[str, ThumbnailSize], int] = {}
         self._squares: OrderedDict[tuple[str, float, int], Gdk.Texture] = OrderedDict()
+        # Cache files shown as their own previews are keyed separately: the
+        # same path is also a cache *entry* for some other file, and the two
+        # meanings must not share a memo slot.
+        self._own: OrderedDict[tuple[str, float, int], Gdk.Texture] = OrderedDict()
         self._corrupt: set[Path] = set()
         self._reported: set[tuple[str, int]] = set()
         self._report_capped = False
@@ -176,15 +180,16 @@ class Thumbnailer:
     def lookup(self, path: str, mtime: float, device_px: int) -> Gdk.Texture | None:
         """A ready preview of exactly ``device_px`` square, or ``None``.
 
-        Stored previews are skipped: a preview of a preview is noise, and the
-        cache's own files are not media anyone browses for pictures.
+        A file inside the cache is its own preview: it already is a small
+        picture, so it is decoded and fitted into the square, and nothing is
+        generated or written (see :meth:`_inside_cache`).
 
         Square on purpose: the view draws it with ``Gtk.Image``, which measures
         at its pixel size whatever the texture is, and the preview fits inside
         the square without touching the layout around it.
         """
         if self._inside_cache(path):
-            return None
+            return self._own_preview(path, mtime, device_px)
 
         found = self._cache.lookup(path, mtime, self._cache.size_for(device_px))
         if found is None:
@@ -202,6 +207,39 @@ class Thumbnailer:
 
         ready = Gdk.Texture.new_for_pixbuf(_square(pixbuf, device_px))
         self._remember_square(key, ready)
+        return ready
+
+    def _own_preview(
+        self, path: str, mtime: float, device_px: int
+    ) -> Gdk.Texture | None:
+        """The cache's own file, drawn as it is: nothing to generate or store."""
+        key = (path, mtime, device_px)
+        ready = self._own.get(key)
+        if ready is not None:
+            self._own.move_to_end(key)
+            return ready
+
+        # The same pixel budget as for media: the cache is written by other
+        # applications, and a bogus IHDR must not become a huge allocation.
+        info = GdkPixbuf.Pixbuf.get_file_info(path)
+        if info is None:
+            return None
+
+        image_format, width, height = info
+        if image_format is None or width * height > MAX_IMAGE_PIXELS:
+            _LOG.debug("cache file is not a usable preview: %s", path)
+            return None
+
+        try:
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file(path)
+        except GLib.Error:
+            # A half-written foreign entry is not an error worth the journal:
+            # the glyph stays, and the next bind tries again.
+            _LOG.debug("cannot read a cache file as its own preview: %s", path)
+            return None
+
+        ready = Gdk.Texture.new_for_pixbuf(_square(pixbuf, device_px))
+        self._remember(self._own, key, ready)
         return ready
 
     def request(
@@ -294,9 +332,12 @@ class Thumbnailer:
     def _inside_cache(self, path: str) -> bool:
         """Whether ``path`` is one of the shared cache's own files.
 
-        Thumbnailing the cache would write a thumbnail of a thumbnail into the
-        same directory, and every later scan of that directory would find a new
-        file to thumbnail: opening it once doubles the cache, twice triples it.
+        Such a file is already a small picture, so it is its own preview: the
+        caller decodes it instead of looking anything up. Generating a preview
+        for it would write a thumbnail of a thumbnail into the same directory,
+        and every later scan of that directory would find a new file to
+        thumbnail: opening it once doubles the cache, twice triples it.
+
         The comparison is normalised text, so a cache reached through a symlink
         is not recognised — the old behaviour, not a crash.
         """
@@ -508,9 +549,17 @@ class Thumbnailer:
     def _remember_square(
         self, key: tuple[str, float, int], texture: Gdk.Texture
     ) -> None:
-        self._squares[key] = texture
-        while len(self._squares) > _SQUARE_LIMIT:
-            self._squares.popitem(last=False)
+        self._remember(self._squares, key, texture)
+
+    def _remember(
+        self,
+        store: OrderedDict[tuple[str, float, int], Gdk.Texture],
+        key: tuple[str, float, int],
+        texture: Gdk.Texture,
+    ) -> None:
+        store[key] = texture
+        while len(store) > _SQUARE_LIMIT:
+            store.popitem(last=False)
 
     def _report_failure(self, job: _Job, reason: FailureReason | None) -> None:
         """One journal record per file and mtime; past the cap, only the log."""

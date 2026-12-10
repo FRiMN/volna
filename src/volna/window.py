@@ -57,6 +57,7 @@ from .display import (  # noqa: E402
     FolderIcons,
     MemoryPresetStore,
     PanelState,
+    PlacesState,
     Preset,
     PresetBook,
     PresetError,
@@ -83,6 +84,7 @@ from .journal import Journal, Level, MemoryJournalStore  # noqa: E402
 from .journal_panel import JournalPanel  # noqa: E402
 from .launch import Launcher, LaunchKind  # noqa: E402
 from .launch import activate as launch_entry  # noqa: E402
+from .places import Place, read_places  # noqa: E402
 from .sections import (  # noqa: E402
     BookmarksSection,
     DevicesSection,
@@ -389,6 +391,8 @@ class MainWindow(Gtk.ApplicationWindow):
         settings_store: ViewSettingsStore,
         initial_columns: ColumnWidths | None = None,
         initial_panels: PanelState | None = None,
+        initial_places: PlacesState | None = None,
+        places: Sequence[Place] | None = None,
         initial_theme: Theme = DEFAULT_THEME,
         initial_file_icons: FileIcons = DEFAULT_FILE_ICONS,
         initial_folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
@@ -434,6 +438,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self._left_section = panels.left_section
         self._left_open = panels.left_open
         self._rail_buttons: dict[str, Gtk.Button] = {}
+        # «Места» is a fixed registry: the rows and their order are policy,
+        # the file only names the hidden ones. ``places`` is injectable so a
+        # test does not depend on this machine's XDG directories.
+        self._places = tuple(places) if places is not None else read_places()
+        self._places_state = initial_places or PlacesState()
         # The reveal animates the editor's width; the active view holds its
         # reflow until the transition settles (see _set_left_open).
         self._reflow_tab: DirectoryTab | None = None
@@ -735,10 +744,17 @@ class MainWindow(Gtk.ApplicationWindow):
                 on_file_icons_change=self._apply_file_icons,
                 folder_icons=self._folder_icons,
                 on_folder_icons_change=self._apply_folder_icons,
+                places=self._places,
+                places_state=self._places_state,
+                on_place_change=self._apply_place_visibility,
+                on_place_group_change=self._apply_place_group,
             )
         else:
             self._settings_window.sync(
-                self._theme, self._file_icons, self._folder_icons
+                self._theme,
+                self._file_icons,
+                self._folder_icons,
+                self._places_state,
             )
         self._settings_window.open()
 
@@ -775,6 +791,30 @@ class MainWindow(Gtk.ApplicationWindow):
         _LOG.info("folder icons: %s", mode.value)
         for tab in self._tabs:
             tab.apply_folder_icons(mode)
+        if self._active_tab is not None:
+            self._save_settings()
+
+    def _apply_place_visibility(self, place_id: str, visible: bool) -> None:
+        """Show or hide one «Места» row and persist the choice immediately."""
+        state = self._places_state.with_visible(place_id, visible)
+        if state == self._places_state:
+            return
+
+        self._places_state = state
+        _LOG.info("place %s: %s", place_id, "shown" if visible else "hidden")
+        self._places_section.set_state(state)
+        if self._active_tab is not None:
+            self._save_settings()
+
+    def _apply_place_group(self, group_id: str, enabled: bool) -> None:
+        """Switch an optional «Места» group and persist the choice immediately."""
+        state = self._places_state.with_group(group_id, enabled)
+        if state == self._places_state:
+            return
+
+        self._places_state = state
+        _LOG.info("place group %s: %s", group_id, "shown" if enabled else "hidden")
+        self._places_section.set_state(state)
         if self._active_tab is not None:
             self._save_settings()
 
@@ -1715,8 +1755,9 @@ class MainWindow(Gtk.ApplicationWindow):
         return self._bookmarks.find(path) is not None
 
     def _sync_bookmark_state(self) -> None:
-        """Repaint the editor star after any change of the shared list."""
+        """Repaint the editor star and the bookmark group after a change."""
         self._update_editor_bookmark()
+        self._places_section.refresh_bookmarks()
 
     def _update_editor_bookmark(self) -> None:
         """Paint the active directory's star; the trash has no local path."""
@@ -1829,6 +1870,12 @@ class MainWindow(Gtk.ApplicationWindow):
         # The body is a stack of sections. Each section owns its page and its
         # fill policy; the window only registers them under the ids stored in
         # ``settings.json`` (design/decisions/panels/network.md).
+        self._places_section = PlacesSection(
+            self._places,
+            self._places_state,
+            self._navigate_active_tab,
+            self._bookmarks,
+        )
         self._files_section = FilesSection(self._on_file_select)
         self._bookmarks_section = BookmarksSection(
             self._bookmarks,
@@ -1849,7 +1896,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._sections: dict[str, LeftSection] = {
             section.id: section
             for section in (
-                PlacesSection(),
+                self._places_section,
                 self._files_section,
                 self._bookmarks_section,
                 HistorySection(self._on_history_select),
@@ -3108,6 +3155,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._theme,
             self._file_icons,
             self._folder_icons,
+            self._places_state,
         ):
             _LOG.warning("cannot save the window state; the session keeps it")
             self._journal.record(

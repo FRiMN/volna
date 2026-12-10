@@ -31,9 +31,11 @@ from .display import (  # noqa: E402
     THEMES,
     FileIcons,
     FolderIcons,
+    PlacesState,
     Theme,
 )
 from .glyph import icon  # noqa: E402
+from .places import PLACE_GROUPS, Place  # noqa: E402
 from .size import px  # noqa: E402
 from .widgets import dismiss_on_outside_click  # noqa: E402
 
@@ -187,6 +189,10 @@ class SettingsWindow(Gtk.Window):
         on_file_icons_change: Callable[[FileIcons], None] | None = None,
         folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
         on_folder_icons_change: Callable[[FolderIcons], None] | None = None,
+        places: Sequence[Place] = (),
+        places_state: PlacesState | None = None,
+        on_place_change: Callable[[str, bool], None] | None = None,
+        on_place_group_change: Callable[[str, bool], None] | None = None,
     ) -> None:
         super().__init__()
         self.set_transient_for(parent)
@@ -210,6 +216,15 @@ class SettingsWindow(Gtk.Window):
         self._on_file_icons_change = on_file_icons_change
         self._folder_icons = folder_icons
         self._on_folder_icons_change = on_folder_icons_change
+        self._places = tuple(places)
+        self._places_state = places_state if places_state is not None else PlacesState()
+        self._on_place_change = on_place_change
+        self._on_place_group_change = on_place_group_change
+        self._place_checks: dict[str, Gtk.CheckButton] = {}
+        self._group_checks: dict[str, Gtk.CheckButton] = {}
+        # Applying a stored state sets every check; that must not be read as a
+        # user action and written back (R-REBIND).
+        self._syncing_places = False
         self._theme_menu: Gtk.MenuButton
         self._theme_name: Gtk.Label
         self._theme_list: Gtk.ListBox
@@ -219,12 +234,58 @@ class SettingsWindow(Gtk.Window):
         self._source_link: Gtk.LinkButton
         self._source_author: Gtk.Label
 
+        # App-wide appearance and the «Места» panel are different scopes:
+        # separate tabs keep the panel's long list of switches out of the
+        # appearance page (design/decisions/panels/places.md).
+        self._settings_tabs = Gtk.Stack()
+        self._settings_tabs.set_transition_type(Gtk.StackTransitionType.NONE)
+        self._settings_tabs.set_vexpand(True)
+        self._settings_tabs.add_titled(
+            self._page(
+                self._theme_section(),
+                self._file_icons_section(),
+                self._folder_icons_section(),
+            ),
+            "appearance",
+            "Оформление",
+        )
+        if self._places:
+            self._settings_tabs.add_titled(
+                self._page(self._places_section()),
+                "places",
+                "Места",
+            )
+
+        self._settings_switcher = Gtk.StackSwitcher()
+        self._settings_switcher.set_stack(self._settings_tabs)
+        self._settings_switcher.add_css_class("volna-settings-tabs")
+        self._settings_switcher.set_halign(Gtk.Align.START)
+        # One page needs no tab strip; a build without places keeps a single
+        # appearance page and no dead tab.
+        self._settings_switcher.set_visible(self._places != ())
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        root.add_css_class("volna-settings-root")
+        root.append(self._settings_switcher)
+        root.append(self._settings_tabs)
+        self.set_child(root)
+
+    def _page(self, *sections: Gtk.Widget) -> Gtk.Widget:
+        """One tab's scrollable content, padded like the window's old page."""
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(16))
         content.add_css_class("volna-settings")
-        content.append(self._theme_section())
-        content.append(self._file_icons_section())
-        content.append(self._folder_icons_section())
-        self.set_child(content)
+        content.set_hexpand(True)
+        for section in sections:
+            content.append(section)
+
+        # A tab can be taller than the window (the places list is); scroll
+        # instead of growing past the screen.
+        scroller = Gtk.ScrolledWindow()
+        scroller.add_css_class("volna-settings-scroll")
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_vexpand(True)
+        scroller.set_child(content)
+        return scroller
 
     def _theme_section(self) -> Gtk.Widget:
         """«Тема»: a menu button plus the palette's source, applied at once.
@@ -284,6 +345,109 @@ class SettingsWindow(Gtk.Window):
         )
         section.append(self._folder_icons_select.widget)
         return section
+
+    def _places_section(self) -> Gtk.Widget:
+        """The «Места» tab: entry points and optional groups, applied at once.
+
+        Only visibility is configurable: the registry order is product policy
+        (design/decisions/panels/places.md), so the section offers no reorder.
+        """
+        section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(8))
+
+        # The hint comes before the list: the sentence explaining that the
+        # order is not a setting must not be the first thing to fall below
+        # the fold.
+        hint = Gtk.Label(
+            label="Порядок задан приложением: настройка скрывает места, "
+            "но не переставляет их."
+        )
+        hint.set_halign(Gtk.Align.START)
+        hint.set_wrap(True)
+        hint.add_css_class("volna-settings-hint")
+        section.append(hint)
+
+        subtitle = Gtk.Label(label="Точки входа")
+        subtitle.set_halign(Gtk.Align.START)
+        subtitle.add_css_class("volna-settings-subtitle")
+        section.append(subtitle)
+
+        checks = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
+        checks.add_css_class("volna-settings-checks")
+        for place in self._places:
+            check = Gtk.CheckButton.new_with_label(place.label)
+            check.add_css_class("volna-settings-check")
+            check.set_active(self._places_state.is_visible(place.id))
+            check.set_tooltip_text(str(place.path))
+            check.connect("toggled", self._place_toggled, place.id)
+            self._place_checks[place.id] = check
+            checks.append(check)
+
+        section.append(checks)
+        section.append(self._place_groups())
+
+        return section
+
+    def _place_groups(self) -> Gtk.Widget:
+        """The optional groups below the places: bookmarks, volumes, network."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
+        box.add_css_class("volna-settings-checks")
+
+        subtitle = Gtk.Label(label="Группы")
+        subtitle.set_halign(Gtk.Align.START)
+        subtitle.add_css_class("volna-settings-subtitle")
+        box.append(subtitle)
+
+        hint = Gtk.Label(
+            label="Собираются из закладок, смонтированных томов и подключённых "
+            "сетевых расположений; порядок задан приложением."
+        )
+        hint.set_halign(Gtk.Align.START)
+        hint.set_wrap(True)
+        hint.add_css_class("volna-settings-hint")
+        box.append(hint)
+
+        for group in PLACE_GROUPS:
+            check = Gtk.CheckButton.new_with_label(group.label)
+            check.add_css_class("volna-settings-check")
+            check.set_active(self._places_state.is_group_enabled(group.id))
+            check.connect("toggled", self._group_toggled, group.id)
+            self._group_checks[group.id] = check
+            box.append(check)
+
+        return box
+
+    def _group_toggled(self, check: Gtk.CheckButton, group_id: str) -> None:
+        if self._syncing_places:
+            return
+
+        enabled = check.get_active()
+        self._places_state = self._places_state.with_group(group_id, enabled)
+        if self._on_place_group_change is not None:
+            self._on_place_group_change(group_id, enabled)
+
+    def _place_toggled(self, check: Gtk.CheckButton, place_id: str) -> None:
+        if self._syncing_places:
+            return
+
+        visible = check.get_active()
+        self._places_state = self._places_state.with_visible(place_id, visible)
+        if self._on_place_change is not None:
+            self._on_place_change(place_id, visible)
+
+    def _sync_places(self, state: PlacesState) -> None:
+        """Show an outside change without echoing it back as a user action."""
+        if state == self._places_state:
+            return
+
+        self._places_state = state
+        self._syncing_places = True
+        try:
+            for place_id, check in self._place_checks.items():
+                check.set_active(state.is_visible(place_id))
+            for group_id, check in self._group_checks.items():
+                check.set_active(state.is_group_enabled(group_id))
+        finally:
+            self._syncing_places = False
 
     @staticmethod
     def _section(title: str) -> Gtk.Box:
@@ -470,8 +634,9 @@ class SettingsWindow(Gtk.Window):
         theme: Theme,
         file_icons: FileIcons | None = None,
         folder_icons: FolderIcons | None = None,
+        places: PlacesState | None = None,
     ) -> None:
-        """Show an outside change: the palette and the icon modes."""
+        """Show an outside change: the palette, the icon modes and the places."""
         if theme is not self._theme:
             self._theme = theme
             self._sync_theme()
@@ -483,6 +648,9 @@ class SettingsWindow(Gtk.Window):
         if folder_icons is not None and folder_icons != self._folder_icons:
             self._folder_icons = folder_icons
             self._folder_icons_select.sync(folder_icons)
+
+        if places is not None:
+            self._sync_places(places)
 
     def open(self) -> None:
         """Show the window and hand it focus."""

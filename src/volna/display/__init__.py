@@ -24,6 +24,7 @@ from .grouping import (
     strategy_for,
 )
 from .panels import LEFT_SECTIONS, PanelState
+from .places import PlacesState
 from .presets import (
     BUILTIN_PRESETS,
     DEFAULT_PRESET_ID,
@@ -103,6 +104,7 @@ __all__ = [
     "MemoryPresetStore",
     "MemoryViewSettingsStore",
     "PanelState",
+    "PlacesState",
     "Preset",
     "PresetBook",
     "PresetDocument",

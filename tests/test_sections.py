@@ -40,6 +40,8 @@ def _sections():
 
     from volna.bookmarks import BookmarkBook
     from volna.bookmarks_store import MemoryBookmarkStore
+    from volna.display import PlacesState
+    from volna.places import Place
     from volna.sections import (
         BookmarksSection,
         DevicesSection,
@@ -50,8 +52,9 @@ def _sections():
     )
 
     parent = Gtk.Window()
+    place = Place("home", "Домашняя папка", Path("/home/frimm"), "home")
     sections = [
-        PlacesSection(),
+        PlacesSection((place,), PlacesState(), lambda _path: None, BookmarkBook()),
         FilesSection(lambda _path: None),
         BookmarksSection(
             BookmarkBook(),

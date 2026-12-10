@@ -92,6 +92,7 @@ module = [
     "volna.tab",
     "volna.filter_bar",
     "volna.glyph",
+    "volna.bookmarks_panel",
     "volna.files_panel",
     "volna.history_panel",
     "volna.journal_panel",

@@ -410,7 +410,7 @@ def test_unusable_panels_degrade_to_the_defaults(tmp_path: Path) -> None:
             "view": {},
             "panels": {
                 "left_open": "yes",
-                "left_section": "bookmarks",
+                "left_section": "recent",
                 "bottom_open": False,
             },
         },

@@ -71,6 +71,14 @@ def _history_names(window: object) -> list[str]:
     return [label.get_text() for label in _by_class(window, "volna-history-name")]
 
 
+def _bookmark_rows(window: object) -> list[object]:
+    return _by_class(window, "volna-bookmark-row")
+
+
+def _bookmark_names(window: object) -> list[str]:
+    return [label.get_text() for label in _by_class(window, "volna-bookmark-name")]
+
+
 def _device_rows(window: object) -> list[object]:
     return _by_class(window, "volna-device-row")
 
@@ -111,6 +119,7 @@ def _main_window(
     file_icons=DEFAULT_FILE_ICONS,
     folder_icons=DEFAULT_FOLDER_ICONS,
     theme_manager=None,
+    bookmark_store=None,
 ):
     from volna.display import MemoryViewSettingsStore, ViewSettings
     from volna.launch import LaunchKind, LaunchResult
@@ -139,6 +148,7 @@ def _main_window(
         initial_file_icons=file_icons,
         initial_folder_icons=folder_icons,
         theme_manager=theme_manager,
+        bookmark_store=bookmark_store,
         settings_store=settings_store or MemoryViewSettingsStore(),
         # Never call the desktop from a widget test: only opener tests may.
         launcher=launcher or opened,
@@ -702,7 +712,8 @@ def test_the_left_header_shows_only_the_actions_the_section_owns(
 
     «Места» has neither a refresh nor a menu to offer yet, and «История» is
     rebuilt from the tab on every navigation, so a refresh there would be a
-    no-op; only «Файлы» has a tree whose cached levels need a re-read.
+    no-op; only «Файлы» has a tree whose cached levels need a re-read. The
+    bookmark toggle lives on the tab, not in the panel header.
     """
     from gi.repository import Gtk
 
@@ -730,16 +741,24 @@ def test_the_left_header_shows_only_the_actions_the_section_owns(
         window._files_rail_button.emit("clicked")
         _pump_seconds(0.2)
 
+        assert "bookmark-add" not in window._left_buttons
         refresh = window._left_buttons["refresh"]
         assert refresh.get_visible()
         assert refresh.get_tooltip_text() == "Обновить дерево"
         assert refresh is header_children[-2]
         assert window._left_hide_button is header_children[-1]
 
-        window._history_rail_button.emit("clicked")
+        window._bookmarks_rail_button.emit("clicked")
         _pump_seconds(0.2)
 
         assert not refresh.get_visible()
+        assert [action for action in header_children if action.get_visible()] == [
+            window._left_hide_button
+        ]
+
+        window._history_rail_button.emit("clicked")
+        _pump_seconds(0.2)
+
         assert [action for action in header_children if action.get_visible()] == [
             window._left_hide_button
         ]
@@ -967,6 +986,192 @@ def test_history_follows_the_active_tab(gtk_display, tmp_path: Path) -> None:
 
         assert _history_names(window) == ["first"]
         assert _history_rows(window)[0].has_css_class("is-current")
+    finally:
+        _close(window)
+
+
+def test_editor_star_keeps_and_opens_directories(gtk_display, tmp_path: Path) -> None:
+    """The editor star, the rail and a row click form one bookmark flow."""
+    from volna.bookmarks_store import MemoryBookmarkStore
+    from volna.trash import TRASH_LOCATION
+
+    project = tmp_path / "project"
+    project.mkdir()
+    store = MemoryBookmarkStore()
+    window = _main_window(tmp_path, bookmark_store=store)
+    try:
+        window.present()
+        _pump_seconds(0.2)
+
+        item = _menu_item(window, "win.bookmark-add")
+        assert _by_class(item, "volna-menu-label")[0].get_text() == (
+            "Добавить в закладки"
+        )
+        assert _by_class(item, "volna-menu-shortcut")[0].get_text() == "Ctrl+B"
+
+        mark = window._editor_bookmark
+        assert mark.get_visible()
+        assert not mark.has_css_class("is-marked")
+        assert mark.get_tooltip_text() == "Добавить в закладки"
+
+        mark.emit("clicked")
+        _pump_seconds(0.2)
+        assert [bookmark.path for bookmark in store.saved] == [tmp_path]
+        assert mark.has_css_class("is-marked")
+        assert mark.get_tooltip_text() == "Удалить из закладок"
+
+        mark.emit("clicked")
+        _pump_seconds(0.2)
+        assert store.saved == ()
+        assert not mark.has_css_class("is-marked")
+        assert mark.get_tooltip_text() == "Добавить в закладки"
+
+        # Add again for the panel-flow part of the test.
+        mark.emit("clicked")
+        _pump_seconds(0.2)
+        window._bookmarks_rail_button.emit("clicked")
+        _pump_seconds(0.2)
+        assert window._left_section == "bookmarks"
+        assert _by_class(window, "volna-panel-title-label")[0].get_text() == "Закладки"
+        assert _bookmark_names(window) == [tmp_path.name]
+        assert _bookmark_rows(window)[0].has_css_class("is-current")
+
+        # The star follows the active directory: another tab's path is not
+        # marked until it is added, and the window action adds it.
+        window._navigate_active_tab(project)
+        _pump_seconds(0.2)
+        assert not mark.has_css_class("is-marked")
+        assert window.activate_action("win.bookmark-add", None) is True
+        _pump_seconds(0.2)
+        assert [bookmark.path for bookmark in store.saved] == [tmp_path, project]
+        assert mark.has_css_class("is-marked")
+
+        # A row navigates back and does not become a duplicate.
+        row = next(
+            row for row in _bookmark_rows(window) if not row.has_css_class("is-current")
+        )
+        row.emit("clicked")
+        _pump_seconds(0.2)
+        assert window._active_tab.path == tmp_path
+        assert _bookmark_rows(window)[0].has_css_class("is-current")
+
+        window._bookmarks_section._remove(project)
+        _pump_seconds(0.2)
+        assert _bookmark_names(window) == [tmp_path.name]
+        assert [bookmark.path for bookmark in store.saved] == [tmp_path]
+
+        # The trash has no local directory to keep, so the star disappears.
+        window._navigate_active_tab(TRASH_LOCATION)
+        _pump_seconds(0.2)
+        assert not mark.get_visible()
+    finally:
+        _close(window)
+
+    # The store is the document the next launch reads.
+    second = _main_window(tmp_path, bookmark_store=store)
+    try:
+        second.present()
+        _pump_seconds(0.2)
+        second._bookmarks_rail_button.emit("clicked")
+        _pump_seconds(0.2)
+        assert _bookmark_names(second) == [tmp_path.name]
+    finally:
+        _close(second)
+
+
+def test_editor_star_follows_the_active_tab(gtk_display, tmp_path: Path) -> None:
+    from volna.bookmarks_store import MemoryBookmarkStore
+
+    (tmp_path / "other").mkdir()
+    store = MemoryBookmarkStore()
+    window = _main_window(tmp_path, bookmark_store=store)
+    try:
+        window.present()
+        _pump_seconds(0.2)
+        first = window._tabs[0]
+        assert window.activate_action("win.bookmark-add", None) is True
+        _pump_seconds(0.2)
+        assert window._editor_bookmark.has_css_class("is-marked")
+
+        window.activate_action("win.new-tab", None)
+        _pump_seconds(0.2)
+        window._navigate_active_tab(tmp_path / "other")
+        _pump_seconds(0.2)
+        assert not window._editor_bookmark.has_css_class("is-marked")
+
+        window._activate(first)
+        _pump_seconds(0.2)
+        assert window._active_tab is first
+        assert window._editor_bookmark.has_css_class("is-marked")
+    finally:
+        _close(window)
+
+
+def test_tab_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> None:
+    from volna.bookmarks_store import MemoryBookmarkStore
+
+    store = MemoryBookmarkStore()
+    window = _main_window(tmp_path, bookmark_store=store)
+    try:
+        window.present()
+        _pump_seconds(0.2)
+        tab = window._active_tab
+
+        window._open_tab_menu(tab, window._tab_widgets[tab], 0.0, 0.0)
+        _pump_seconds(0.2)
+        menu = window._tab_menu
+        assert menu is not None
+        labels = _by_class(menu, "volna-menu-label")
+        assert [label.get_text() for label in labels] == ["Добавить в закладки"]
+        _by_class(menu, "volna-menu-item")[0].emit("clicked")
+        _pump_seconds(0.2)
+        assert [bookmark.path for bookmark in store.saved] == [tmp_path]
+        assert window._editor_bookmark.has_css_class("is-marked")
+
+        window._open_tab_menu(tab, window._tab_widgets[tab], 0.0, 0.0)
+        _pump_seconds(0.2)
+        menu = window._tab_menu
+        assert menu is not None
+        labels = _by_class(menu, "volna-menu-label")
+        assert [label.get_text() for label in labels] == ["Удалить из закладок"]
+        _by_class(menu, "volna-menu-item")[0].emit("clicked")
+        _pump_seconds(0.2)
+        assert store.saved == ()
+        assert not window._editor_bookmark.has_css_class("is-marked")
+    finally:
+        _close(window)
+
+
+def test_directory_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> None:
+    from volna.bookmarks_store import MemoryBookmarkStore
+
+    (tmp_path / "sub").mkdir()
+    store = MemoryBookmarkStore()
+    window = _main_window(tmp_path, bookmark_store=store)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        item = _entry_item(tab, "sub")
+
+        assert tab._on_item_context(item, 10.0, 10.0)
+        assert _item_menu_labels(tab) == [
+            "Открыть",
+            "Добавить в закладки",
+            "Удалить",
+        ]
+        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        _pump_seconds(0.2)
+        assert [bookmark.path for bookmark in store.saved] == [tmp_path / "sub"]
+
+        assert tab._on_item_context(item, 10.0, 10.0)
+        assert _item_menu_labels(tab) == [
+            "Открыть",
+            "Удалить из закладок",
+            "Удалить",
+        ]
+        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        _pump_seconds(0.2)
+        assert store.saved == ()
     finally:
         _close(window)
 
@@ -3526,7 +3731,11 @@ def test_context_menu_opens_a_directory(gtk_display, tmp_path: Path) -> None:
         item = _entry_item(tab, "folder")
 
         assert tab._on_item_context(item, 10.0, 10.0)
-        assert _item_menu_labels(tab) == ["Открыть", "Удалить"]
+        assert _item_menu_labels(tab) == [
+            "Открыть",
+            "Добавить в закладки",
+            "Удалить",
+        ]
         _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
 
         assert _pump_until(lambda: tab.path == folder)

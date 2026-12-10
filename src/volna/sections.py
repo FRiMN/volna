@@ -20,6 +20,9 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import GLib, Gtk  # noqa: E402
 
+from .bookmarks import BookmarkBook, BookmarkError  # noqa: E402
+from .bookmarks_panel import BookmarksPanel  # noqa: E402
+from .bookmarks_store import BookmarkStore  # noqa: E402
 from .devices import read_devices  # noqa: E402
 from .devices_panel import DevicesPanel  # noqa: E402
 from .display import LEFT_SECTIONS  # noqa: E402
@@ -122,6 +125,95 @@ class FilesSection(LeftSection):
 
     def reveal(self, path: Path, *, focus: bool = True) -> bool:
         return self.panel.reveal(path, focus=focus)
+
+
+class BookmarksSection(LeftSection):
+    """Directories the user keeps, shared by every tab.
+
+    The section owns the list and its store: adding, renaming and removing
+    save immediately, because a bookmark is user data and losing it on a crash
+    would be worse than an extra small write. Clicking a row navigates the
+    active tab; ``follows_tab`` only keeps the current-directory mark fresh.
+    The window owns the editor star and the context menus; every change calls
+    ``on_change`` so those controls show the new state.
+    """
+
+    follows_tab = True
+
+    def __init__(
+        self,
+        book: BookmarkBook,
+        store: BookmarkStore,
+        current_path: Callable[[], Path | None],
+        on_open_path: Callable[[Path], None],
+        on_note: Callable[[str], None],
+        on_error: Callable[[str], None],
+        parent: Gtk.Window,
+        on_change: Callable[[], None] | None = None,
+    ) -> None:
+        self._book = book
+        self._store = store
+        self._current_path = current_path
+        self._on_note = on_note
+        self._on_error = on_error
+        self._on_change = on_change or (lambda: None)
+        self._current: Path | None = None
+        self.panel = BookmarksPanel(parent, on_open_path, self._remove, self._rename)
+        super().__init__("bookmarks", self.panel.widget)
+
+    @property
+    def book(self) -> BookmarkBook:
+        return self._book
+
+    def refresh(self, tab: DirectoryTab | None) -> None:
+        self._current = tab.path if tab is not None else None
+        self.panel.show(self._book.items, self._current)
+
+    def add(self, path: Path) -> None:
+        try:
+            bookmark = self._book.add(path)
+        except BookmarkError as exc:
+            self._on_note(str(exc))
+            return
+
+        self._changed(f"Закладка добавлена: {bookmark.label}")
+
+    def toggle(self, path: Path) -> None:
+        """Keep ``path`` or drop it when it is already kept."""
+        if self._book.find(path) is None:
+            self.add(path)
+        else:
+            self._remove(path)
+
+    def close(self) -> None:
+        self.panel.close()
+
+    def _remove(self, path: Path) -> None:
+        removed = self._book.remove(path)
+        if removed is None:
+            return
+
+        self._changed(f"Закладка удалена: {removed.label}")
+
+    def _rename(self, path: Path, label: str) -> str | None:
+        try:
+            renamed = self._book.rename(path, label)
+        except BookmarkError as exc:
+            return str(exc)
+
+        self._changed(f"Закладка переименована: {renamed.label}")
+        return None
+
+    def _changed(self, note: str) -> None:
+        """Show the new list at once; a failed write leaves it in memory."""
+        if self._store.save(self._book.items):
+            self._on_note(note)
+        else:
+            self._on_error("Не удалось сохранить закладки")
+
+        self._current = self._current_path()
+        self.panel.show(self._book.items, self._current)
+        self._on_change()
 
 
 class HistorySection(LeftSection):

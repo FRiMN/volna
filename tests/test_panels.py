@@ -65,6 +65,6 @@ def test_a_missing_key_keeps_the_default_of_that_panel() -> None:
     )
 
 
-@pytest.mark.parametrize("raw", [None, "", "places ", "bookmarks", 42, ["history"]])
+@pytest.mark.parametrize("raw", [None, "", "places ", "recent", 42, ["history"]])
 def test_unknown_left_section_falls_back_to_places(raw: object) -> None:
     assert PanelState.from_mapping({"left_section": raw}).left_section == "places"

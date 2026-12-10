@@ -279,6 +279,30 @@
   opacity: 1;
 }
 
+/* The bookmark toggle sits in the editor header next to the counters: a
+   filled star means the active directory is kept, so the state is visible
+   without hovering (design/decisions/panels/bookmarks.md). */
+.volna-editor-bookmark {
+  background: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  min-width: 1.7143em;
+  min-height: 1.7143em;
+  border-radius: 4px;
+  opacity: 0.7;
+}
+
+.volna-editor-bookmark:hover {
+  background-color: @volna_hover_strong;
+  opacity: 1;
+}
+
+.volna-editor-bookmark.is-marked {
+  opacity: 1;
+}
+
 /* ---- main menu (☰) --------------------------------------------------- */
 popover.volna-menu {
   background: transparent;
@@ -427,6 +451,65 @@ popover.volna-menu > contents {
 .volna-history-name {
   color: inherit;
   font-size: 1em;
+}
+
+/* ---- left panel section «Закладки»: two-line rows, the label over the path
+   (design/decisions/panels/bookmarks.md). The current directory is filled
+   like a selected row; the menu opens on a right click. */
+.volna-bookmark-rows {
+  padding: 0.1429em 0 0.7143em;
+}
+
+.volna-bookmark-row {
+  background: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  margin: 0 0.2857em;
+  padding: 0.2143em 0.2857em;
+  min-height: 2.5714em;
+  border-radius: 4px;
+  color: @volna_text_primary;
+  font-size: 1em;
+}
+
+.volna-bookmark-row:hover {
+  background-color: @volna_hover;
+}
+
+.volna-bookmark-row.is-current {
+  background-color: @volna_selected;
+}
+
+.volna-bookmark-row:focus-visible {
+  outline: 1px solid @volna_accent;
+  outline-offset: -1px;
+}
+
+.volna-bookmark-name {
+  color: inherit;
+  font-size: 1em;
+}
+
+.volna-bookmark-path {
+  color: @volna_text_secondary;
+  font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;
+  font-size: 0.8571em;
+}
+
+.volna-bookmark-empty {
+  padding: 1em;
+}
+
+.volna-bookmark-empty-title {
+  color: @volna_text_primary;
+  font-size: 1em;
+  font-weight: 600;
+}
+
+.volna-bookmark-empty-hint {
+  color: @volna_text_secondary;
+  font-size: 0.9286em;
 }
 
 /* ---- left panel section «Устройства»: one row per mounted volume (spec 04

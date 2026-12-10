@@ -19,6 +19,7 @@ from gi.repository import Gdk, GLib, Graphene, Gtk  # noqa: E402
 
 from . import size  # noqa: E402
 from .appearance import ThemeManager  # noqa: E402
+from .bookmarks_store import create_bookmark_store  # noqa: E402
 from .display import (  # noqa: E402
     DEFAULT_CAPABILITIES,
     SettingsPaths,
@@ -56,6 +57,7 @@ class VolnaApplication(Gtk.Application):
         self._startup_issues = document.issues
         self._theme_manager = ThemeManager()
         self._preset_store = create_preset_store(SettingsPaths.default())
+        self._bookmark_store = create_bookmark_store(SettingsPaths.default())
         self._journal = Journal(create_journal_store())
         self._journal.record(Level.INFO, "app", "Волна запущена")
         # Previews: the shared freedesktop cache is read and written, the
@@ -68,6 +70,7 @@ class VolnaApplication(Gtk.Application):
         self.set_accels_for_action("win.new-tab", ["<Control>t"])
         self.set_accels_for_action("win.close-tab", ["<Control>w"])
         self.set_accels_for_action("win.focus-filter", ["<Control>f"])
+        self.set_accels_for_action("win.bookmark-add", ["<Control>b"])
         self.connect("startup", self._on_startup)
         self.connect("activate", self._on_activate)
 
@@ -139,6 +142,7 @@ class VolnaApplication(Gtk.Application):
             settings_store=self._settings_store,
             startup_issues=self._startup_issues,
             preset_store=self._preset_store,
+            bookmark_store=self._bookmark_store,
             journal=self._journal,
             trash_probe=has_trash_items,
             thumbnails=self._thumbnails,

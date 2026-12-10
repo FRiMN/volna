@@ -126,6 +126,30 @@ _REASON_TEXT: dict[FailureReason, str] = {
 
 
 @dataclass(frozen=True, slots=True)
+class FolderPreview:
+    """A folder's composite and the child textures it was composed from.
+
+    The composite is what «Свои иконки» paints and what the shared cache
+    stores. The cards let the view draw the same collage over the desktop
+    theme's folder icon instead of baking that combination into a texture
+    (design/decisions/view/folder-preview-over-theme.md).
+    """
+
+    texture: Gdk.Texture
+    cards: tuple[Gdk.Texture, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _Rendered:
+    """One job's result, with the child images a folder collage was made of."""
+
+    pixbuf: GdkPixbuf.Pixbuf | None
+    reason: FailureReason | None = None
+    report: bool = False
+    cards: tuple[GdkPixbuf.Pixbuf, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class _Job:
     path: str
     mtime: float
@@ -189,9 +213,16 @@ class Thumbnailer:
         # Requests by (path, size): two views asking for the same file share
         # one generation, and each keeps its own callback.
         self._pending: dict[tuple[str, ThumbnailSize, int], list[Ticket]] = {}
+        # Viewers of the folder's child textures draw the collage over the
+        # theme's folder icon themselves; their tickets wait beside the
+        # composite ones, on the same job.
+        self._pending_faces: dict[tuple[str, ThumbnailSize, int], list[Ticket]] = {}
         self._failures: dict[tuple[str, ThumbnailSize], int] = {}
         self._squares: OrderedDict[tuple[str, float, int], Gdk.Texture] = OrderedDict()
         self._folder_squares: OrderedDict[tuple[str, float, int], Gdk.Texture] = (
+            OrderedDict()
+        )
+        self._folder_faces: OrderedDict[tuple[str, float, int], FolderPreview] = (
             OrderedDict()
         )
         # Cache files shown as their own previews are keyed separately: the
@@ -285,6 +316,27 @@ class Thumbnailer:
         ready = Gdk.Texture.new_for_pixbuf(_square(pixbuf, device_px))
         self._remember(self._folder_squares, key, ready)
         return ready
+
+    def lookup_folder_face(
+        self, path: str, mtime: float, device_px: int
+    ) -> FolderPreview | None:
+        """A ready folder face from this session, or ``None``.
+
+        The shared cache holds only the composite: it cannot say which cards
+        were used, so a face is never served from disk. The first bind asks
+        for the job, and its cards are remembered from then on.
+        """
+        if self._inside_cache(path):
+            return None
+
+        with self._lock:
+            if path in self._stale_folders:
+                return None
+
+        found = self._folder_faces.get((path, mtime, device_px))
+        if found is not None:
+            self._folder_faces.move_to_end((path, mtime, device_px))
+        return found
 
     @staticmethod
     def _folder_is_current(found: CachedThumbnail) -> bool:
@@ -417,6 +469,61 @@ class Thumbnailer:
                 return ticket
 
             self._pending[key] = [ticket]
+
+        self._start_workers()
+        job = _Job(
+            path=path,
+            mtime=mtime,
+            size=ticket.size,
+            device_px=device_px,
+            folder=True,
+        )
+        try:
+            self._folder_jobs.put_nowait(job)
+        except queue.Full:
+            if self._defer_folder(job, key):
+                ticket.cancelled = True
+
+        return ticket
+
+    def request_folder_face(
+        self,
+        path: str,
+        mtime: float,
+        device_px: int,
+        callback: Callable[[FolderPreview], None],
+    ) -> Ticket:
+        """Queue a folder job whose result carries the child textures too.
+
+        The same job serves «Свои иконки» (composite) and the theme-folder face
+        (cards): one scan, one set of child previews, two consumers.
+        """
+        ticket = Ticket(
+            path=path,
+            size=self._cache.size_for(device_px),
+            device_px=device_px,
+            callback=callback,
+        )
+        if self._closed or self._inside_cache(path):
+            ticket.cancelled = True
+            return ticket
+
+        key = (path, ticket.size, device_px)
+        with self._lock:
+            if self._failures.get((path, ticket.size)) == int(mtime):
+                ticket.cancelled = True
+                return ticket
+
+            waiting = self._pending_faces.get(key)
+            if waiting is not None:
+                waiting.append(ticket)
+                return ticket
+
+            self._pending_faces[key] = [ticket]
+
+            # A composite ticket for the same folder already queued the job.
+            if self._pending.get(key):
+                return ticket
 
         self._start_workers()
         job = _Job(
@@ -611,11 +718,11 @@ class Thumbnailer:
                     continue
 
             try:
-                pixbuf, reason, report = self._guarded_render(job)
-                if pixbuf is None:
+                rendered = self._guarded_render(job)
+                if rendered.pixbuf is None:
                     self._remember_failure(job)
-                    if report:
-                        self._report_failure(job, reason)
+                    if rendered.report:
+                        self._report_failure(job, rendered.reason)
                 else:
                     # A child preview has just appeared; the parent collage is
                     # no longer current, in this session at least.
@@ -624,7 +731,8 @@ class Thumbnailer:
                 GLib.idle_add(
                     self._deliver,
                     key,
-                    pixbuf,
+                    rendered.pixbuf,
+                    rendered.cards,
                     job.device_px,
                     job.mtime,
                     job.folder,
@@ -646,21 +754,22 @@ class Thumbnailer:
 
             key = (job.path, job.size, job.device_px)
             with self._lock:
-                waiting = self._pending.get(key)
-                if not waiting or all(ticket.cancelled for ticket in waiting):
+                if not self._has_live_tickets(key):
                     self._pending.pop(key, None)
+                    self._pending_faces.pop(key, None)
                     continue
 
-            pixbuf, reason, report = self._guarded_render(job)
-            if pixbuf is None:
+            rendered = self._guarded_render(job)
+            if rendered.pixbuf is None:
                 self._remember_failure(job)
-                if report:
-                    self._report_failure(job, reason)
+                if rendered.report:
+                    self._report_failure(job, rendered.reason)
 
             GLib.idle_add(
                 self._deliver,
                 key,
-                pixbuf,
+                rendered.pixbuf,
+                rendered.cards,
                 job.device_px,
                 job.mtime,
                 job.folder,
@@ -680,9 +789,7 @@ class Thumbnailer:
 
             return not self._closed
 
-    def _guarded_render(
-        self, job: _Job
-    ) -> tuple[GdkPixbuf.Pixbuf | None, FailureReason | None, bool]:
+    def _guarded_render(self, job: _Job) -> _Rendered:
         """Keep a worker alive when an unexpected renderer bug escapes.
 
         Common failures are already turned into reasons inside ``_render``;
@@ -693,11 +800,9 @@ class Thumbnailer:
             return self._render_job(job)
         except Exception:
             _LOG.exception("preview generation failed for %s", job.path)
-            return None, FailureReason.UNREADABLE, True
+            return _Rendered(None, FailureReason.UNREADABLE, True)
 
-    def _render_job(
-        self, job: _Job
-    ) -> tuple[GdkPixbuf.Pixbuf | None, FailureReason | None, bool]:
+    def _render_job(self, job: _Job) -> _Rendered:
         """Render one job and say whether a failure is worth the journal.
 
         A folder with no media is a perfectly ordinary folder: its missing
@@ -707,7 +812,7 @@ class Thumbnailer:
             return self._render_folder(job)
 
         pixbuf, reason = self._render(job)
-        return pixbuf, reason, True
+        return _Rendered(pixbuf, reason, True)
 
     def _render(
         self, job: _Job
@@ -736,9 +841,7 @@ class Thumbnailer:
         self._remember_thumbnail(job, pixbuf)
         return pixbuf, None
 
-    def _render_folder(
-        self, job: _Job
-    ) -> tuple[GdkPixbuf.Pixbuf | None, FailureReason | None, bool]:
+    def _render_folder(self, job: _Job) -> _Rendered:
         """Compose a folder collage from the newest children.
 
         The cache is asked first for every child; only images are generated,
@@ -754,7 +857,7 @@ class Thumbnailer:
         if self._inside_cache(job.path) or self._inside_cache(
             os.path.realpath(job.path)
         ):
-            return None, None, False
+            return _Rendered(None)
 
         with self._lock:
             # Drop the old texture: a bind during recomposition must not be
@@ -766,15 +869,17 @@ class Thumbnailer:
                 key for key in self._folder_squares if key[0] == job.path
             ]:
                 del self._folder_squares[texture_key]
+            for face_key in [key for key in self._folder_faces if key[0] == job.path]:
+                del self._folder_faces[face_key]
 
         try:
             scan = scan_folder(job.path)
         except OSError as error:
             _LOG.debug("cannot read a folder for a preview: %s (%s)", job.path, error)
-            return None, FailureReason.DIRECTORY_UNREADABLE, True
+            return _Rendered(None, FailureReason.DIRECTORY_UNREADABLE, True)
 
         if not scan.children:
-            return None, None, False
+            return _Rendered(None)
 
         deadline = time.monotonic() + _FOLDER_BUDGET
         images: list[GdkPixbuf.Pixbuf] = []
@@ -807,7 +912,7 @@ class Thumbnailer:
                 images.append(pixbuf)
 
         if not images:
-            return None, None, False
+            return _Rendered(None)
 
         try:
             composite = compose_folder(images, job.size.pixels)
@@ -815,10 +920,10 @@ class Thumbnailer:
             _LOG.warning(
                 "cannot compose a folder preview for %s", job.path, exc_info=True
             )
-            return None, None, False
+            return _Rendered(None)
 
         if composite is None:
-            return None, None, False
+            return _Rendered(None)
 
         # Only a collage that covers every child we found (or the 4-tile cap)
         # goes into the shared cache. A partial one would freeze at one image
@@ -835,7 +940,7 @@ class Thumbnailer:
             if self._folder_epochs.get(job.path, 0) == epoch:
                 self._stale_folders.discard(job.path)
 
-        return composite, None, False
+        return _Rendered(composite, cards=tuple(images))
 
     def _render_image(
         self, path: str, target: int
@@ -974,6 +1079,8 @@ class Thumbnailer:
 
             for texture_key in [key for key in self._folder_squares if key[0] == path]:
                 del self._folder_squares[texture_key]
+            for face_key in [key for key in self._folder_faces if key[0] == path]:
+                del self._folder_faces[face_key]
 
             for failure_key in [key for key in self._failures if key[0] == path]:
                 del self._failures[failure_key]
@@ -987,6 +1094,21 @@ class Thumbnailer:
         store[key] = texture
         while len(store) > _SQUARE_LIMIT:
             store.popitem(last=False)
+
+    def _remember_face(
+        self, key: tuple[str, float, int], preview: FolderPreview
+    ) -> None:
+        self._folder_faces[key] = preview
+        while len(self._folder_faces) > _SQUARE_LIMIT:
+            self._folder_faces.popitem(last=False)
+
+    def _has_live_tickets(self, key: tuple[str, ThumbnailSize, int]) -> bool:
+        """Whether a queued job still has a consumer, of either kind."""
+        for tickets in (self._pending.get(key), self._pending_faces.get(key)):
+            if tickets and any(not ticket.cancelled for ticket in tickets):
+                return True
+
+        return False
 
     def _report_failure(self, job: _Job, reason: FailureReason | None) -> None:
         """One journal record per file and mtime; past the cap, only the log."""
@@ -1074,17 +1196,20 @@ class Thumbnailer:
         self,
         key: tuple[str, ThumbnailSize, int],
         pixbuf: GdkPixbuf.Pixbuf | None,
+        cards: tuple[GdkPixbuf.Pixbuf, ...],
         device_px: int,
         mtime: float,
         folder: bool,
     ) -> bool:
         with self._lock:
             tickets = self._pending.pop(key, [])
+            face_tickets = self._pending_faces.pop(key, []) if folder else []
 
         if pixbuf is None:
             return False
 
         texture = Gdk.Texture.new_for_pixbuf(_square(pixbuf, device_px))
+        preview: FolderPreview | None = None
         if folder:
             # A partial collage is not in the shared cache; remembering its
             # texture keeps a rebind from rescanning the folder. A child
@@ -1092,6 +1217,11 @@ class Thumbnailer:
             # stale marker goes only after the fresh texture is in place, so a
             # bind in between cannot fall back to an old shared entry.
             self._remember(self._folder_squares, (key[0], mtime, device_px), texture)
+            preview = FolderPreview(
+                texture,
+                tuple(Gdk.Texture.new_for_pixbuf(card) for card in cards),
+            )
+            self._remember_face((key[0], mtime, device_px), preview)
 
         for ticket in tickets:
             if ticket.cancelled:
@@ -1101,6 +1231,16 @@ class Thumbnailer:
                 ticket.callback(texture)
             except Exception:  # a view bug must not stop the other callbacks
                 _LOG.exception("preview callback failed for %s", ticket.path)
+
+        if preview is not None:
+            for ticket in face_tickets:
+                if ticket.cancelled:
+                    continue
+
+                try:
+                    ticket.callback(preview)
+                except Exception:  # a view bug must not stop the other callbacks
+                    _LOG.exception("folder-face callback failed for %s", ticket.path)
 
         return False
 

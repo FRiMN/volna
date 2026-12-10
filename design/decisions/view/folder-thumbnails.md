@@ -6,7 +6,7 @@ status: "accepted"
 area: "view"
 aliases: []
 amends: ["view/thumbnails"]
-amended_by: ["view/folder-two-cards"]
+amended_by: ["view/folder-two-cards", "view/folder-preview-over-theme"]
 supersedes: []
 superseded_by: []
 related: ["design/decisions/view/thumbnails.md", "design/view-panel.md", "design/spec/04-components.md"]
@@ -14,7 +14,7 @@ related: ["design/decisions/view/thumbnails.md", "design/view-panel.md", "design
 
 # Превью папок: коллаж свежих медиа в передней панели подложки-папки
 
-**Статус:** число карточек изменено на две в [folder-two-cards](folder-two-cards.md).
+**Статус:** число карточек изменено на две в [folder-two-cards](folder-two-cards.md). При иконках папок из темы коллаж рисуется поверх иконки темы в рендере — [folder-preview-over-theme](folder-preview-over-theme.md); запекание и общий кэш остаются для «Своих иконок».
 
 - **Контекст:** превью медиафайлов уже есть, но папка — самый частый объект в листинге — остаётся одним и тем же синим глифом. KIO `directorythumbnail` показывает для каталога коллаж из четырёх дочерних превью и накладывает иконку папки; покрытие кэша на непосещённых каталогах низкое, поэтому одного чтения кэша мало. Каталог на 100k записей, сетевой каталог и общий кэш превью — разные границы: скан должен быть ограничен, запись — только в общий freedesktop-кэш, а `mtime` каталога не меняется при правке ребёнка.
 

@@ -24,7 +24,13 @@ from .folders import (
     scan_folder,
 )
 from .media import IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, MediaKind, media_kind
-from .service import MAX_IMAGE_PIXELS, FailureReason, Thumbnailer, Ticket
+from .service import (
+    MAX_IMAGE_PIXELS,
+    FailureReason,
+    FolderPreview,
+    Thumbnailer,
+    Ticket,
+)
 
 __all__ = [
     "FOLDER_TILES",
@@ -36,6 +42,7 @@ __all__ = [
     "CachedThumbnail",
     "FailureReason",
     "FolderChild",
+    "FolderPreview",
     "FolderScan",
     "MediaKind",
     "ThumbnailCache",

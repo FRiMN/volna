@@ -140,6 +140,29 @@ def file_icon_name(mime: str | None, *, generic: bool = False) -> str | None:
     return _FILE_ICON_NAMES[key]
 
 
+def file_paintable(mime: str | None, size: int, scale: int = 1) -> Gdk.Paintable | None:
+    """The desktop's icon for ``mime`` as a paintable, or ``None``.
+
+    The caller draws this itself instead of handing it to a ``Gtk.Image``: a
+    folder face composes the theme's folder icon with child previews at
+    snapshot time. The theme resolves sizes and scales and caches the
+    paintables, so no cache lives here.
+    """
+    name = file_icon_name(mime)
+    theme = _icon_theme()
+    if name is None or theme is None:
+        return None
+
+    return theme.lookup_icon(
+        name,
+        None,
+        size,
+        max(1, scale),
+        Gtk.TextDirection.LTR,
+        Gtk.IconLookupFlags(0),
+    )
+
+
 def show_file_icon(
     image: Gtk.Image, mime: str | None, size: int, *, generic: bool = False
 ) -> bool:

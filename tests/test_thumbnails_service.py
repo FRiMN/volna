@@ -483,6 +483,119 @@ def test_a_folder_preview_is_composed_and_cached(gtk_display, tmp_path: Path) ->
     assert thumbnailer.lookup_folder(str(folder), mtime, 60) is not None
 
 
+def test_a_folder_face_carries_the_child_textures(gtk_display, tmp_path: Path) -> None:
+    """The face is the same job's result: composite plus the cards it used."""
+    from volna.thumbnails import FolderPreview, Thumbnailer
+
+    folder = _folder_with_images(tmp_path, 2)
+    mtime = folder.stat().st_mtime
+    delivered: list[FolderPreview] = []
+    thumbnailer = Thumbnailer(_cache(tmp_path))
+    try:
+        thumbnailer.request_folder_face(str(folder), mtime, 60, delivered.append)
+        assert _pump_until(lambda: bool(delivered))
+
+        preview = delivered[0]
+        assert preview.texture.get_width() == 60
+        assert 1 <= len(preview.cards) <= 2
+        assert all(card.get_width() > 0 for card in preview.cards)
+        assert thumbnailer.lookup_folder_face(str(folder), mtime, 60) is preview
+        # The composite stays available for «Свои иконки» and the shared cache.
+        assert thumbnailer.lookup_folder(str(folder), mtime, 60) is not None
+    finally:
+        thumbnailer.close()
+
+
+def test_a_folder_face_is_not_served_after_invalidation(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.thumbnails import Thumbnailer
+
+    folder = _folder_with_images(tmp_path, 2)
+    mtime = folder.stat().st_mtime
+    delivered: list[Any] = []
+    thumbnailer = Thumbnailer(_cache(tmp_path))
+    try:
+        thumbnailer.request_folder_face(str(folder), mtime, 60, delivered.append)
+        assert _pump_until(lambda: bool(delivered))
+        assert thumbnailer.lookup_folder_face(str(folder), mtime, 60) is not None
+
+        # A child preview appeared: the cards' folder is stale.
+        thumbnailer._invalidate_folder(str(folder))
+        assert thumbnailer.lookup_folder_face(str(folder), mtime, 60) is None
+    finally:
+        thumbnailer.close()
+
+
+def test_composite_and_face_viewers_share_one_job(
+    gtk_display, tmp_path: Path, monkeypatch
+) -> None:
+    from volna.thumbnails import Thumbnailer
+    from volna.thumbnails.service import Thumbnailer as ServiceThumbnailer
+
+    folder = _folder_with_images(tmp_path, 2)
+    mtime = folder.stat().st_mtime
+    rendered: list[str] = []
+    original = ServiceThumbnailer._render_folder
+
+    def counting(self: Any, job: Any) -> Any:
+        rendered.append(job.path)
+        return original(self, job)
+
+    monkeypatch.setattr(ServiceThumbnailer, "_render_folder", counting)
+
+    composites: list[Any] = []
+    faces: list[Any] = []
+    thumbnailer = Thumbnailer(_cache(tmp_path))
+    try:
+        thumbnailer.request_folder(str(folder), mtime, 60, composites.append)
+        thumbnailer.request_folder_face(str(folder), mtime, 60, faces.append)
+        assert _pump_until(lambda: bool(composites) and bool(faces))
+    finally:
+        thumbnailer.close()
+
+    assert len(rendered) == 1, "one folder must be scanned once for both viewers"
+    assert composites[0].get_width() == 60
+    assert faces[0].texture is composites[0]
+
+
+def test_a_theme_folder_face_is_drawn_over_the_icon(
+    gtk_display, tmp_path: Path
+) -> None:
+    """The view paints the theme folder plus cards when the face arrives."""
+    from volna.filetypes import DIRECTORY_MIME
+    from volna.thumbnails import Thumbnailer
+    from volna.views.folder_face import FolderFace
+    from volna.views.item import ListingItem
+    from volna.views.preview import show
+
+    folder = _folder_with_images(tmp_path, 2)
+    mtime = folder.stat().st_mtime
+    entry = ListingItem(
+        "album",
+        str(folder),
+        "—",
+        "01.01.2026 00:00",
+        True,
+        mtime=mtime,
+        mime=DIRECTORY_MIME,
+    )
+    Gtk = _gtk()
+    image = Gtk.Image()
+    image.set_pixel_size(60)
+    thumbnailer = Thumbnailer(_cache(tmp_path))
+    try:
+        show(image, entry, thumbnailer, size=60)
+        assert _pump_until(lambda: isinstance(image.get_paintable(), FolderFace))
+
+        face = image.get_paintable()
+        assert isinstance(face, FolderFace)
+        assert len(face.cards) >= 1
+        assert not image.has_css_class("volna-icon-on-light")
+    finally:
+        thumbnailer.close()
+
+
 def test_a_legacy_volna_folder_collage_is_not_trusted(
     gtk_display, tmp_path: Path
 ) -> None:

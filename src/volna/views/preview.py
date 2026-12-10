@@ -33,13 +33,16 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gdk, Gtk  # noqa: E402
 
+from ..filetypes import DIRECTORY_MIME  # noqa: E402
 from ..glyph import (  # noqa: E402
     LIGHT_SURFACE_CLASS,
     adapt_icon,
+    file_paintable,
     show_file_icon,
     texture,
 )
-from ..thumbnails import Thumbnailer  # noqa: E402
+from ..thumbnails import FolderPreview, Thumbnailer  # noqa: E402
+from .folder_face import FolderFace  # noqa: E402
 from .item import ListingItem  # noqa: E402
 
 
@@ -80,6 +83,10 @@ def show(
         _paint_preview(widget, found, entry)
 
     if entry.is_dir:
+        if entry.mime == DIRECTORY_MIME:
+            _show_theme_folder(image, entry, thumbnails, device_px, size, token)
+            return
+
         found = thumbnails.lookup_folder(entry.path, entry.mtime, device_px)
         if found is not None:
             _paint_preview(image, found, entry)
@@ -99,6 +106,57 @@ def show(
         return
 
     image.volna_ticket = thumbnails.request(entry.path, entry.mtime, device_px, deliver)
+
+
+def _show_theme_folder(
+    image: Gtk.Image,
+    entry: ListingItem,
+    thumbnails: Thumbnailer,
+    device_px: int,
+    size: int,
+    token: int,
+) -> None:
+    """Draw the theme's folder icon with the child previews in front of it.
+
+    The glyph is already painted; the face replaces it when this session has
+    the child textures. A face is never served from the shared cache: the
+    cached composite cannot say which cards it used
+    (design/decisions/view/folder-preview-over-theme.md).
+    """
+    preview = thumbnails.lookup_folder_face(entry.path, entry.mtime or 0.0, device_px)
+    if preview is not None and preview.cards:
+        _paint_face(image, entry, preview, size)
+        return
+
+    reference = weakref.ref(image)
+
+    def deliver(found: FolderPreview) -> None:
+        widget = reference()
+        if widget is None or getattr(widget, "volna_token", None) != token:
+            return
+        if not found.cards:
+            return
+
+        _paint_face(widget, entry, found, size)
+
+    image.volna_ticket = thumbnails.request_folder_face(
+        entry.path, entry.mtime or 0.0, device_px, deliver
+    )
+
+
+def _paint_face(
+    image: Gtk.Image, entry: ListingItem, preview: FolderPreview, size: int
+) -> None:
+    background = file_paintable(DIRECTORY_MIME, size, image.get_scale_factor())
+    if background is None or not preview.cards:
+        # The theme has no folder icon to put cards over: the composite (our
+        # backplate) is the face, exactly as in «Свои иконки».
+        _paint_preview(image, preview.texture, entry)
+        return
+
+    image.set_from_paintable(FolderFace(background, preview.cards, size))
+    image.remove_css_class(LIGHT_SURFACE_CLASS)
+    image.update_property([Gtk.AccessibleProperty.LABEL], [entry.icon_label])
 
 
 def _paint_glyph(image: Gtk.Image, entry: ListingItem, size: int) -> None:

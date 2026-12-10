@@ -270,3 +270,24 @@ def test_a_cache_without_a_root_never_touches_the_disk(tmp_path: Path) -> None:
 
 def _uri() -> str:
     return thumbnail_uri("/tmp/photo.png") or ""
+
+
+def test_a_failed_cache_write_never_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unwritable cache degrades the preview; it does not raise.
+
+    The cleanup of the temporary file runs inside the same ``except OSError``
+    and can fail too: a read-only mount answers EROFS even for ``unlink``,
+    which used to escape and turn the job into a failed preview.
+    """
+    cache = ThumbnailCache(tmp_path / "thumbnails")
+    png = _thumbnail(_uri())
+
+    def denied(*_args: object, **_kwargs: object) -> None:
+        raise OSError("read-only file system")
+
+    monkeypatch.setattr(os, "open", denied)
+    monkeypatch.setattr(Path, "unlink", denied)
+
+    assert cache.store("/tmp/photo.png", _MTIME, ThumbnailSize.NORMAL, png) is None

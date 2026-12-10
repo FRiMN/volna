@@ -22,6 +22,7 @@ with an entry that every reader — including us — would reject on every bind.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import logging
@@ -177,7 +178,11 @@ class ThumbnailCache:
             os.replace(temporary, target)
         except OSError as error:
             _LOG.warning("cannot write thumbnail %s: %s", target, error)
-            temporary.unlink(missing_ok=True)
+            # The cleanup runs on the same broken filesystem: a read-only
+            # mount answers EROFS even here, and that must not escape as an
+            # exception (a preview degrades, it does not fail the whole job).
+            with contextlib.suppress(OSError):
+                temporary.unlink(missing_ok=True)
             return None
 
         return target

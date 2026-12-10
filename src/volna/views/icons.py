@@ -294,10 +294,29 @@ class IconsView(ListingView):
 
         self._render_flat()
 
-    def reset_scroll(self) -> None:
-        adjustment = self._scroller.get_vadjustment()
-        if adjustment is not None:
-            adjustment.set_value(0.0)
+    def _position_of_path(self, path: str) -> int | None:
+        if self._grouped:
+            for position in range(self._rows.get_n_items()):
+                row = self._rows.get_item(position)
+                if isinstance(row, TileRow) and any(
+                    item.path == path for item in row.items
+                ):
+                    return position
+
+            return None
+
+        for position in range(self._grid_store.get_n_items()):
+            item = self._grid_store.get_item(position)
+            if item is not None and item.path == path:
+                return position
+
+        return None
+
+    def _scroll_to_position(self, position: int) -> None:
+        if self._grouped:
+            self._list.scroll_to(position, Gtk.ListScrollFlags.NONE)
+        else:
+            self._grid.scroll_to(position, Gtk.ListScrollFlags.NONE)
 
     # -- flat -----------------------------------------------------------------
 

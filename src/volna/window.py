@@ -1735,8 +1735,6 @@ class MainWindow(Gtk.ApplicationWindow):
         editor_header = hbox(0)
         editor_header.add_css_class("volna-editor-header")
         editor_header.set_size_request(-1, px(32))
-        self._filter_bar = FilterBar(self._on_filter_changed)
-        editor_header.append(self._filter_bar)
 
         self._counts_label = label("", "volna-editor-counts", ellipsize=True)
         self._counts_label.set_hexpand(True)
@@ -1771,6 +1769,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self._empty_trash_button.set_visible(False)
         self._empty_trash_button.connect("clicked", lambda _button: self._empty_all())
         editor_header.append(self._empty_trash_button)
+
+        # The filter is the toolbar's trailing control: counts and the trash
+        # actions keep the left side, the field ends at the window edge.
+        self._filter_bar = FilterBar(self._on_filter_changed)
+        editor_header.append(self._filter_bar)
 
         self._stack = Gtk.Stack()
         self._stack.set_vexpand(True)

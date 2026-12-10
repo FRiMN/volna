@@ -268,3 +268,13 @@ def test_empty_filter_does_not_block_a_view_mode_switch(
         assert not tab.filter.active
     finally:
         _close(window)
+
+
+def test_filter_bar_is_the_trailing_control(gtk_display, tmp_path: Path) -> None:
+    window = _window(tmp_path)
+    try:
+        header = window._filter_bar.get_parent()
+        assert header is not None
+        assert header.get_last_child() is window._filter_bar
+    finally:
+        _close(window)

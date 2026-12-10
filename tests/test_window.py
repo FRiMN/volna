@@ -2098,7 +2098,7 @@ def _name_cell_rows(window: object) -> dict[str, str]:
     """Map a visible row label to the file name of its type glyph."""
     import gi
 
-    from volna.glyph import nearest_icon_size
+    from volna.glyph import icon_path, nearest_icon_size, texture
     from volna.size import px
 
     gi.require_version("Gtk", "4.0")
@@ -2113,13 +2113,14 @@ def _name_cell_rows(window: object) -> dict[str, str]:
             # The recycled name cell bound to a date caption: the group branch
             # is shown and the entry branch keeps an empty, hidden label.
             continue
+        item = cell.get_parent().volna_item
+        assert item is not None
         assert image.get_pixel_size() == px(16)
         assert Gtk.test_accessible_has_property(image, Gtk.AccessibleProperty.LABEL)
-        glyph = image.get_property("file")
-        assert glyph is not None, "the row glyph was not loaded from a file"
-        path = Path(glyph if isinstance(glyph, str) else glyph.get_path())
-        # Glyphs are SVG: the file comes from the nearest shipped set and is
-        # painted at the requested pixel size.
+        # The cell paints the cached texture of the shipped glyph for the row's
+        # kind; the texture is decoded from the nearest-size SVG.
+        assert image.get_property("paintable") is texture(item.icon_name, px(16))
+        path = icon_path(item.icon_name, px(16))
         assert path.parent.name == str(nearest_icon_size(px(16)))
         rows[name] = path.name
 
@@ -2155,40 +2156,53 @@ def test_row_glyph_accessible_name_tracks_the_bound_kind(
     (tmp_path / "alpha").mkdir()
     (tmp_path / "beta.txt").write_text("x", encoding="utf-8")
 
-    from volna.naming import content_icon as real_content_icon
+    import gi
 
-    icon_kinds: list[tuple[bool, bool]] = []
-    label_kinds: list[tuple[bool, bool]] = []
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
 
-    def icon_spy(is_dir: bool, executable: bool = False) -> str:
-        icon_kinds.append((is_dir, executable))
-        return real_content_icon(is_dir, executable)
+    # Gtk.Accessible exposes no getter for a property it was given, so the test
+    # records what the view hands it and checks that value against the row.
+    labels: dict[object, str] = {}
+    original_update = Gtk.Image.update_property
 
-    def label_spy(is_dir: bool, executable: bool = False) -> str:
-        label_kinds.append((is_dir, executable))
-        return "Папка" if is_dir else ("Исполняемый файл" if executable else "Файл")
+    def update_spy(
+        image: Gtk.Image,
+        properties: list[Gtk.AccessibleProperty],
+        values: list[str],
+    ) -> None:
+        if image.has_css_class("volna-dt-icon"):
+            for prop, value in zip(properties, values, strict=True):
+                if prop is Gtk.AccessibleProperty.LABEL:
+                    labels[image] = value
+        original_update(image, properties, values)
 
-    # The glyph names live on ListingItem, which the details view binds.
-    import volna.views.item as item_module
-
-    monkeypatch.setattr(item_module, "content_icon", icon_spy)
-    monkeypatch.setattr(item_module, "content_icon_label", label_spy)
+    monkeypatch.setattr(Gtk.Image, "update_property", update_spy)
 
     # The glyph kind is this test's subject: with type icons on, a plain file
     # takes its label from the MIME description instead of this function.
     window = _main_window(tmp_path, file_icons=FileIcons.OWN)
     try:
         window.present()
-        assert _pump_until(
-            lambda: (
-                len(_by_class(window, "volna-dt-icon")) >= 2
-                and icon_kinds == label_kinds
-                and any(kind[0] for kind in label_kinds)
-                and any(not kind[0] for kind in label_kinds)
-            )
-        ), "the row glyph names were not bound"
+        assert _pump_until(lambda: len(_by_class(window, "volna-dt-icon")) >= 2), (
+            "the row glyphs were not rendered"
+        )
 
-        assert icon_kinds == label_kinds
+        seen: dict[str, str] = {}
+        for image in _by_class(window, "volna-dt-icon"):
+            cell = image.get_parent()
+            name = cell.get_last_child().get_text()
+            if not name:
+                # A recycled cell bound to a date caption; no row of its own.
+                continue
+            item = cell.get_parent().volna_item
+            assert item is not None
+            assert labels.get(image) == item.icon_label, (
+                f"the glyph of {name} has another accessible name"
+            )
+            seen[name] = labels[image]
+
+        assert seen == {"alpha": "Папка", "beta.txt": "Файл"}
     finally:
         _close(window)
 

@@ -712,9 +712,17 @@ def test_right_click_outside_a_caption_is_ignored(gtk_display, tmp_path: Path) -
 
         assert _pump_until(lambda: row_label() is not None)
         x, y = center_in_root(row_label())
-        assert not view._handle_group_press(3, x, y), (
-            "a regular row must not open a group menu"
+        assert view._group_at(x, y) == (None, False), (
+            "a regular row must not resolve to a group caption"
         )
+        # The row's own right-click menu still claims the press; only the group
+        # menu must stay closed.
+        view._handle_group_press(3, x, y)
+        tab._popdown_item_menu()
+        _pump(0.1)
+        assert not any(
+            header._menu.get_visible() for header in view._headers.values()
+        ), "a regular row must not open a group menu"
 
         # The number cells of a regular row are empty too, and they must not
         # resolve to the caption above them.
@@ -728,9 +736,13 @@ def test_right_click_outside_a_caption_is_ignored(gtk_display, tmp_path: Path) -
         cell = regular_number_cell()
         x, y = center_in_root(cell)
         assert not cell.has_css_class("volna-dt-group"), "not a strip cell"
-        assert not view._handle_group_press(3, x, y), (
+        assert view._group_at(x, y) == (None, False), (
             "an empty number cell of a regular row belongs to no group"
         )
+        view._handle_group_press(3, x, y)
+        tab._popdown_item_menu()
+        _pump(0.1)
+        assert not any(header._menu.get_visible() for header in view._headers.values())
 
         # An empty spot under the last caption is nobody's click either.
         assert not view._handle_group_press(3, 5.0, float(root.get_height() - 5))
@@ -775,7 +787,14 @@ def test_icons_right_click_on_a_tile_is_ignored(gtk_display, tmp_path: Path) -> 
         ok, point = view.widget.compute_point(root, middle)
         assert ok
 
-        assert not view._handle_group_press(3, point.x, point.y)
+        assert view._group_at(point.x, point.y) == (None, False), (
+            "a tile must not resolve to a group caption"
+        )
+        # The tile's own right-click menu still claims the press; only the
+        # group menu must stay closed over the grid.
+        view._handle_group_press(3, point.x, point.y)
+        tab._popdown_item_menu()
+        _pump(0.1)
         assert not any(header._menu.get_visible() for header in view._headers.values())
     finally:
         _close(window)

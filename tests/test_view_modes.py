@@ -185,6 +185,20 @@ def test_listing_item_carries_presentation_data(gtk_display) -> None:
     assert executable.icon_name == "file-exec"
     assert executable.icon_label == "Исполняемый файл"
 
+    # «Иконки типов файлов»: the glyph stays the fallback, the type names the
+    # painted face and the accessible label (design/decisions/view/file-type-icons.md).
+    typed = ListingItem(
+        "report.pdf",
+        "/home/u/report.pdf",
+        "1 КиБ",
+        "01.01.2026 00:00",
+        False,
+        mime="application/pdf",
+    )
+    assert typed.icon_name == "file"
+    assert typed.icon_key == ("application/pdf", False, "file")
+    assert "PDF" in typed.icon_label
+
 
 # -- panel -------------------------------------------------------------------
 

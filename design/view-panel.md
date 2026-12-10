@@ -90,7 +90,7 @@ V1: `ViewCapabilities(modes={DETAILS}, grouping=False, density=True, zoom_modes=
 
 ### 2.6 Решение 6. Хранение — версионированный JSON «последнего вида»
 
-`$XDG_CONFIG_HOME/volna/settings.json` (fallback `~/.config/volna/settings.json`), `schema_version: 1`, поле `view` (8 полей; новые поля добавляются без смены версии — старый файл читается с дефолтами) и объект `columns` — глобальные ширины колонок «Подробностей», вне снимка вкладки ([column-widths](decisions/view/column-widths.md)). Атомарная запись, никаких исключений наружу, деградация в память. GSettings отклонён: схема требует установки/компиляции, dconf зависит от session bus, атомарность и миграции не под нашим контролем.
+`$XDG_CONFIG_HOME/volna/settings.json` (fallback `~/.config/volna/settings.json`), `schema_version: 1`, поле `view` (8 полей; новые поля добавляются без смены версии — старый файл читается с дефолтами), объект `columns` — глобальные ширины колонок «Подробностей», вне снимка вкладки ([column-widths](decisions/view/column-widths.md)), и переключатель `file_icons` — иконки типов файлов из системной темы, тоже вне снимка вкладки ([file-type-icons](decisions/view/file-type-icons.md)). Атомарная запись, никаких исключений наружу, деградация в память. GSettings отклонён: схема требует установки/компиляции, dconf зависит от session bus, атомарность и миграции не под нашим контролем.
 
 Записываем **снимок активной вкладки на момент закрытия окна/выхода**. Изменения в течение сессии живут в памяти — не пишем на каждый клик. Аварийное завершение теряет последний вид (допустимо; пресетов, которые можно потерять, в V1 нет).
 
@@ -278,6 +278,8 @@ def create_store(paths: SettingsPaths | None) -> ViewSettingsStore: ...
 ```json
 {
   "schema_version": 1,
+  "theme": "dark",
+  "file_icons": "types",
   "view": {
     "view_mode": "details",
     "grouping": "date",
@@ -345,7 +347,7 @@ def _save_settings(self) -> None: ...                       # store.save(active.
 
 `SettingsPaths.default(environ)` → `$XDG_CONFIG_HOME/volna/settings.json`, иначе `~/.config/volna/settings.json`; `None`, если нет ни XDG, ни HOME → `MemoryViewSettingsStore`.
 
-- В файле — `view`, `columns` ([column-widths](decisions/view/column-widths.md)), `panels` ([panel-visibility](decisions/panels/panel-visibility.md), [active-section](decisions/panels/active-section.md)) и `schema_version`; будущие поля (`presets`, per-directory и т. п.) добавляются в схему без ломки: неизвестные ключи игнорируются. Файл без `panels` читается как «обе панели открыты, левая на «Местах»»; неизвестный раздел — тоже «Места».
+- В файле — `view`, `columns` ([column-widths](decisions/view/column-widths.md)), `panels` ([panel-visibility](decisions/panels/panel-visibility.md), [active-section](decisions/panels/active-section.md)), `theme`, `file_icons` ([file-type-icons](decisions/view/file-type-icons.md)) и `schema_version`; будущие поля (`presets`, per-directory и т. п.) добавляются в схему без ломки: неизвестные ключи игнорируются. Файл без `panels` читается как «обе панели открыты, левая на «Местах»»; неизвестный раздел — тоже «Места». Файл без `file_icons` читается как режим по умолчанию (`types`), неизвестное значение — тоже; булево значение первой сборки читается как `types`/`own`.
 - `schema_version > 1`: файл читаем в режиме «только чтение» — дефолты, файл не перезаписываем.
 
 ### 5.2 Атомарная запись

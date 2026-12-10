@@ -42,16 +42,19 @@ from .presets_store import (
 from .settings import (
     COLLAPSE_MODES,
     DEFAULT_CAPABILITIES,
+    DEFAULT_FILE_ICONS,
     DEFAULT_THEME,
     DEFAULT_VIEW_SETTINGS,
     MODE_ORDER,
     THEMES,
     THEMES_BY_ID,
+    FileIcons,
     Theme,
     ThemeSource,
     ViewCapabilities,
     ViewMode,
     ViewSettings,
+    file_icons_from_value,
     theme_from_value,
 )
 from .store import (
@@ -72,6 +75,7 @@ __all__ = [
     "DATE_MIN_WIDTH",
     "DEFAULT_CAPABILITIES",
     "DEFAULT_DATE_WIDTH",
+    "DEFAULT_FILE_ICONS",
     "DEFAULT_PRESET_ID",
     "DEFAULT_SIZE_WIDTH",
     "DEFAULT_THEME",
@@ -82,6 +86,7 @@ __all__ = [
     "THEMES",
     "THEMES_BY_ID",
     "DateGrouping",
+    "FileIcons",
     "FlatGrouping",
     "Group",
     "GroupAction",
@@ -115,6 +120,7 @@ __all__ = [
     "clean_name",
     "create_preset_store",
     "create_store",
+    "file_icons_from_value",
     "settings_fields",
     "strategy_for",
 ]

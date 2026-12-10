@@ -21,7 +21,7 @@ from ..display import (  # noqa: E402
     GroupAction,
     ViewMode,
 )
-from ..glyph import adapt_icon, texture  # noqa: E402
+from ..glyph import adapt_icon, show_file_icon, texture  # noqa: E402
 from ..size import px, to_base  # noqa: E402
 from ..thumbnails import Thumbnailer  # noqa: E402
 from .base import ListingView, Section  # noqa: E402
@@ -200,11 +200,15 @@ class _NameCell(Gtk.Box):
         # A recycled cell keeps its decoded glyph: set_from_file parses the SVG
         # again and invalidates the cell's measure, which re-binds the table
         # (R-GTK-FACTORY, R-REBIND). The icon is the only type cue, so its
-        # accessible name changes with it.
-        if getattr(self.picture, "_volna_icon", None) != row.icon_name:
-            self.picture._volna_icon = row.icon_name
-            self.picture.set_from_paintable(texture(row.icon_name, px(16)))
-            adapt_icon(self.picture, row.icon_name)
+        # accessible name changes with it. The key holds the type as well: two
+        # files of the same type share the themed icon, two types do not.
+        if getattr(self.picture, "_volna_icon", None) != row.icon_key:
+            self.picture._volna_icon = row.icon_key
+            if not show_file_icon(
+                self.picture, row.mime, px(16), generic=row.generic_icons
+            ):
+                self.picture.set_from_paintable(texture(row.icon_name, px(16)))
+                adapt_icon(self.picture, row.icon_name)
             self.picture.update_property(
                 [Gtk.AccessibleProperty.LABEL], [row.icon_label]
             )

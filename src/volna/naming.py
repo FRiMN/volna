@@ -49,10 +49,15 @@ def tab_icon(path: Path) -> str:
 def content_icon(is_dir: bool, executable: bool = False) -> str:
     """Glyph for a listing row: the blue folder or the neutral document.
 
-    Only the listing rows use the saturated folder: the design keeps it the one
-    coloured glyph of the interface, files differ by shape (see design spec §6).
-    An executable file keeps the document outline but carries a ``>_`` prompt,
-    so the marker reads at both 16 px and tile sizes without a second colour.
+    Only the listing rows use the saturated folder: the design keeps it our one
+    coloured glyph, files differ by shape (see design spec §6). An executable
+    file keeps the document outline but carries a ``>_`` prompt, so the marker
+    reads at both 16 px and tile sizes without a second colour.
+
+    A plain file whose name implies a type does not always show this glyph: the
+    views ask the desktop's icon theme first while «Иконки типов файлов» is on,
+    and come back here when the theme has no icon for the type
+    (design/decisions/view/file-type-icons.md).
     """
     if is_dir:
         return _FOLDER_GLYPH

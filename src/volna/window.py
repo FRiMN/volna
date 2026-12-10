@@ -45,10 +45,12 @@ from .devices import Mount, free_space, mount_for  # noqa: E402
 from .display import (  # noqa: E402
     BUILTIN_PRESETS,
     DEFAULT_CAPABILITIES,
+    DEFAULT_FILE_ICONS,
     DEFAULT_PRESET_ID,
     DEFAULT_THEME,
     LEFT_SECTIONS,
     ColumnWidths,
+    FileIcons,
     MemoryPresetStore,
     PanelState,
     Preset,
@@ -381,6 +383,7 @@ class MainWindow(Gtk.ApplicationWindow):
         initial_columns: ColumnWidths | None = None,
         initial_panels: PanelState | None = None,
         initial_theme: Theme = DEFAULT_THEME,
+        initial_file_icons: FileIcons = DEFAULT_FILE_ICONS,
         theme_manager: ThemeManager | None = None,
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
         startup_issues: tuple[str, ...] = (),
@@ -434,6 +437,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self._column_widths = (initial_columns or ColumnWidths()).normalized()
         self._settings_store = settings_store
         self._theme = initial_theme
+        # «Иконки типов файлов» is application-wide: every tab gets the same
+        # value and the settings window flips it for all of them
+        # (design/decisions/view/file-type-icons.md).
+        self._file_icons = initial_file_icons
         self._theme_manager = theme_manager
         self._startup_issues = startup_issues
         self._launcher = launcher or launch_entry
@@ -698,10 +705,14 @@ class MainWindow(Gtk.ApplicationWindow):
         self._install_popover_guard()
         if self._settings_window is None:
             self._settings_window = SettingsWindow(
-                self, theme=self._theme, on_theme_change=self._apply_theme
+                self,
+                theme=self._theme,
+                on_theme_change=self._apply_theme,
+                file_icons=self._file_icons,
+                on_file_icons_change=self._apply_file_icons,
             )
         else:
-            self._settings_window.sync(self._theme)
+            self._settings_window.sync(self._theme, self._file_icons)
         self._settings_window.open()
 
     def _apply_theme(self, theme: Theme) -> None:
@@ -713,6 +724,18 @@ class MainWindow(Gtk.ApplicationWindow):
         _LOG.info("theme changed to %s", theme.id)
         if self._theme_manager is not None:
             self._theme_manager.apply(theme)
+        if self._active_tab is not None:
+            self._save_settings()
+
+    def _apply_file_icons(self, mode: FileIcons) -> None:
+        """Switch how every tab paints a file's face and persist the choice."""
+        if mode == self._file_icons:
+            return
+
+        self._file_icons = mode
+        _LOG.info("file icons: %s", mode.value)
+        for tab in self._tabs:
+            tab.apply_file_icons(mode)
         if self._active_tab is not None:
             self._save_settings()
 
@@ -2336,6 +2359,7 @@ class MainWindow(Gtk.ApplicationWindow):
             on_delete=self._request_delete,
             trash_uri=self._trash_uri,
             thumbnails=self._thumbnails,
+            file_icons=self._file_icons,
         )
         tab.model.subscribe(
             Event.ERROR,
@@ -2830,7 +2854,11 @@ class MainWindow(Gtk.ApplicationWindow):
             return
 
         if not self._settings_store.save(
-            tab.view_settings, self._column_widths, self._panel_state(), self._theme
+            tab.view_settings,
+            self._column_widths,
+            self._panel_state(),
+            self._theme,
+            self._file_icons,
         ):
             _LOG.warning("cannot save the window state; the session keeps it")
             self._journal.record(

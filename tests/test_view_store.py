@@ -11,10 +11,12 @@ import pytest
 from volna.core import SortKey
 from volna.display import (
     DATE_MIN_WIDTH,
+    DEFAULT_FILE_ICONS,
     SCHEMA_VERSION,
     THEMES,
     THEMES_BY_ID,
     ColumnWidths,
+    FileIcons,
     Grouping,
     JsonViewSettingsStore,
     MemoryViewSettingsStore,
@@ -122,6 +124,7 @@ def test_round_trip_keeps_the_full_snapshot(tmp_path: Path) -> None:
     assert json.loads(text) == {
         "schema_version": SCHEMA_VERSION,
         "theme": "dark",
+        "file_icons": "types",
         "view": settings.to_mapping(),
         "columns": {"size": 120, "date": 200},
         "panels": {
@@ -163,6 +166,93 @@ def test_every_theme_round_trips_as_an_application_setting(
 
     assert JsonViewSettingsStore(paths).load().theme is theme
     assert json.loads(paths.file.read_text(encoding="utf-8"))["theme"] == theme.id
+
+
+def test_file_icons_round_trip_as_an_application_setting(tmp_path: Path) -> None:
+    """The mode is app-wide: it lives next to the view, not inside it."""
+    paths = _paths(tmp_path)
+
+    assert (
+        JsonViewSettingsStore(paths).save(
+            ViewSettings(),
+            ColumnWidths(),
+            PanelState(),
+            LIGHT,
+            file_icons=FileIcons.ALL,
+        )
+        is True
+    )
+
+    document = JsonViewSettingsStore(paths).load()
+
+    assert document.file_icons is FileIcons.ALL
+    assert json.loads(paths.file.read_text(encoding="utf-8"))["file_icons"] == "all"
+
+
+@pytest.mark.parametrize(
+    "mode", list(FileIcons), ids=[mode.value for mode in FileIcons]
+)
+def test_every_file_icon_mode_round_trips(tmp_path: Path, mode: FileIcons) -> None:
+    paths = _paths(tmp_path)
+
+    assert (
+        JsonViewSettingsStore(paths).save(
+            ViewSettings(), ColumnWidths(), PanelState(), DARK, file_icons=mode
+        )
+        is True
+    )
+
+    assert JsonViewSettingsStore(paths).load().file_icons is mode
+
+
+def test_a_file_without_file_icons_reads_as_the_default(tmp_path: Path) -> None:
+    """The key is newer than the first settings file: no migration."""
+    paths = _paths(tmp_path)
+    _write_document(paths, {"schema_version": SCHEMA_VERSION, "view": {}})
+
+    assert JsonViewSettingsStore(paths).load().file_icons is DEFAULT_FILE_ICONS
+
+
+@pytest.mark.parametrize("raw", ["off", "themes", 0, 1, None, [], {}])
+def test_unusable_file_icons_degrade_to_the_default(
+    tmp_path: Path, raw: object
+) -> None:
+    """A file is user data: an unknown value is the default, never a crash."""
+    paths = _paths(tmp_path)
+    _write_document(
+        paths, {"schema_version": SCHEMA_VERSION, "view": {}, "file_icons": raw}
+    )
+
+    assert JsonViewSettingsStore(paths).load().file_icons is DEFAULT_FILE_ICONS
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(True, FileIcons.TYPES), (False, FileIcons.OWN)],
+    ids=["true", "false"],
+)
+def test_the_early_boolean_switch_still_reads(
+    tmp_path: Path, raw: bool, expected: FileIcons
+) -> None:
+    """The first build stored a boolean; its choice survives the enum."""
+    paths = _paths(tmp_path)
+    _write_document(
+        paths, {"schema_version": SCHEMA_VERSION, "view": {}, "file_icons": raw}
+    )
+
+    assert JsonViewSettingsStore(paths).load().file_icons is expected
+
+
+def test_the_memory_store_carries_the_file_icon_mode() -> None:
+    store = MemoryViewSettingsStore()
+
+    assert store.load().file_icons is DEFAULT_FILE_ICONS
+
+    assert (
+        store.save(ViewSettings(), ColumnWidths(), PanelState(), DARK, FileIcons.OWN)
+        is True
+    )
+    assert store.load().file_icons is FileIcons.OWN
 
 
 def test_a_file_without_theme_opens_in_the_dark_theme(tmp_path: Path) -> None:

@@ -22,12 +22,14 @@ from .display import (
     COLLAPSE_MODES,
     DEFAULT_CAPABILITIES,
     ColumnWidths,
+    FileIcons,
     GroupAction,
     ViewCapabilities,
     ViewMode,
     ViewSettings,
     strategy_for,
 )
+from .filetypes import mime_for
 from .history import NavigationHistory
 from .naming import location_label, tab_icon, tab_title
 from .size import px
@@ -58,11 +60,17 @@ class DirectoryTab:
         on_delete: Callable[[Sequence[ListingItem], bool], None] | None = None,
         trash_uri: str = TRASH_URI,
         thumbnails: Thumbnailer | None = None,
+        file_icons: FileIcons = FileIcons.OWN,
     ) -> None:
         self.path = path
         self._history = NavigationHistory(path)
         self._capabilities = capabilities
         self._settings = (view_settings or ViewSettings()).normalized(capabilities)
+        # «Иконки типов файлов» is application-wide (one choice in the settings
+        # window), not part of the per-tab snapshot or the presets: the window
+        # owns the value and hands it to every tab it creates
+        # (design/decisions/view/file-type-icons.md).
+        self._file_icons = file_icons
         # The table layout is global (D30): the window owns it and hands every
         # tab the same snapshot; a drag is reported back through the callback.
         self._column_widths = (column_widths or ColumnWidths()).normalized()
@@ -554,8 +562,38 @@ class DirectoryTab:
             if group.key is not None
         }
 
-    @staticmethod
-    def _item(entry: Entry) -> ListingItem:
+    def apply_file_icons(self, mode: FileIcons) -> bool:
+        """Switch how the listing paints a file's face.
+
+        Re-renders from the loaded entries: the type comes from the name, so
+        no rescan is needed. Returns whether the mode changed.
+        """
+        if mode == self._file_icons:
+            return False
+
+        self._file_icons = mode
+        self._schedule_refresh()
+        return True
+
+    def _item(self, entry: Entry) -> ListingItem:
+        # A directory is recognisable by its own glyph, and an executable keeps
+        # the ``>_`` marker that says it can run; only plain files take the
+        # desktop's type icon. A name with no known type gets no MIME, and the
+        # views keep our neutral glyph for it unless the mode asks for the
+        # theme's generic icon (R-DEGRADE).
+        mime = None
+        generic_icons = False
+        if (
+            self._file_icons is not FileIcons.OWN
+            and not entry.is_dir
+            and not entry.is_executable
+        ):
+            mime = mime_for(entry.name)
+            # A folder and an executable are not "a file of unknown type": they
+            # keep our glyph even in «все из темы» (the folder is the listing's
+            # landmark, the ``>_`` marker says it can run).
+            generic_icons = self._file_icons is FileIcons.ALL
+
         return ListingItem(
             entry.name,
             entry.path,
@@ -566,4 +604,6 @@ class DirectoryTab:
             origin=entry.origin,
             mtime=entry.mtime,
             media=media_kind(entry.path),
+            mime=mime,
+            generic_icons=generic_icons,
         )

@@ -33,7 +33,12 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gdk, Gtk  # noqa: E402
 
-from ..glyph import LIGHT_SURFACE_CLASS, adapt_icon, texture  # noqa: E402
+from ..glyph import (  # noqa: E402
+    LIGHT_SURFACE_CLASS,
+    adapt_icon,
+    show_file_icon,
+    texture,
+)
 from ..thumbnails import Thumbnailer  # noqa: E402
 from .item import ListingItem  # noqa: E402
 
@@ -97,8 +102,9 @@ def show(
 
 
 def _paint_glyph(image: Gtk.Image, entry: ListingItem, size: int) -> None:
-    image.set_from_paintable(texture(entry.icon_name, size))
-    adapt_icon(image, entry.icon_name)
+    if not show_file_icon(image, entry.mime, size, generic=entry.generic_icons):
+        image.set_from_paintable(texture(entry.icon_name, size))
+        adapt_icon(image, entry.icon_name)
     # The tile shows no other type cue, so the glyph (or the preview standing
     # in for it) carries a name for AT.
     image.update_property([Gtk.AccessibleProperty.LABEL], [entry.icon_label])

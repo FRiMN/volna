@@ -19,7 +19,15 @@ from typing import Protocol
 from .column_widths import ColumnWidths
 from .files import preserve_invalid, write_atomically
 from .panels import PanelState
-from .settings import DEFAULT_THEME, Theme, ViewSettings, theme_from_value
+from .settings import (
+    DEFAULT_FILE_ICONS,
+    DEFAULT_THEME,
+    FileIcons,
+    Theme,
+    ViewSettings,
+    file_icons_from_value,
+    theme_from_value,
+)
 
 SCHEMA_VERSION = 1
 
@@ -63,6 +71,12 @@ class SettingsDocument:
     # Window panel layout (visibility and the left section), also outside the
     # per-tab snapshot (D36, D36b).
     panels: PanelState = field(default_factory=PanelState)
+    # «Иконки типов файлов»: which face a listing paints — our glyphs, the
+    # desktop's icons for known types, or those plus the theme's generic
+    # fallbacks (design/decisions/view/file-type-icons.md). An application
+    # choice like the theme, not a view snapshot: a preset must not repaint
+    # every listing's faces. A file without the key reads as the default mode.
+    file_icons: FileIcons = DEFAULT_FILE_ICONS
     issues: tuple[str, ...] = ()
 
 
@@ -75,9 +89,11 @@ class ViewSettingsStore(Protocol):
         columns: ColumnWidths,
         panels: PanelState,
         theme: Theme,
+        file_icons: FileIcons = DEFAULT_FILE_ICONS,
     ) -> bool:
-        """Persist the last view, the column widths, the panel layout and the
-        theme; ``False`` means the caller stays in memory."""
+        """Persist the last view, the column widths, the panel layout, the
+        theme and the file-icon switch; ``False`` means the caller stays in
+        memory."""
         ...
 
 
@@ -91,12 +107,14 @@ class MemoryViewSettingsStore:
         panels: PanelState | None = None,
         *,
         theme: Theme = DEFAULT_THEME,
+        file_icons: FileIcons = DEFAULT_FILE_ICONS,
         issues: tuple[str, ...] = (),
     ) -> None:
         self._view = view
         self._columns = columns or ColumnWidths()
         self._panels = panels or PanelState()
         self._theme = theme
+        self._file_icons = file_icons
         self._issues = issues
 
     def load(self) -> SettingsDocument:
@@ -105,6 +123,7 @@ class MemoryViewSettingsStore:
             columns=self._columns,
             panels=self._panels,
             theme=self._theme,
+            file_icons=self._file_icons,
             issues=self._issues,
         )
 
@@ -114,11 +133,13 @@ class MemoryViewSettingsStore:
         columns: ColumnWidths,
         panels: PanelState,
         theme: Theme,
+        file_icons: FileIcons = DEFAULT_FILE_ICONS,
     ) -> bool:
         self._view = view
         self._columns = columns
         self._panels = panels
         self._theme = theme
+        self._file_icons = file_icons
         return True
 
 
@@ -159,12 +180,13 @@ class JsonViewSettingsStore:
         columns: ColumnWidths,
         panels: PanelState,
         theme: Theme,
+        file_icons: FileIcons = DEFAULT_FILE_ICONS,
     ) -> bool:
         if self._read_only:
             _LOG.warning("settings are read-only: %s", self._paths.file)
             return False
 
-        payload = _encode(view, columns, panels, theme)
+        payload = _encode(view, columns, panels, theme, file_icons)
         if payload == self._last_payload:
             return True
 
@@ -203,15 +225,18 @@ class JsonViewSettingsStore:
             self._read_only = True
             return SettingsDocument(issues=(_NEWER,))
 
-        # Theme is independent of the view: a file whose view block is missing
-        # or unusable still carries the user's appearance choice.
+        # Theme and the file-icon switch are independent of the view: a file
+        # whose view block is missing or unusable still carries the user's
+        # appearance choices.
         theme = theme_from_value(raw.get("theme"))
+        file_icons = file_icons_from_value(raw.get("file_icons"))
         view_raw = raw.get("view")
         if not isinstance(view_raw, Mapping):
             return SettingsDocument(
                 theme=theme,
                 columns=ColumnWidths.from_mapping(raw.get("columns")),
                 panels=PanelState.from_mapping(raw.get("panels")),
+                file_icons=file_icons,
             )
 
         return SettingsDocument(
@@ -219,6 +244,7 @@ class JsonViewSettingsStore:
             theme=theme,
             columns=ColumnWidths.from_mapping(raw.get("columns")),
             panels=PanelState.from_mapping(raw.get("panels")),
+            file_icons=file_icons,
         )
 
     def _write_atomically(self, payload: str) -> None:
@@ -248,10 +274,12 @@ def _encode(
     columns: ColumnWidths,
     panels: PanelState,
     theme: Theme,
+    file_icons: FileIcons,
 ) -> str:
     document = {
         "schema_version": SCHEMA_VERSION,
         "theme": theme.id,
+        "file_icons": file_icons.value,
         "view": view.to_mapping(),
         "columns": columns.to_mapping(),
         "panels": panels.to_mapping(),

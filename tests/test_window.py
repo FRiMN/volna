@@ -14,7 +14,13 @@ import pytest
 
 pytest.importorskip("gi")
 
-from volna.display import DEFAULT_THEME, THEMES, THEMES_BY_ID  # noqa: E402
+from volna.display import (  # noqa: E402
+    DEFAULT_FILE_ICONS,
+    DEFAULT_THEME,
+    THEMES,
+    THEMES_BY_ID,
+    FileIcons,
+)
 from volna.size import px  # noqa: E402
 
 
@@ -100,6 +106,7 @@ def _main_window(
     startup_issues=(),
     settings_store=None,
     theme=None,
+    file_icons=DEFAULT_FILE_ICONS,
     theme_manager=None,
 ):
     from volna.display import MemoryViewSettingsStore, ViewSettings
@@ -126,6 +133,7 @@ def _main_window(
         initial_settings=ViewSettings(),
         initial_panels=panels,
         initial_theme=DEFAULT_THEME if theme is None else theme,
+        initial_file_icons=file_icons,
         theme_manager=theme_manager,
         settings_store=settings_store or MemoryViewSettingsStore(),
         # Never call the desktop from a widget test: only opener tests may.
@@ -1864,12 +1872,13 @@ def _name_cell_rows(window: object) -> dict[str, str]:
 
 
 def test_details_rows_show_kind_icons(gtk_display, tmp_path: Path) -> None:
+    """Our glyphs per kind, with the type icons of the theme switched off."""
     (tmp_path / "alpha").mkdir()
     (tmp_path / "beta.txt").write_text("x", encoding="utf-8")
     (tmp_path / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
     (tmp_path / "run.sh").chmod(0o755)
 
-    window = _main_window(tmp_path)
+    window = _main_window(tmp_path, file_icons=FileIcons.OWN)
     try:
         window.present()
         assert _pump_until(lambda: len(_by_class(window, "volna-dt-icon")) >= 3), (
@@ -1910,7 +1919,9 @@ def test_row_glyph_accessible_name_tracks_the_bound_kind(
     monkeypatch.setattr(item_module, "content_icon", icon_spy)
     monkeypatch.setattr(item_module, "content_icon_label", label_spy)
 
-    window = _main_window(tmp_path)
+    # The glyph kind is this test's subject: with type icons on, a plain file
+    # takes its label from the MIME description instead of this function.
+    window = _main_window(tmp_path, file_icons=FileIcons.OWN)
     try:
         window.present()
         assert _pump_until(
@@ -2488,6 +2499,21 @@ def _choose_theme(settings: object, theme: object) -> None:
             return
 
     raise AssertionError(f"theme row for {theme.id!r} not found")
+
+
+def _file_icons_menu(settings: object) -> object:
+    menus = _by_class(settings, "volna-file-icons-select")
+    assert len(menus) == 1
+    return menus[0]
+
+
+def _choose_file_icons(settings: object, mode: object) -> None:
+    for row, row_mode in settings._file_icons_rows.items():
+        if row_mode is mode:
+            settings._file_icons_list.emit("row-activated", row)
+            return
+
+    raise AssertionError(f"file-icon row for {mode!r} not found")
 
 
 def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) -> None:
@@ -3608,5 +3634,114 @@ def test_permanent_delete_runs_the_real_backend(gtk_display, tmp_path: Path) -> 
 
         assert _pump_until(lambda: not file.exists())
         assert _pump_until(lambda: _status_text(window) == "Удалено: a.txt")
+    finally:
+        _close(window)
+
+
+def _listing_item(window: object, name: str):
+    """The active tab's presentation item for ``name``, or ``None``."""
+    for section in window._active_tab._sections():
+        for item in section.items:
+            if item.name == name:
+                return item
+
+    return None
+
+
+def test_the_file_icon_mode_repaints_the_listing_and_is_persisted(
+    gtk_display, tmp_path: Path
+) -> None:
+    """One choice in «Настройки»: every tab follows, the mode is stored.
+
+    The listing is asked directly: the painted face depends on the desktop's
+    icon theme, while ``mime`` and the generic flag are the tab's decision (the
+    painting itself is covered in ``test_file_icons``).
+    """
+    from volna.display import MemoryViewSettingsStore
+
+    (tmp_path / "report.pdf").write_text("pdf", encoding="utf-8")
+    (tmp_path / "blob.bin").write_text("x", encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    (tmp_path / "run.sh").chmod(0o755)
+    store = MemoryViewSettingsStore()
+    window = _main_window(tmp_path, settings_store=store)
+    try:
+        window.present()
+        assert _pump_until(lambda: _listing_item(window, "report.pdf") is not None)
+
+        typed = _listing_item(window, "report.pdf")
+        assert typed.mime == "application/pdf"
+        assert typed.generic_icons is False
+        assert _listing_item(window, "blob.bin").mime is None
+
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+
+        settings = window._settings_window
+        assert settings is not None
+        assert settings.get_visible()
+        assert settings._file_icons is FileIcons.TYPES
+
+        # The field names the current variant, the list holds all of them, and
+        # the hint explains the chosen one instead of the whole setting.
+        menu = _file_icons_menu(settings)
+        assert menu.get_popover() is settings._file_icons_popover
+        assert not settings._file_icons_popover.get_visible()
+        assert settings._file_icons_value.get_text() == FileIcons.TYPES.label
+        assert settings._file_icons_hint.get_text() == FileIcons.TYPES.hint
+        assert [
+            label.get_text()
+            for label in _by_class(settings._file_icons_list, "volna-select-item-name")
+        ] == [mode.label for mode in FileIcons]
+
+        # The field opens the list and a row closes it with the new choice.
+        menu.set_active(True)
+        _pump_seconds(0.05)
+        assert settings._file_icons_popover.get_visible()
+
+        _choose_file_icons(settings, FileIcons.OWN)
+        _pump_seconds(0.1)
+        assert not settings._file_icons_popover.get_visible()
+
+        assert window._file_icons is FileIcons.OWN
+        assert store.load().file_icons is FileIcons.OWN
+        assert settings._file_icons_value.get_text() == FileIcons.OWN.label
+        assert settings._file_icons_hint.get_text() == FileIcons.OWN.hint
+        assert _listing_item(window, "report.pdf").mime is None
+
+        _choose_file_icons(settings, FileIcons.ALL)
+        _pump_seconds(0.1)
+
+        assert window._file_icons is FileIcons.ALL
+        assert store.load().file_icons is FileIcons.ALL
+        assert settings._file_icons_value.get_text() == FileIcons.ALL.label
+        assert settings._file_icons_hint.get_text() == FileIcons.ALL.hint
+        # «Все из темы»: a file with no type of its own still asks the theme
+        # for its generic face, while the type itself stays unknown.
+        untyped = _listing_item(window, "blob.bin")
+        assert untyped.mime is None
+        assert untyped.generic_icons is True
+
+        # A folder and an executable are not files of unknown type: the theme
+        # must not paint over the listing's landmarks even in «все из темы».
+        folder = _listing_item(window, "docs")
+        assert folder.mime is None
+        assert folder.generic_icons is False
+        assert folder.icon_name == "folder-filled"
+        runnable = _listing_item(window, "run.sh")
+        assert runnable.generic_icons is False
+        assert runnable.icon_name == "file-exec"
+
+        # The choice follows the modeless window: reopening it shows the mode
+        # the user left, not the one the window was built with.
+        window._settings_window.close()
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.05)
+        reopened = window._settings_window
+        assert reopened is not None
+        assert reopened._file_icons is FileIcons.ALL
+        assert reopened._file_icons_value.get_text() == FileIcons.ALL.label
+        assert reopened._file_icons_hint.get_text() == FileIcons.ALL.hint
     finally:
         _close(window)

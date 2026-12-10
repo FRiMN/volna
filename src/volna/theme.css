@@ -1717,11 +1717,11 @@ window.volna-preset-dialog-window {
    `pan-down-symbolic`, so the field always looks like a dropdown; the rows are
    a flat ListBox with the current palette marked by a check. The field is wide
    enough for the longest palette name («Cthulhu: Colour Out of Space»). */
-.volna-theme-select {
+.volna-select {
   min-width: 19em;
 }
 
-.volna-theme-select > button {
+.volna-select > button {
   min-height: 2em;
   padding: 0 0.5714em;
   background-color: @volna_bg_field;
@@ -1733,46 +1733,46 @@ window.volna-preset-dialog-window {
   font-size: 1em;
 }
 
-.volna-theme-select > button:hover {
+.volna-select > button:hover {
   background-color: @volna_bg_inset;
   border-color: @volna_line_hover;
 }
 
-.volna-theme-select > button:checked,
-.volna-theme-select > button:focus-visible {
+.volna-select > button:checked,
+.volna-select > button:focus-visible {
   border-color: @volna_accent;
 }
 
 /* Adwaita draws its own blue focus ring on buttons; the select's focus is the
    palette accent, like every other focus state in the app. */
-.volna-theme-select > button:focus-visible {
+.volna-select > button:focus-visible {
   outline: 1px solid @volna_accent;
   outline-offset: -1px;
 }
 
 /* MenuButton's internal toggle paints its own background on a `contents`
    node below the box; without this the GTK theme's fill shows through. */
-.volna-theme-select button contents {
+.volna-select button contents {
   background-color: @volna_bg_field;
   background-image: none;
 }
 
-.volna-theme-select button:hover contents {
+.volna-select button:hover contents {
   background-color: @volna_bg_inset;
 }
 
-.volna-theme-name {
+.volna-select-value {
   color: @volna_text_primary;
   font-size: 1em;
 }
 
-popover.volna-theme-menu-popover {
+popover.volna-select-popover {
   background: transparent;
   border: none;
   box-shadow: none;
 }
 
-popover.volna-theme-menu-popover > contents {
+popover.volna-select-popover > contents {
   /* The settings window is chrome; the menu uses the field surface and a
      shadow so it reads as a popup instead of a list painted on the window. */
   background-color: @volna_bg_field;
@@ -1783,14 +1783,14 @@ popover.volna-theme-menu-popover > contents {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
-.volna-theme-menu,
-.volna-theme-menu-scroller {
+.volna-select-menu,
+.volna-select-scroller {
   background: transparent;
   border: none;
   box-shadow: none;
 }
 
-.volna-theme-menu > row {
+.volna-select-menu > row {
   /* A ListBox row carries the GTK theme's fill unless it is reset; on a
      popover that fill is the dark menu background even in a light palette. */
   background-color: transparent;
@@ -1799,16 +1799,16 @@ popover.volna-theme-menu-popover > contents {
   border-radius: 4px;
 }
 
-.volna-theme-menu > row:hover {
+.volna-select-menu > row:hover {
   background-color: @volna_hover;
 }
 
-.volna-theme-menu > row:selected {
+.volna-select-menu > row:selected {
   background-color: @volna_selected;
   color: @volna_text_primary;
 }
 
-.volna-theme-menu > row:focus-visible {
+.volna-select-menu > row:focus-visible {
   outline: 1px solid @volna_accent;
   outline-offset: -1px;
 }
@@ -1816,8 +1816,8 @@ popover.volna-theme-menu-popover > contents {
 /* The list is split into «Тёмные» and «Светлые»: the caption is a label, not
    a palette, so it takes no hover, focus or activation. The first caption sits
    flush with the popover padding, the second opens the light group. */
-.volna-theme-menu > row.volna-theme-group-row,
-.volna-theme-menu > row.volna-theme-group-row:hover {
+.volna-select-menu > row.volna-theme-group-row,
+.volna-select-menu > row.volna-theme-group-row:hover {
   background-color: transparent;
   min-height: 1.4286em;
   padding: 0.4286em 0.2857em 0.1429em;
@@ -1831,7 +1831,7 @@ popover.volna-theme-menu-popover > contents {
   letter-spacing: 0.02em;
 }
 
-.volna-theme-item-name {
+.volna-select-item-name {
   color: @volna_text_primary;
   font-size: 1em;
 }

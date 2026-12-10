@@ -290,6 +290,7 @@ class _RecordingStore:
     def __init__(self) -> None:
         self.document = SettingsDocument()
         self.saved: list[tuple[ViewSettings, ColumnWidths, PanelState, Theme]] = []
+        self.saved_file_icons: list[bool] = []
 
     def load(self) -> SettingsDocument:
         return self.document
@@ -300,8 +301,10 @@ class _RecordingStore:
         columns: ColumnWidths,
         panels: PanelState,
         theme: Theme,
+        file_icons: bool = True,
     ) -> bool:
         self.saved.append((view, columns, panels, theme))
+        self.saved_file_icons.append(file_icons)
         return True
 
 

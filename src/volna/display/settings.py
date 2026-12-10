@@ -171,6 +171,72 @@ def theme_from_value(raw: object) -> Theme:
     return DEFAULT_THEME
 
 
+class FileIcons(StrEnum):
+    """How a listing paints a file's face (an application-wide choice).
+
+    Enum order is the settings-window order: from our own glyphs to the
+    desktop's icons. The middle mode is the default — the desktop's icon for a
+    known type, our neutral glyph when the theme only knows the type generically
+    (design/decisions/view/file-type-icons.md).
+    """
+
+    OWN = "own"
+    TYPES = "types"
+    ALL = "all"
+
+    @property
+    def label(self) -> str:
+        """Display name for the settings-window select field."""
+        return _FILE_ICONS_LABELS[self]
+
+    @property
+    def hint(self) -> str:
+        """What the chosen variant means, shown under the field."""
+        return _FILE_ICONS_HINTS[self]
+
+
+_FILE_ICONS_LABELS: dict[FileIcons, str] = {
+    FileIcons.OWN: "Свои иконки",
+    FileIcons.TYPES: "Иконки типов из темы",
+    FileIcons.ALL: "Все иконки из темы",
+}
+
+_FILE_ICONS_HINTS: dict[FileIcons, str] = {
+    FileIcons.OWN: (
+        "Все файлы выглядят одинаково: иконка не зависит от типа. Папка и "
+        "исполняемый файл сохраняют свои пометки."
+    ),
+    FileIcons.TYPES: (
+        "Файл получает иконку своего типа из системной темы. Если тема знает "
+        "тип только общей иконкой, остаётся прежняя нейтральная."
+    ),
+    FileIcons.ALL: (
+        "Иконка типа, а если тема его не различает — общая иконка темы. "
+        "Незнакомые файлы тоже получают иконку из темы."
+    ),
+}
+
+DEFAULT_FILE_ICONS = FileIcons.TYPES
+
+
+def file_icons_from_value(raw: object) -> FileIcons:
+    """Decode a stored value; unknown data falls back to the default.
+
+    A boolean is the first build's switch (``true`` meant type icons), so a
+    settings file written by it still reads instead of resetting the choice.
+    """
+    if isinstance(raw, bool):
+        return FileIcons.TYPES if raw else FileIcons.OWN
+
+    if isinstance(raw, str):
+        try:
+            return FileIcons(raw)
+        except ValueError:
+            return DEFAULT_FILE_ICONS
+
+    return DEFAULT_FILE_ICONS
+
+
 class ViewMode(StrEnum):
     """Listing renderer; each mode is one module in ``volna.views``."""
 

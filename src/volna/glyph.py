@@ -7,6 +7,11 @@ pixel size the caller asks for. The nearest shipped size is used, which keeps
 the chrome crisp at arbitrary interface scales instead of failing on a size
 directory that was never generated (the compact grid asks for 48/40 px, for
 example).
+
+The one exception is the listing's file-type icon: while «Иконки типов файлов»
+is on, it comes from the desktop's icon theme and this module only resolves
+which name to ask for, with our glyph as the fallback
+(design/decisions/view/file-type-icons.md).
 """
 
 from __future__ import annotations
@@ -17,9 +22,11 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
+gi.require_version("Gio", "2.0")
 
-from gi.repository import Gdk, Gtk  # noqa: E402
+from gi.repository import Gdk, Gio, Gtk  # noqa: E402
 
+from . import filetypes  # noqa: E402
 from .size import px  # noqa: E402
 
 ICONS_DIR = Path(__file__).resolve().parent / "icons"
@@ -37,6 +44,10 @@ _ICON_SIZES: tuple[int, ...] | None = None
 # SVG (about 0.13 ms) on every call, which a listing pays per row or tile bind;
 # the listing views cache the texture and only assign the paintable (issue #41).
 _TEXTURES: dict[tuple[str, int], Gdk.Texture] = {}
+
+# Themed icons are cached by name, not decoded: ``None`` means the theme has
+# nothing specific for that type and our glyph is the answer.
+_FILE_ICON_NAMES: dict[tuple[str, str, bool], str | None] = {}
 
 
 def icon_sizes() -> tuple[int, ...]:
@@ -84,6 +95,69 @@ def adapt_icon(image: Gtk.Image, name: str) -> None:
         image.remove_css_class(LIGHT_SURFACE_CLASS)
     else:
         image.add_css_class(LIGHT_SURFACE_CLASS)
+
+
+def _icon_theme() -> Gtk.IconTheme | None:
+    """The display's icon theme; ``None`` before a display exists (unit tests)."""
+    display = Gdk.Display.get_default()
+    if display is None:
+        return None
+
+    return Gtk.IconTheme.get_for_display(display)
+
+
+# A file whose name implies no type still has a face in the desktop's eyes:
+# this MIME's icon chain is the generic one (a blank document, an application).
+UNKNOWN_MIME = "application/octet-stream"
+
+
+def file_icon_name(mime: str | None, *, generic: bool = False) -> str | None:
+    """The desktop's icon for ``mime``, or ``None`` when it has nothing specific.
+
+    With ``generic`` the theme's generic fallbacks are acceptable too, and a
+    file without a type asks for the unknown-type chain; without it, a generic
+    icon is rejected and our own glyph answers (the default mode).
+
+    Resolved once per (desktop theme, MIME type, mode): the lookup walks the
+    theme's index, while a listing paints the same handful of types over and
+    over. The theme name is part of the cache key, so switching the desktop
+    icon theme is picked up instead of serving the old theme's icons.
+    """
+    if mime is None and not generic:
+        return None
+
+    theme = _icon_theme()
+    if theme is None:
+        return None
+
+    query = UNKNOWN_MIME if mime is None else mime
+    key = (theme.get_theme_name() or "", query, generic)
+    if key not in _FILE_ICON_NAMES:
+        _FILE_ICON_NAMES[key] = filetypes.pick_icon(
+            query, theme.has_icon, generic=generic
+        )
+
+    return _FILE_ICON_NAMES[key]
+
+
+def show_file_icon(
+    image: Gtk.Image, mime: str | None, size: int, *, generic: bool = False
+) -> bool:
+    """Paint the desktop's file-type icon; ``False`` leaves the image untouched.
+
+    The icon goes to GTK as a ``GIcon`` rather than a decoded texture, so the
+    theme resolves it at the widget's own scale factor. The light palette's ink
+    filter is removed: it darkens our file-backed SVGs, while a themed icon
+    brings its own colours (R-HOST-CHROME keeps the fallback in our hands).
+    """
+    name = file_icon_name(mime, generic=generic)
+    if name is None:
+        return False
+
+    image.set_from_gicon(Gio.ThemedIcon.new(name))
+    image.set_pixel_size(size)
+    image.remove_css_class(LIGHT_SURFACE_CLASS)
+    return True
 
 
 def icon(name: str, size: int = px(16), *, dim: bool = False) -> Gtk.Image:

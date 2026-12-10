@@ -110,7 +110,7 @@ def test_a_generic_only_answer_gives_no_icon() -> None:
 
 
 def test_the_generic_face_is_taken_when_the_mode_allows_it() -> None:
-    """«Иконки темы для всех файлов» is exactly the generic fallback mode."""
+    """«Все иконки из системной темы» is exactly the generic fallback mode."""
     available = {"text-x-generic", "text-x-generic-symbolic"}
 
     picked = filetypes.pick_icon(

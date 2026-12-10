@@ -237,7 +237,7 @@ class SettingsWindow(Gtk.Window):
         """
         section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(4))
 
-        heading = Gtk.Label(label="Тема")
+        heading = Gtk.Label(label="Тема приложения")
         heading.set_halign(Gtk.Align.START)
         heading.add_css_class("volna-settings-title")
         section.append(heading)
@@ -245,7 +245,7 @@ class SettingsWindow(Gtk.Window):
         section.append(self._theme_menu_widget())
         section.append(self._theme_source_row())
 
-        hint = Gtk.Label(label="Тема применяется сразу и запоминается.")
+        hint = Gtk.Label(label="Палитра приложения: применяется сразу и запоминается.")
         hint.set_halign(Gtk.Align.START)
         hint.add_css_class("volna-settings-hint")
         section.append(hint)
@@ -382,7 +382,7 @@ class SettingsWindow(Gtk.Window):
     def _sync_theme(self) -> None:
         """Mirror the current palette onto the field, the list and the source."""
         self._theme_name.set_text(self._theme.label)
-        label = f"Тема: {self._theme.label}"
+        label = f"Тема приложения: {self._theme.label}"
         self._theme_menu.set_tooltip_text(label)
         self._theme_menu.update_property([Gtk.AccessibleProperty.LABEL], [label])
         self._rebuild_theme_rows()

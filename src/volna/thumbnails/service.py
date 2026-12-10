@@ -396,7 +396,7 @@ class Thumbnailer:
 
         The result is the child textures the view draws over the folder
         background. It is the only folder request: «Свои иконки» and
-        «Иконки из темы» differ in the background, not in the work.
+        «Иконки из системной темы» differ in the background, not in the work.
         """
         ticket = Ticket(
             path=path,

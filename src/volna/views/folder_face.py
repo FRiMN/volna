@@ -1,7 +1,8 @@
 """A folder face drawn at paint time: a folder background plus child previews.
 
 Both folder modes use this widget: the background is our own backplate
-(«Свои иконки») or the desktop theme's folder icon («Иконки из темы»), and the
+(«Свои иконки») or the desktop icon theme's folder icon («Иконки из
+системной темы»), and the
 cards are the child previews the thumbnail service hands back. Nothing is baked
 into a texture, so there is no folder collage in the shared cache and the theme
 is always current (design/decisions/view/folder-face.md).

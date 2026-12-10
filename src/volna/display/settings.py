@@ -175,7 +175,7 @@ class FileIcons(StrEnum):
     """How a listing paints a file's face (an application-wide choice).
 
     Enum order is the settings-window order: from our own glyphs to the
-    desktop's icons. The middle mode is the default — the desktop's icon for a
+    desktop icon theme's icons. The middle mode is the default — the desktop's icon for a
     known type, our neutral glyph when the theme only knows the type generically
     (design/decisions/view/file-type-icons.md).
     """
@@ -197,22 +197,23 @@ class FileIcons(StrEnum):
 
 _FILE_ICONS_LABELS: dict[FileIcons, str] = {
     FileIcons.OWN: "Свои иконки",
-    FileIcons.TYPES: "Иконки типов из темы",
-    FileIcons.ALL: "Все иконки из темы",
+    FileIcons.TYPES: "Иконки типов из системной темы",
+    FileIcons.ALL: "Все иконки из системной темы",
 }
 
 _FILE_ICONS_HINTS: dict[FileIcons, str] = {
     FileIcons.OWN: (
-        "Все файлы выглядят одинаково: иконка не зависит от типа. Папка и "
+        "Все файлы выглядят одинаково: тип на иконку не влияет. Папка и "
         "исполняемый файл сохраняют свои пометки."
     ),
     FileIcons.TYPES: (
-        "Файл получает иконку своего типа из системной темы. Если тема знает "
-        "тип только общей иконкой, остаётся прежняя нейтральная."
+        "Файл получает иконку своего типа из системной темы иконок. Её "
+        "выбирают в настройках рабочего стола, тема приложения на неё не "
+        "влияет. Если для типа есть только общая иконка, остаётся наша."
     ),
     FileIcons.ALL: (
-        "Иконка типа, а если тема его не различает — общая иконка темы. "
-        "Незнакомые файлы тоже получают иконку из темы."
+        "Иконка типа, а если системная тема иконок его не различает — её "
+        "общая иконка. Незнакомые файлы тоже получают иконку из системной темы."
     ),
 }
 
@@ -223,7 +224,7 @@ class FolderIcons(StrEnum):
     """Where a directory's face comes from (an application-wide choice).
 
     Independent of :class:`FileIcons`: the folder is the listing's landmark,
-    so taking it from the desktop theme is a separate decision
+    so taking it from the desktop icon theme is a separate decision
     (design/decisions/view/folder-icons.md).
     """
 
@@ -243,14 +244,15 @@ class FolderIcons(StrEnum):
 
 _FOLDER_ICONS_LABELS: dict[FolderIcons, str] = {
     FolderIcons.OWN: "Свои иконки",
-    FolderIcons.THEME: "Иконки из темы",
+    FolderIcons.THEME: "Иконки из системной темы",
 }
 
 _FOLDER_ICONS_HINTS: dict[FolderIcons, str] = {
-    FolderIcons.OWN: ("Все папки рисуются синей иконкой приложения, как до настройки."),
+    FolderIcons.OWN: "Все папки рисуются синей иконкой приложения.",
     FolderIcons.THEME: (
-        "Папка получает иконку из системной темы, а превью папки рисуется "
-        "поверх неё. Если тема не даёт иконку папки, остаётся наша."
+        "Папка получает иконку из системной темы иконок (её выбирают в "
+        "настройках рабочего стола), превью папки рисуется поверх неё. Если в "
+        "ней нет иконки папки, остаётся наша."
     ),
 }
 

@@ -56,8 +56,8 @@ class ListingItem(GObject.Object):
         # ``icon_name`` when the theme has nothing specific
         # (design/decisions/view/file-type-icons.md).
         self.mime = mime
-        # «Иконки темы для всех файлов»: a file without a type asks for the
-        # theme's generic icon instead of falling back to ``icon_name``.
+        # «Все иконки из системной темы»: a file without a type asks for the
+        # system icon theme's generic icon instead of falling back to ``icon_name``.
         self.generic_icons = generic_icons
 
     @property

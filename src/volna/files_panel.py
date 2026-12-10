@@ -31,6 +31,25 @@ from .trash import is_trash_location  # noqa: E402
 from .tree import has_subdirectories, subdirectories  # noqa: E402
 
 
+def _runs(indices: list[int]) -> list[tuple[int, int]]:
+    """Consecutive runs of ascending indices as ``(start, count)`` pairs."""
+    if not indices:
+        return []
+
+    runs: list[tuple[int, int]] = []
+    start = previous = indices[0]
+    for index in indices[1:]:
+        if index == previous + 1:
+            previous = index
+            continue
+
+        runs.append((start, previous - start + 1))
+        start = previous = index
+
+    runs.append((start, previous - start + 1))
+    return runs
+
+
 class DirectoryNode(GObject.Object):
     """One directory row: its path and the children read on demand."""
 
@@ -68,6 +87,58 @@ class DirectoryNode(GObject.Object):
         """Read the children again, replacing the cached list."""
         self._has_subdirectories = None
         self._fill()
+
+    def refresh(self) -> None:
+        """Apply the current listing to the cached children in place.
+
+        Existing nodes stay, so their rows keep the expansion the user set;
+        only vanished paths are removed and new ones inserted in sorted
+        position. Replacing the whole list would collapse every level that
+        the refresh was asked to keep. Each contiguous run is one splice, so
+        a large change does not rebind rows once per child (R-GTK-FACTORY).
+        """
+        if not self.loaded:
+            return
+
+        try:
+            paths = subdirectories(self.path)
+        except OSError as exc:
+            self.error = str(exc)
+            self._has_subdirectories = False
+            self.children.splice(0, self.children.get_n_items(), [])
+            return
+
+        self.error = None
+        self._has_subdirectories = bool(paths)
+        wanted = set(paths)
+        present = {
+            child.path for child in self.children if isinstance(child, DirectoryNode)
+        }
+
+        removed = [
+            index
+            for index, child in enumerate(self.children)
+            if isinstance(child, DirectoryNode) and child.path not in wanted
+        ]
+        for start, count in reversed(_runs(removed)):
+            self.children.splice(start, count, [])
+
+        run: list[DirectoryNode] = []
+        position = 0
+        for path in paths:
+            if path in present:
+                if run:
+                    self.children.splice(position, 0, run)
+                    position += len(run)
+                    run = []
+
+                position += 1
+                continue
+
+            run.append(DirectoryNode(path))
+
+        if run:
+            self.children.splice(position, 0, run)
 
     def search(self, path: Path) -> int | None:
         """Position of the child at ``path``, or ``None`` when it is absent."""
@@ -201,7 +272,29 @@ class FilesPanel:
 
         return node.path
 
+    def reload_loaded(self) -> None:
+        """Read every loaded level again, keeping the expansion and selection.
+
+        Reveal can only correct the levels on its way to the active directory;
+        a level expanded elsewhere keeps what it read the first time. The
+        children lists are updated in place (see :meth:`DirectoryNode.refresh`),
+        so rows survive and nothing collapses.
+        """
+        if not self._root.loaded:
+            return
+
+        self._refresh_tree(self._root)
+
     # -- model and rows -------------------------------------------------
+
+    def _refresh_tree(self, node: DirectoryNode) -> None:
+        children = [
+            child for child in node.children if isinstance(child, DirectoryNode)
+        ]
+        for child in children:
+            self._refresh_tree(child)
+
+        node.refresh()
 
     def _children_of(self, item: GObject.Object) -> Gio.ListModel | None:
         return item.children if isinstance(item, DirectoryNode) else None

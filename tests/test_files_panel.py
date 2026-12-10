@@ -259,6 +259,51 @@ def test_reveal_re_reads_a_level_that_gained_a_child(
         window.destroy()
 
 
+def test_reloading_reads_an_expanded_level_off_the_active_path(
+    gtk_display, tmp_path: Path
+) -> None:
+    """The manual refresh re-reads every expanded level, not only the revealed one.
+
+    A reveal corrects the levels on its way to the wanted directory; a branch
+    opened by hand elsewhere would otherwise keep what it read the first time.
+    """
+    tree = _tree(tmp_path)
+    panel = _panel()
+    window = _present(panel)
+    try:
+        assert panel.reveal(tree / "a") is True
+        _pump()
+
+        # Expand the other branch by hand, the way the twisty does.
+        sibling = next(
+            row
+            for row in panel._selection.get_model()
+            if row.get_item().path == tree / "b"
+        )
+        sibling.set_expanded(True)
+        panel._load_node(sibling.get_item())
+        _pump()
+        (tree / "b" / "fresh").mkdir()
+
+        panel.reload_loaded()
+        _pump()
+
+        row = next(row for row in panel._model if row.get_item().path == tree / "b")
+        assert row.get_expanded()
+        children = row.get_item().children
+        assert [children.get_item(i).path for i in range(children.get_n_items())] == [
+            tree / "b" / "fresh"
+        ]
+
+        (tree / "b" / "fresh").rmdir()
+        panel.reload_loaded()
+        _pump()
+
+        assert children.get_n_items() == 0
+    finally:
+        window.destroy()
+
+
 def test_activation_reports_the_selected_directory(gtk_display, tmp_path: Path) -> None:
     tree = _tree(tmp_path)
     calls: list[Path] = []
@@ -322,6 +367,40 @@ def test_reloading_a_level_replaces_it_in_one_batch(
 
     assert node.children.get_n_items() == 2
     assert changes == [(1, 2)]
+
+
+def test_refreshing_a_level_batches_contiguous_adds_and_removals(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.files_panel import DirectoryNode
+
+    for name in ("a", "b", "c", "d", "e"):
+        (tmp_path / name).mkdir()
+
+    node = DirectoryNode(tmp_path)
+    node.load()
+    changes: list[tuple[int, int]] = []
+    node.children.connect(
+        "items-changed",
+        lambda _store, _position, removed, added: changes.append((removed, added)),
+    )
+
+    for name in ("b", "c", "d"):
+        (tmp_path / name).rmdir()
+    for name in ("f", "g", "h"):
+        (tmp_path / name).mkdir()
+
+    node.refresh()
+
+    assert [child.path.name for child in node.children] == [
+        "a",
+        "e",
+        "f",
+        "g",
+        "h",
+    ]
+    assert changes == [(3, 0), (0, 3)]
+    assert node.children.get_item(0).path.name == "a"
 
 
 def test_expanding_a_row_loads_children_after_the_signal(

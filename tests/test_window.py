@@ -683,6 +683,102 @@ def test_left_panel_title_is_a_plain_label(gtk_display, tmp_path: Path) -> None:
         _close(window)
 
 
+def test_the_left_header_shows_only_the_actions_the_section_owns(
+    gtk_display, tmp_path: Path
+) -> None:
+    """Header actions belong to a section; there is no global refresh or «…».
+
+    «Места» has neither a refresh nor a menu to offer yet, and «История» is
+    rebuilt from the tab on every navigation, so a refresh there would be a
+    no-op; only «Файлы» has a tree whose cached levels need a re-read.
+    """
+    from gi.repository import Gtk
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        _pump_seconds(0.3)
+
+        # Nothing in the header is an inert placeholder: every entry is a
+        # button, «скрыть» closes the row in every section, and «Места» has
+        # no action of its own.
+        header_children = []
+        child = window._left_actions_box.get_first_child()
+        while child is not None:
+            header_children.append(child)
+            child = child.get_next_sibling()
+        assert all(isinstance(action, Gtk.Button) for action in header_children)
+        assert header_children[-1] is window._left_hide_button
+        assert not any(
+            action.get_visible()
+            for action in header_children
+            if action is not window._left_hide_button
+        )
+
+        window._files_rail_button.emit("clicked")
+        _pump_seconds(0.2)
+
+        refresh = window._left_buttons["refresh"]
+        assert refresh.get_visible()
+        assert refresh.get_tooltip_text() == "Обновить дерево"
+        assert refresh is header_children[-2]
+        assert window._left_hide_button is header_children[-1]
+
+        window._history_rail_button.emit("clicked")
+        _pump_seconds(0.2)
+
+        assert not refresh.get_visible()
+        assert [action for action in header_children if action.get_visible()] == [
+            window._left_hide_button
+        ]
+    finally:
+        _close(window)
+
+
+def test_the_files_header_refresh_reads_the_tree_again(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.files_panel import DirectoryNode
+
+    created = tmp_path / "created-later"
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        # Opening «Файлы» reveals the active tab; expand it, the way the
+        # twisty does, so the refresh has a level of its own to re-read.
+        window._files_rail_button.emit("clicked")
+        _pump_seconds(0.5)
+
+        panel = window._files_section.panel
+        row = next(
+            row
+            for row in panel._selection.get_model()
+            if isinstance(row.get_item(), DirectoryNode)
+            and row.get_item().path == tmp_path
+        )
+        row.set_expanded(True)
+        panel._load_node(row.get_item())
+        _pump_seconds(0.1)
+        assert created.name not in [
+            child.path.name for child in row.get_item().children
+        ]
+
+        created.mkdir()
+        window._left_buttons["refresh"].emit("clicked")
+        _pump_seconds(0.2)
+
+        row = next(
+            row
+            for row in panel._selection.get_model()
+            if isinstance(row.get_item(), DirectoryNode)
+            and row.get_item().path == tmp_path
+        )
+        assert row.get_expanded()
+        assert created.name in [child.path.name for child in row.get_item().children]
+    finally:
+        _close(window)
+
+
 def test_history_rail_switches_the_left_panel_section(
     gtk_display, tmp_path: Path
 ) -> None:

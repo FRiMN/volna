@@ -137,7 +137,7 @@
 
 ## 4. Header band
 
-- Левый заголовок: шеврон 16 + title 14/600 + действия 24×24 (refresh, «…», hide), padding 0 8.
+- Левый заголовок: title 14/600 + действия 24×24 (locate и refresh — только в разделе «Файлы», hide), padding 0 8. Действие показывается, только пока активно его раздел; нейтральной «общей» кнопки обновления нет.
 - Табы: 40px, max-width 220, padding 0 10, gap 6, label 13, иконка 16; inactive secondary, active primary + 3px accent underline по низу; close 16×16 появляется на hover/active, hover-фон `#4a4d52`.
 - Правый заголовок: title 14/600 + «…» + hide; same metrics.
 - Фон панельных заголовков chrome, таб-стрипа canvas; снизу 1px `#393b40`.

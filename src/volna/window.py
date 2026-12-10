@@ -79,6 +79,7 @@ from .sections import (  # noqa: E402
     DevicesSection,
     FilesSection,
     HistorySection,
+    LeftAction,
     LeftSection,
     NetworkSection,
     PlacesSection,
@@ -1546,12 +1547,15 @@ class MainWindow(Gtk.ApplicationWindow):
             self._focus_active_directory,
         )
         left_actions.append(self._files_focus_button)
-        left_actions.append(icon_stub("refresh", tooltip="Обновить"))
-        left_actions.append(icon_stub("more", tooltip="Действия"))
         self._left_hide_button = icon_button(
             "min", "Скрыть панель", self._hide_left_panel
         )
         left_actions.append(self._left_hide_button)
+        # Section actions belong to the sections, which are built later; they
+        # are created by _build_left_actions and placed before «скрыть».
+        self._left_actions_box = left_actions
+        self._left_buttons: dict[str, Gtk.Button] = {}
+        self._left_button_sections: dict[str, str] = {}
         left.set_end_widget(left_actions)
 
         self._left_header = left
@@ -1660,9 +1664,8 @@ class MainWindow(Gtk.ApplicationWindow):
         for section in self._sections.values():
             self._left_stack.add_named(section.widget, section.id)
         self._left_stack.set_visible_child_name(self._left_section)
-        self._files_focus_button.set_visible(
-            self._sections[self._left_section].shows_locate
-        )
+        self._build_left_actions()
+        self._on_left_section_changed(self._left_section)
         left_panel.append(self._left_stack)
 
         self._left_panel = left_panel
@@ -1975,15 +1978,47 @@ class MainWindow(Gtk.ApplicationWindow):
         self._set_left_open(True)
         self._sections[section].on_open(self._active_tab)
 
+    def _build_left_actions(self) -> None:
+        """Create one header button per section action, hidden until its section.
+
+        The row order is focus button, the section's own actions, «скрыть»:
+        actions are appended after «скрыть» and moved back in front of it, so
+        creating one never disturbs another and «скрыть» stays last.
+        ``Gtk.Widget.insert_before``/``insert_after`` misread their parent
+        argument in this PyGObject build (they dispatch to the widget's own
+        parent), so ordering sticks to the box's own API.
+        """
+        for section in self._sections.values():
+            for action in section.actions:
+                button = icon_button(
+                    action.glyph, action.tooltip, partial(self._on_left_action, action)
+                )
+                button.set_visible(False)
+                self._left_actions_box.append(button)
+                self._left_actions_box.reorder_child_after(
+                    button, self._left_hide_button.get_prev_sibling()
+                )
+                self._left_buttons[action.id] = button
+                self._left_button_sections[action.id] = section.id
+
+    def _on_left_action(self, action: LeftAction) -> None:
+        action.activate()
+
+    def _on_left_section_changed(self, section: str) -> None:
+        """Show the actions of ``section`` and only those."""
+        shows_locate = self._sections[section].shows_locate
+        for button_id, button in self._left_buttons.items():
+            button.set_visible(self._left_button_sections[button_id] == section)
+        self._files_focus_button.set_visible(shows_locate)
+
     def _set_left_section(self, section: str) -> None:
         if section == self._left_section:
             return
 
         self._left_section = section
         self._left_stack.set_visible_child_name(section)
-        title = LEFT_SECTIONS[section]
-        self._left_title_label.set_text(title)
-        self._files_focus_button.set_visible(self._sections[section].shows_locate)
+        self._left_title_label.set_text(LEFT_SECTIONS[section])
+        self._on_left_section_changed(section)
         self._sync_rail()
 
     def _sync_rail(self) -> None:

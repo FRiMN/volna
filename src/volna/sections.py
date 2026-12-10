@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import gi
@@ -38,18 +39,32 @@ from .tab import DirectoryTab  # noqa: E402
 _LOG = logging.getLogger("volna.sections")
 
 
+@dataclass(frozen=True)
+class LeftAction:
+    """A header button a section offers; clicking it calls ``activate``."""
+
+    id: str
+    glyph: str
+    tooltip: str
+    activate: Callable[[], None]
+
+
 class LeftSection:
     """A page of the left panel and the rules for filling it.
 
     ``follows_tab`` marks a section whose contents depend on the active tab:
-    the window refreshes it on every activation and navigation. ``shows_locate``
-    exposes the header's «reveal active directory» action.
+    the window refreshes it on every activation and navigation. ``actions``
+    lists the extra header buttons the section owns, in order; the window
+    builds and shows them, the section decides where they go. Action ids are
+    unique across sections. ``shows_locate`` exposes the header's «reveal
+    active directory» action.
     """
 
     id: str
     widget: Gtk.Widget
     follows_tab = False
     shows_locate = False
+    actions: tuple[LeftAction, ...] = ()
 
     def __init__(self, section_id: str, widget: Gtk.Widget) -> None:
         self.id = section_id
@@ -83,6 +98,18 @@ class FilesSection(LeftSection):
     def __init__(self, on_select: Callable[[Path], None]) -> None:
         self.panel = FilesPanel(on_select)
         super().__init__("files", self.panel.widget)
+        # Levels are cached for the session and a reveal re-reads only the
+        # levels on its way, so a row filled after the tree read it keeps a
+        # stale twisty until the user forces a re-read; that is what this
+        # action is for. It only touches the tree, never the tab listing.
+        self.actions = (
+            LeftAction(
+                "refresh",
+                "refresh",
+                "Обновить дерево",
+                self.panel.reload_loaded,
+            ),
+        )
 
     def refresh(self, tab: DirectoryTab | None) -> None:
         if tab is not None:

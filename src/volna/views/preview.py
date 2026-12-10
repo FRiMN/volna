@@ -38,6 +38,7 @@ from ..filetypes import DIRECTORY_MIME  # noqa: E402
 from ..glyph import (  # noqa: E402
     LIGHT_SURFACE_CLASS,
     adapt_icon,
+    file_icon_name,
     file_paintable,
     show_file_icon,
     texture,
@@ -118,9 +119,13 @@ def _folder_background(
     """
     backplate = folder_backplate(size, scale)
     if entry.mime == DIRECTORY_MIME:
-        themed = file_paintable(DIRECTORY_MIME, size, scale)
-        if themed is not None:
-            return themed, PANEL
+        # The themed background re-resolves itself when the icon theme changes;
+        # our backplate is the fallback for a theme without a folder icon.
+        if file_icon_name(DIRECTORY_MIME) is not None:
+            themed = file_paintable(DIRECTORY_MIME, size, scale, fallback=backplate)
+            if themed is not None:
+                return themed, PANEL
+
         if backplate is not None:
             return backplate, BACKPLATE_PANEL
         return None

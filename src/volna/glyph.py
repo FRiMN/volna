@@ -24,7 +24,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Gio", "2.0")
 
-from gi.repository import Gdk, Gio, Gtk  # noqa: E402
+from gi.repository import Gdk, Gio, GObject, Gtk  # noqa: E402
 
 from . import filetypes  # noqa: E402
 from .size import px  # noqa: E402
@@ -140,14 +140,72 @@ def file_icon_name(mime: str | None, *, generic: bool = False) -> str | None:
     return _FILE_ICON_NAMES[key]
 
 
-def file_paintable(mime: str | None, size: int, scale: int = 1) -> Gdk.Paintable | None:
-    """The desktop's icon for ``mime`` as a paintable, or ``None``.
+class ThemeIcon(GObject.Object, Gdk.Paintable):
+    """A themed icon that follows the desktop theme at snapshot time.
 
-    The caller draws this itself instead of handing it to a ``Gtk.Image``: a
-    folder face composes the theme's folder icon with child previews at
-    snapshot time. The theme resolves sizes and scales and caches the
-    paintables, so no cache lives here.
+    A resolved ``Gtk.IconPaintable`` is a snapshot of the theme: a face left on
+    screen across an icon-theme switch kept drawing the old icon until a
+    re-bind. ``Gtk.Image`` with a ``GIcon`` does not have that problem — GTK
+    re-resolves it on repaint — so this paintable does the same: it asks the
+    theme again whenever the theme's name changes, and GTK's repaint after the
+    switch is enough. ``fallback`` is drawn while the theme has no icon.
     """
+
+    __gtype_name__ = "VolnaThemeIcon"
+
+    def __init__(
+        self,
+        mime: str | None,
+        size: int,
+        scale: int = 1,
+        fallback: Gdk.Paintable | None = None,
+    ) -> None:
+        super().__init__()
+        self._mime = mime
+        self._size = max(1, size)
+        self._scale = max(1, scale)
+        self._fallback = fallback
+        self._theme: str | None = None
+        self._paintable: Gdk.Paintable | None = None
+
+    def _resolve(self) -> Gdk.Paintable | None:
+        theme = _icon_theme()
+        if theme is None:
+            return None
+
+        name = theme.get_theme_name()
+        if name != self._theme:
+            self._theme = name
+            self._paintable = _lookup_file_paintable(
+                self._mime, self._size, self._scale
+            )
+
+        return self._paintable
+
+    def do_snapshot(self, snapshot: Gtk.Snapshot, width: float, height: float) -> None:
+        found = self._resolve()
+        if found is None:
+            found = self._fallback
+        if found is not None:
+            found.snapshot(snapshot, width, height)
+
+    def do_get_intrinsic_width(self) -> int:
+        return self._size
+
+    def do_get_intrinsic_height(self) -> int:
+        return self._size
+
+    def do_get_intrinsic_aspect_ratio(self) -> float:
+        return 1.0
+
+    def do_get_flags(self) -> Gdk.PaintableFlags:
+        return Gdk.PaintableFlags.SIZE | Gdk.PaintableFlags.CONTENTS
+
+
+def _lookup_file_paintable(
+    mime: str | None, size: int, scale: int
+) -> Gdk.Paintable | None:
+    """One lookup of the current theme's icon for ``mime``."""
     name = file_icon_name(mime)
     theme = _icon_theme()
     if name is None or theme is None:
@@ -161,6 +219,26 @@ def file_paintable(mime: str | None, size: int, scale: int = 1) -> Gdk.Paintable
         Gtk.TextDirection.LTR,
         Gtk.IconLookupFlags(0),
     )
+
+
+def file_paintable(
+    mime: str | None,
+    size: int,
+    scale: int = 1,
+    *,
+    fallback: Gdk.Paintable | None = None,
+) -> Gdk.Paintable | None:
+    """The desktop's icon for ``mime``, following the theme at draw time.
+
+    The caller draws this itself instead of handing it to a ``Gtk.Image``: a
+    folder face composes the folder icon with child previews at snapshot time.
+    ``None`` only when there is no display to ask; ``fallback`` is used when
+    the theme has no icon for the name.
+    """
+    if _icon_theme() is None:
+        return None
+
+    return ThemeIcon(mime, size, scale, fallback)
 
 
 def show_file_icon(

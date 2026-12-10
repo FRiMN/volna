@@ -106,6 +106,62 @@ def test_a_file_without_a_type_asks_no_theme_icon_by_default(gtk_display) -> Non
     assert glyph.file_icon_name(None) is None
 
 
+def test_a_themed_paintable_follows_the_desktop_theme(gtk_display, monkeypatch) -> None:
+    """A resolved IconPaintable stays on the old theme; ours must not.
+
+    GTK repaints a window when the icon theme changes, so a paintable that asks
+    the theme again is enough for a folder face that stays on screen.
+    """
+    import gi
+
+    gi.require_version("GdkPixbuf", "2.0")
+
+    from gi.repository import Gdk, GdkPixbuf, Gtk
+
+    from volna import glyph
+
+    class FakeTheme:
+        def __init__(self) -> None:
+            self.name = "probe-a"
+
+        def get_theme_name(self) -> str:
+            return self.name
+
+    def texture(color: int) -> Gdk.Texture:
+        pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 8, 8)
+        pixbuf.fill(color)
+        return Gdk.Texture.new_for_pixbuf(pixbuf)
+
+    fake = FakeTheme()
+    looked: list[tuple[str | None, int, int]] = []
+
+    def lookup(mime: str | None, size: int, scale: int) -> Gdk.Texture:
+        looked.append((mime, size, scale))
+        return texture(0xFF0000FF if fake.name == "probe-a" else 0x0000FFFF)
+
+    monkeypatch.setattr(glyph, "_icon_theme", lambda: fake)
+    monkeypatch.setattr(glyph, "_lookup_file_paintable", lookup)
+
+    paintable = glyph.file_paintable("inode/directory", 60)
+    assert isinstance(paintable, glyph.ThemeIcon)
+
+    snapshot = Gtk.Snapshot.new()
+    paintable.snapshot(snapshot, 60, 60)
+    assert len(looked) == 1
+    first = paintable._paintable
+
+    fake.name = "probe-b"
+    snapshot = Gtk.Snapshot.new()
+    paintable.snapshot(snapshot, 60, 60)
+    assert len(looked) == 2
+    assert paintable._paintable is not first
+
+    # The same theme is not asked again on every frame.
+    snapshot = Gtk.Snapshot.new()
+    paintable.snapshot(snapshot, 60, 60)
+    assert len(looked) == 2
+
+
 def test_a_type_the_theme_cannot_name_keeps_our_glyph(gtk_display) -> None:
     """The fallback is the normal answer for an unknown type, not an error."""
     glyph = _glyph()

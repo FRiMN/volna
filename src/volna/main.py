@@ -60,7 +60,6 @@ class VolnaApplication(Gtk.Application):
         self._preset_store = create_preset_store(SettingsPaths.default())
         self._bookmark_store = create_bookmark_store(SettingsPaths.default())
         self._journal = Journal(create_journal_store())
-        self._journal.record(Level.INFO, "app", "Волна запущена")
         # Previews: the shared freedesktop cache is read and written, the
         # generation runs on the thumbnailer's own workers, and a failed
         # generation reaches the journal (design/decisions/view/thumbnails.md).

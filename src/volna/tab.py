@@ -63,6 +63,8 @@ class DirectoryTab:
         on_file_activated: Callable[[Path, Path], None] | None = None,
         on_restore: Callable[[Sequence[ListingItem]], None] | None = None,
         on_delete: Callable[[Sequence[ListingItem], bool], None] | None = None,
+        on_bookmark_toggle: Callable[[Path], None] | None = None,
+        is_bookmarked: Callable[[Path], bool] | None = None,
         trash_uri: str = TRASH_URI,
         thumbnails: Thumbnailer | None = None,
         file_icons: FileIcons = FileIcons.OWN,
@@ -111,6 +113,11 @@ class DirectoryTab:
         # job and the status note. The tab only names the target and whether
         # Shift asked for a permanent delete.
         self._on_delete = on_delete or (lambda _items, _permanent: None)
+        # Bookmarks are window data too; the row menu asks for the current
+        # state when it opens and reports the path to toggle. Without the
+        # callback (widget tests) the menu has no bookmark item.
+        self._on_bookmark_toggle = on_bookmark_toggle
+        self._is_bookmarked = is_bookmarked or (lambda _path: False)
         self._controller = DirectoryController(
             self.model, dispatch=GLib.idle_add, trash_uri=trash_uri
         )
@@ -485,8 +492,24 @@ class DirectoryTab:
         delete_button.connect(
             "clicked", lambda _button: self._delete_item(item, shift, popover)
         )
-        self._fill_item_menu(popover, open_button, delete_button)
+        buttons: list[Gtk.Button] = [open_button]
+        if item.is_dir and self._on_bookmark_toggle is not None:
+            buttons.append(self._bookmark_button(item, popover))
+        buttons.append(delete_button)
+        self._fill_item_menu(popover, *buttons)
         return True
+
+    def _bookmark_button(self, item: ListingItem, popover: Gtk.Popover) -> Gtk.Button:
+        """The directory's bookmark toggle, named for the current state."""
+        marked = self._is_bookmarked(Path(item.path))
+        button = self._menu_button(
+            "Удалить из закладок" if marked else "Добавить в закладки"
+        )
+        button.connect(
+            "clicked", lambda _button: self._toggle_bookmark_item(item, popover)
+        )
+
+        return button
 
     def _item_menu(self, x: float, y: float) -> Gtk.Popover:
         """The tab's menu, anchored at the clicked point."""
@@ -553,6 +576,11 @@ class DirectoryTab:
     ) -> None:
         popover.popdown()
         self._on_delete((item,), permanent)
+
+    def _toggle_bookmark_item(self, item: ListingItem, popover: Gtk.Popover) -> None:
+        popover.popdown()
+        if self._on_bookmark_toggle is not None:
+            self._on_bookmark_toggle(Path(item.path))
 
     def _restore_item(self, item: ListingItem, popover: Gtk.Popover) -> None:
         popover.popdown()

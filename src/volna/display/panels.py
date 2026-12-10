@@ -20,6 +20,7 @@ from dataclasses import dataclass
 LEFT_SECTIONS: dict[str, str] = {
     "places": "Места",
     "files": "Файлы",
+    "bookmarks": "Закладки",
     "history": "История",
     "devices": "Устройства",
     "network": "Сеть",

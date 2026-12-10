@@ -23,13 +23,14 @@ from .display import (
     DEFAULT_CAPABILITIES,
     ColumnWidths,
     FileIcons,
+    FolderIcons,
     GroupAction,
     ViewCapabilities,
     ViewMode,
     ViewSettings,
     strategy_for,
 )
-from .filetypes import mime_for
+from .filetypes import DIRECTORY_MIME, mime_for
 from .history import NavigationHistory
 from .naming import location_label, tab_icon, tab_title
 from .size import px
@@ -61,6 +62,7 @@ class DirectoryTab:
         trash_uri: str = TRASH_URI,
         thumbnails: Thumbnailer | None = None,
         file_icons: FileIcons = FileIcons.OWN,
+        folder_icons: FolderIcons = FolderIcons.OWN,
     ) -> None:
         self.path = path
         self._history = NavigationHistory(path)
@@ -71,6 +73,10 @@ class DirectoryTab:
         # owns the value and hands it to every tab it creates
         # (design/decisions/view/file-type-icons.md).
         self._file_icons = file_icons
+        # «Иконки папок» is its own application-wide choice: the folder is the
+        # listing's landmark, so it does not follow the file mode
+        # (design/decisions/view/folder-icons.md).
+        self._folder_icons = folder_icons
         # The table layout is global (D30): the window owns it and hands every
         # tab the same snapshot; a drag is reported back through the callback.
         self._column_widths = (column_widths or ColumnWidths()).normalized()
@@ -575,23 +581,33 @@ class DirectoryTab:
         self._schedule_refresh()
         return True
 
+    def apply_folder_icons(self, mode: FolderIcons) -> bool:
+        """Switch where a directory's face comes from.
+
+        Re-renders from the loaded entries; a folder preview still replaces
+        the icon when it is ready. Returns whether the mode changed.
+        """
+        if mode == self._folder_icons:
+            return False
+
+        self._folder_icons = mode
+        self._schedule_refresh()
+        return True
+
     def _item(self, entry: Entry) -> ListingItem:
-        # A directory is recognisable by its own glyph, and an executable keeps
-        # the ``>_`` marker that says it can run; only plain files take the
+        # The folder and the executable keep their own cues: the folder is the
+        # listing's landmark (its own setting decides the source), and the
+        # ``>_`` marker says the file can run. Only plain files take the
         # desktop's type icon. A name with no known type gets no MIME, and the
         # views keep our neutral glyph for it unless the mode asks for the
         # theme's generic icon (R-DEGRADE).
         mime = None
         generic_icons = False
-        if (
-            self._file_icons is not FileIcons.OWN
-            and not entry.is_dir
-            and not entry.is_executable
-        ):
+        if entry.is_dir:
+            if self._folder_icons is FolderIcons.THEME:
+                mime = DIRECTORY_MIME
+        elif self._file_icons is not FileIcons.OWN and not entry.is_executable:
             mime = mime_for(entry.name)
-            # A folder and an executable are not "a file of unknown type": they
-            # keep our glyph even in «все из темы» (the folder is the listing's
-            # landmark, the ``>_`` marker says it can run).
             generic_icons = self._file_icons is FileIcons.ALL
 
         return ListingItem(

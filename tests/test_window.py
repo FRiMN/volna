@@ -16,10 +16,12 @@ pytest.importorskip("gi")
 
 from volna.display import (  # noqa: E402
     DEFAULT_FILE_ICONS,
+    DEFAULT_FOLDER_ICONS,
     DEFAULT_THEME,
     THEMES,
     THEMES_BY_ID,
     FileIcons,
+    FolderIcons,
 )
 from volna.size import px  # noqa: E402
 
@@ -107,6 +109,7 @@ def _main_window(
     settings_store=None,
     theme=None,
     file_icons=DEFAULT_FILE_ICONS,
+    folder_icons=DEFAULT_FOLDER_ICONS,
     theme_manager=None,
 ):
     from volna.display import MemoryViewSettingsStore, ViewSettings
@@ -134,6 +137,7 @@ def _main_window(
         initial_panels=panels,
         initial_theme=DEFAULT_THEME if theme is None else theme,
         initial_file_icons=file_icons,
+        initial_folder_icons=folder_icons,
         theme_manager=theme_manager,
         settings_store=settings_store or MemoryViewSettingsStore(),
         # Never call the desktop from a widget test: only opener tests may.
@@ -2501,19 +2505,13 @@ def _choose_theme(settings: object, theme: object) -> None:
     raise AssertionError(f"theme row for {theme.id!r} not found")
 
 
-def _file_icons_menu(settings: object) -> object:
-    menus = _by_class(settings, "volna-file-icons-select")
-    assert len(menus) == 1
-    return menus[0]
-
-
-def _choose_file_icons(settings: object, mode: object) -> None:
-    for row, row_mode in settings._file_icons_rows.items():
+def _choose_mode(select: object, mode: object) -> None:
+    for row, row_mode in select.rows.items():
         if row_mode is mode:
-            settings._file_icons_list.emit("row-activated", row)
+            select.list.emit("row-activated", row)
             return
 
-    raise AssertionError(f"file-icon row for {mode!r} not found")
+    raise AssertionError(f"icon-mode row for {mode!r} not found")
 
 
 def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) -> None:
@@ -3685,38 +3683,40 @@ def test_the_file_icon_mode_repaints_the_listing_and_is_persisted(
 
         # The field names the current variant, the list holds all of them, and
         # the hint explains the chosen one instead of the whole setting.
-        menu = _file_icons_menu(settings)
-        assert menu.get_popover() is settings._file_icons_popover
-        assert not settings._file_icons_popover.get_visible()
-        assert settings._file_icons_value.get_text() == FileIcons.TYPES.label
-        assert settings._file_icons_hint.get_text() == FileIcons.TYPES.hint
+        menu = settings._file_icons_select.menu
+        assert menu.get_popover() is settings._file_icons_select.popover
+        assert not settings._file_icons_select.popover.get_visible()
+        assert settings._file_icons_select.value.get_text() == FileIcons.TYPES.label
+        assert settings._file_icons_select.hint.get_text() == FileIcons.TYPES.hint
         assert [
             label.get_text()
-            for label in _by_class(settings._file_icons_list, "volna-select-item-name")
+            for label in _by_class(
+                settings._file_icons_select.list, "volna-select-item-name"
+            )
         ] == [mode.label for mode in FileIcons]
 
         # The field opens the list and a row closes it with the new choice.
         menu.set_active(True)
         _pump_seconds(0.05)
-        assert settings._file_icons_popover.get_visible()
+        assert settings._file_icons_select.popover.get_visible()
 
-        _choose_file_icons(settings, FileIcons.OWN)
+        _choose_mode(settings._file_icons_select, FileIcons.OWN)
         _pump_seconds(0.1)
-        assert not settings._file_icons_popover.get_visible()
+        assert not settings._file_icons_select.popover.get_visible()
 
         assert window._file_icons is FileIcons.OWN
         assert store.load().file_icons is FileIcons.OWN
-        assert settings._file_icons_value.get_text() == FileIcons.OWN.label
-        assert settings._file_icons_hint.get_text() == FileIcons.OWN.hint
+        assert settings._file_icons_select.value.get_text() == FileIcons.OWN.label
+        assert settings._file_icons_select.hint.get_text() == FileIcons.OWN.hint
         assert _listing_item(window, "report.pdf").mime is None
 
-        _choose_file_icons(settings, FileIcons.ALL)
+        _choose_mode(settings._file_icons_select, FileIcons.ALL)
         _pump_seconds(0.1)
 
         assert window._file_icons is FileIcons.ALL
         assert store.load().file_icons is FileIcons.ALL
-        assert settings._file_icons_value.get_text() == FileIcons.ALL.label
-        assert settings._file_icons_hint.get_text() == FileIcons.ALL.hint
+        assert settings._file_icons_select.value.get_text() == FileIcons.ALL.label
+        assert settings._file_icons_select.hint.get_text() == FileIcons.ALL.hint
         # «Все из темы»: a file with no type of its own still asks the theme
         # for its generic face, while the type itself stays unknown.
         untyped = _listing_item(window, "blob.bin")
@@ -3733,6 +3733,31 @@ def test_the_file_icon_mode_repaints_the_listing_and_is_persisted(
         assert runnable.generic_icons is False
         assert runnable.icon_name == "file-exec"
 
+        # Folders are their own choice: the theme's folder replaces our blue
+        # glyph for directories only, and the file mode stays where it was.
+        folder_select = settings._folder_icons_select
+        assert settings._folder_icons is FolderIcons.OWN
+        assert folder_select.value.get_text() == FolderIcons.OWN.label
+        assert folder_select.hint.get_text() == FolderIcons.OWN.hint
+        assert [
+            label.get_text()
+            for label in _by_class(folder_select.list, "volna-select-item-name")
+        ] == [mode.label for mode in FolderIcons]
+
+        _choose_mode(folder_select, FolderIcons.THEME)
+        _pump_seconds(0.1)
+
+        assert window._folder_icons is FolderIcons.THEME
+        assert store.load().folder_icons is FolderIcons.THEME
+        assert folder_select.value.get_text() == FolderIcons.THEME.label
+        assert folder_select.hint.get_text() == FolderIcons.THEME.hint
+        themed_folder = _listing_item(window, "docs")
+        assert themed_folder.mime == "inode/directory"
+        assert themed_folder.icon_name == "folder-filled"
+        assert themed_folder.icon_label == "Папка"
+        # The file mode does not follow the folder choice.
+        assert _listing_item(window, "report.pdf").mime == "application/pdf"
+
         # The choice follows the modeless window: reopening it shows the mode
         # the user left, not the one the window was built with.
         window._settings_window.close()
@@ -3741,7 +3766,10 @@ def test_the_file_icon_mode_repaints_the_listing_and_is_persisted(
         reopened = window._settings_window
         assert reopened is not None
         assert reopened._file_icons is FileIcons.ALL
-        assert reopened._file_icons_value.get_text() == FileIcons.ALL.label
-        assert reopened._file_icons_hint.get_text() == FileIcons.ALL.hint
+        assert reopened._file_icons_select.value.get_text() == FileIcons.ALL.label
+        assert reopened._file_icons_select.hint.get_text() == FileIcons.ALL.hint
+        assert reopened._folder_icons is FolderIcons.THEME
+        assert reopened._folder_icons_select.value.get_text() == FolderIcons.THEME.label
+        assert reopened._folder_icons_select.hint.get_text() == FolderIcons.THEME.hint
     finally:
         _close(window)

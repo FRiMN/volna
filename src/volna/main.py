@@ -52,6 +52,7 @@ class VolnaApplication(Gtk.Application):
         self._initial_panels = document.panels
         self._initial_theme = document.theme
         self._initial_file_icons = document.file_icons
+        self._initial_folder_icons = document.folder_icons
         self._startup_issues = document.issues
         self._theme_manager = ThemeManager()
         self._preset_store = create_preset_store(SettingsPaths.default())
@@ -132,6 +133,7 @@ class VolnaApplication(Gtk.Application):
             initial_panels=self._initial_panels,
             initial_theme=self._initial_theme,
             initial_file_icons=self._initial_file_icons,
+            initial_folder_icons=self._initial_folder_icons,
             theme_manager=self._theme_manager,
             settings_store=self._settings_store,
             startup_issues=self._startup_issues,

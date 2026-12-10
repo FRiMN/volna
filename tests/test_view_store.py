@@ -12,11 +12,13 @@ from volna.core import SortKey
 from volna.display import (
     DATE_MIN_WIDTH,
     DEFAULT_FILE_ICONS,
+    DEFAULT_FOLDER_ICONS,
     SCHEMA_VERSION,
     THEMES,
     THEMES_BY_ID,
     ColumnWidths,
     FileIcons,
+    FolderIcons,
     Grouping,
     JsonViewSettingsStore,
     MemoryViewSettingsStore,
@@ -125,6 +127,7 @@ def test_round_trip_keeps_the_full_snapshot(tmp_path: Path) -> None:
         "schema_version": SCHEMA_VERSION,
         "theme": "dark",
         "file_icons": "types",
+        "folder_icons": "own",
         "view": settings.to_mapping(),
         "columns": {"size": 120, "date": 200},
         "panels": {
@@ -203,6 +206,88 @@ def test_every_file_icon_mode_round_trips(tmp_path: Path, mode: FileIcons) -> No
     )
 
     assert JsonViewSettingsStore(paths).load().file_icons is mode
+
+
+def test_folder_icons_round_trip_as_an_application_setting(tmp_path: Path) -> None:
+    """Folders are a second, independent switch: own or the desktop's icon."""
+    paths = _paths(tmp_path)
+
+    assert (
+        JsonViewSettingsStore(paths).save(
+            ViewSettings(),
+            ColumnWidths(),
+            PanelState(),
+            DARK,
+            FileIcons.TYPES,
+            FolderIcons.THEME,
+        )
+        is True
+    )
+
+    document = JsonViewSettingsStore(paths).load()
+
+    assert document.folder_icons is FolderIcons.THEME
+    assert json.loads(paths.file.read_text(encoding="utf-8"))["folder_icons"] == "theme"
+
+
+@pytest.mark.parametrize(
+    "mode", list(FolderIcons), ids=[mode.value for mode in FolderIcons]
+)
+def test_every_folder_icon_mode_round_trips(tmp_path: Path, mode: FolderIcons) -> None:
+    paths = _paths(tmp_path)
+
+    assert (
+        JsonViewSettingsStore(paths).save(
+            ViewSettings(),
+            ColumnWidths(),
+            PanelState(),
+            DARK,
+            FileIcons.TYPES,
+            mode,
+        )
+        is True
+    )
+
+    assert JsonViewSettingsStore(paths).load().folder_icons is mode
+
+
+def test_a_file_without_folder_icons_reads_as_the_default(tmp_path: Path) -> None:
+    """The key is newer than the settings file: no migration."""
+    paths = _paths(tmp_path)
+    _write_document(paths, {"schema_version": SCHEMA_VERSION, "view": {}})
+
+    assert JsonViewSettingsStore(paths).load().folder_icons is DEFAULT_FOLDER_ICONS
+
+
+@pytest.mark.parametrize("raw", ["theme!", "files", 0, 1, None, [], {}])
+def test_unusable_folder_icons_degrade_to_the_default(
+    tmp_path: Path, raw: object
+) -> None:
+    paths = _paths(tmp_path)
+    _write_document(
+        paths, {"schema_version": SCHEMA_VERSION, "view": {}, "folder_icons": raw}
+    )
+
+    assert JsonViewSettingsStore(paths).load().folder_icons is DEFAULT_FOLDER_ICONS
+
+
+def test_the_memory_store_carries_the_folder_icon_mode() -> None:
+    store = MemoryViewSettingsStore()
+
+    assert store.load().folder_icons is DEFAULT_FOLDER_ICONS
+
+    assert (
+        store.save(
+            ViewSettings(),
+            ColumnWidths(),
+            PanelState(),
+            DARK,
+            FileIcons.TYPES,
+            FolderIcons.THEME,
+        )
+        is True
+    )
+    assert store.load().folder_icons is FolderIcons.THEME
 
 
 def test_a_file_without_file_icons_reads_as_the_default(tmp_path: Path) -> None:

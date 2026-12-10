@@ -85,6 +85,21 @@ def test_the_generic_mode_paints_the_themes_face_for_an_unknown_type(
     assert image.get_pixel_size() == 48
 
 
+def test_the_themes_folder_replaces_our_glyph_when_asked(gtk_display) -> None:
+    from volna import filetypes
+
+    glyph = _glyph()
+    name = glyph.file_icon_name(filetypes.DIRECTORY_MIME)
+    if name is None:
+        pytest.skip("the installed icon theme has no folder icon")
+
+    image = glyph.icon("folder-filled", 48)
+    assert glyph.show_file_icon(image, filetypes.DIRECTORY_MIME, 48) is True
+
+    assert image.get_property("gicon") is not None
+    assert image.get_pixel_size() == 48
+
+
 def test_a_file_without_a_type_asks_no_theme_icon_by_default(gtk_display) -> None:
     glyph = _glyph()
 

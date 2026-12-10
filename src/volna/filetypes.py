@@ -28,6 +28,10 @@ from gi.repository import Gio  # noqa: E402
 
 # The desktop's answer for "I have no idea": every unknown file would get the
 # same generic face, so the caller shows our own glyph instead.
+# The MIME type the desktop uses for a directory; its icon chain is how a
+# folder icon is found when folders come from the theme.
+DIRECTORY_MIME = "inode/directory"
+
 _GENERIC_MIME = frozenset({"application/octet-stream"})
 
 # A theme ships these for types it does not know. They are not a type icon:

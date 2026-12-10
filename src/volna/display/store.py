@@ -21,11 +21,14 @@ from .files import preserve_invalid, write_atomically
 from .panels import PanelState
 from .settings import (
     DEFAULT_FILE_ICONS,
+    DEFAULT_FOLDER_ICONS,
     DEFAULT_THEME,
     FileIcons,
+    FolderIcons,
     Theme,
     ViewSettings,
     file_icons_from_value,
+    folder_icons_from_value,
     theme_from_value,
 )
 
@@ -77,6 +80,9 @@ class SettingsDocument:
     # choice like the theme, not a view snapshot: a preset must not repaint
     # every listing's faces. A file without the key reads as the default mode.
     file_icons: FileIcons = DEFAULT_FILE_ICONS
+    # «Иконки папок»: our blue folder or the desktop's (folder-icons decision).
+    # Independent of the file mode: the folder is the listing's landmark.
+    folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS
     issues: tuple[str, ...] = ()
 
 
@@ -90,6 +96,7 @@ class ViewSettingsStore(Protocol):
         panels: PanelState,
         theme: Theme,
         file_icons: FileIcons = DEFAULT_FILE_ICONS,
+        folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
     ) -> bool:
         """Persist the last view, the column widths, the panel layout, the
         theme and the file-icon switch; ``False`` means the caller stays in
@@ -108,6 +115,7 @@ class MemoryViewSettingsStore:
         *,
         theme: Theme = DEFAULT_THEME,
         file_icons: FileIcons = DEFAULT_FILE_ICONS,
+        folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
         issues: tuple[str, ...] = (),
     ) -> None:
         self._view = view
@@ -115,6 +123,7 @@ class MemoryViewSettingsStore:
         self._panels = panels or PanelState()
         self._theme = theme
         self._file_icons = file_icons
+        self._folder_icons = folder_icons
         self._issues = issues
 
     def load(self) -> SettingsDocument:
@@ -124,6 +133,7 @@ class MemoryViewSettingsStore:
             panels=self._panels,
             theme=self._theme,
             file_icons=self._file_icons,
+            folder_icons=self._folder_icons,
             issues=self._issues,
         )
 
@@ -134,12 +144,14 @@ class MemoryViewSettingsStore:
         panels: PanelState,
         theme: Theme,
         file_icons: FileIcons = DEFAULT_FILE_ICONS,
+        folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
     ) -> bool:
         self._view = view
         self._columns = columns
         self._panels = panels
         self._theme = theme
         self._file_icons = file_icons
+        self._folder_icons = folder_icons
         return True
 
 
@@ -181,12 +193,13 @@ class JsonViewSettingsStore:
         panels: PanelState,
         theme: Theme,
         file_icons: FileIcons = DEFAULT_FILE_ICONS,
+        folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
     ) -> bool:
         if self._read_only:
             _LOG.warning("settings are read-only: %s", self._paths.file)
             return False
 
-        payload = _encode(view, columns, panels, theme, file_icons)
+        payload = _encode(view, columns, panels, theme, file_icons, folder_icons)
         if payload == self._last_payload:
             return True
 
@@ -230,6 +243,7 @@ class JsonViewSettingsStore:
         # appearance choices.
         theme = theme_from_value(raw.get("theme"))
         file_icons = file_icons_from_value(raw.get("file_icons"))
+        folder_icons = folder_icons_from_value(raw.get("folder_icons"))
         view_raw = raw.get("view")
         if not isinstance(view_raw, Mapping):
             return SettingsDocument(
@@ -237,6 +251,7 @@ class JsonViewSettingsStore:
                 columns=ColumnWidths.from_mapping(raw.get("columns")),
                 panels=PanelState.from_mapping(raw.get("panels")),
                 file_icons=file_icons,
+                folder_icons=folder_icons,
             )
 
         return SettingsDocument(
@@ -245,6 +260,7 @@ class JsonViewSettingsStore:
             columns=ColumnWidths.from_mapping(raw.get("columns")),
             panels=PanelState.from_mapping(raw.get("panels")),
             file_icons=file_icons,
+            folder_icons=folder_icons,
         )
 
     def _write_atomically(self, payload: str) -> None:
@@ -275,11 +291,13 @@ def _encode(
     panels: PanelState,
     theme: Theme,
     file_icons: FileIcons,
+    folder_icons: FolderIcons,
 ) -> str:
     document = {
         "schema_version": SCHEMA_VERSION,
         "theme": theme.id,
         "file_icons": file_icons.value,
+        "folder_icons": folder_icons.value,
         "view": view.to_mapping(),
         "columns": columns.to_mapping(),
         "panels": panels.to_mapping(),

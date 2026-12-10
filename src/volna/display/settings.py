@@ -219,6 +219,55 @@ _FILE_ICONS_HINTS: dict[FileIcons, str] = {
 DEFAULT_FILE_ICONS = FileIcons.TYPES
 
 
+class FolderIcons(StrEnum):
+    """Where a directory's face comes from (an application-wide choice).
+
+    Independent of :class:`FileIcons`: the folder is the listing's landmark,
+    so taking it from the desktop theme is a separate decision
+    (design/decisions/view/folder-icons.md).
+    """
+
+    OWN = "own"
+    THEME = "theme"
+
+    @property
+    def label(self) -> str:
+        """Display name for the settings-window select field."""
+        return _FOLDER_ICONS_LABELS[self]
+
+    @property
+    def hint(self) -> str:
+        """What the chosen variant means, shown under the field."""
+        return _FOLDER_ICONS_HINTS[self]
+
+
+_FOLDER_ICONS_LABELS: dict[FolderIcons, str] = {
+    FolderIcons.OWN: "Свои иконки",
+    FolderIcons.THEME: "Иконки из темы",
+}
+
+_FOLDER_ICONS_HINTS: dict[FolderIcons, str] = {
+    FolderIcons.OWN: ("Все папки рисуются синей иконкой приложения, как до настройки."),
+    FolderIcons.THEME: (
+        "Папка получает иконку из системной темы. Если тема не даёт иконку "
+        "папки, остаётся наша. Готовое превью папки по-прежнему заменяет иконку."
+    ),
+}
+
+DEFAULT_FOLDER_ICONS = FolderIcons.OWN
+
+
+def folder_icons_from_value(raw: object) -> FolderIcons:
+    """Decode a stored value; unknown data falls back to the default."""
+    if isinstance(raw, str):
+        try:
+            return FolderIcons(raw)
+        except ValueError:
+            return DEFAULT_FOLDER_ICONS
+
+    return DEFAULT_FOLDER_ICONS
+
+
 def file_icons_from_value(raw: object) -> FileIcons:
     """Decode a stored value; unknown data falls back to the default.
 

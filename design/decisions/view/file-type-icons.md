@@ -9,7 +9,7 @@ amends: []
 amended_by: []
 supersedes: []
 superseded_by: []
-related: ["design/view-modes.md", "design/spec/02-design-tokens.md", "design/decisions/product/visual-language.md", "design/decisions/view/thumbnails.md"]
+related: ["design/view-modes.md", "design/spec/02-design-tokens.md", "design/decisions/product/visual-language.md", "design/decisions/view/thumbnails.md", "design/decisions/view/folder-icons.md"]
 ---
 
 # Иконки типов файлов из системной темы с фоллбеком на наш глиф
@@ -17,6 +17,8 @@ related: ["design/view-modes.md", "design/spec/02-design-tokens.md", "design/dec
 - **Контекст:** у любого файла в листинге один нейтральный глиф ([naming.py](../../src/volna/naming.py)), у папки — свой двухтоновый. [D10](../../view-modes.md#d10-иконки-остаются-своими-иконки-типов-файлов--отдельная-фича) отложил иконки типов отдельной фичей: «со своим решением по теме и явной политикой фолбэка». Проверено 2026-12-10 на рабочем столе (Linux Mint, тема `Mint-Y-Sand` → `Mint-Y`): цветные PNG-иконки типов есть в 16–128 px (включая 48 и 64 под плитки и колонки), а символических — 12 файлов на всю тему и только семейства (`x-office-document-symbolic`, `package-x-generic-symbolic`), без `application-pdf-symbolic`. Монохромный вариант поэтому склеил бы PDF, docx и odt в один значок. `Gio.content_type_guess` + `Gio.content_type_get_icon` стоят 17,7 мкс на вызов и файл не читают.
 
 - **Решение:** обычные файлы рисуются иконкой типа из темы рабочего стола; папка, исполняемые файлы (`file-exec`), хром и все кнопки остаются нашими глифами.
+
+  Папка в этот выбор не входит: её источник — отдельная настройка «Иконки папок» ([folder-icons](folder-icons.md)), потому что «как выглядят файлы» и «как выглядит главный объект листинга» — разные решения.
 
   Тип берётся по имени: `Gio.content_type_guess(name, None)`, без чтения содержимого — иначе на каждую запись листинга приходился бы syscall. Ответ `application/octet-stream` значит «типа нет». MIME кешируется по форме имени: все суффиксы (`bundle.tar.gz` — отдельный ключ, а не `.gz`), а имя без суффикса — собственный ключ, потому что база MIME знает и литеральные имена (`README`, `Makefile`).
 

@@ -15,7 +15,8 @@ grab (window.py closes the settings window when such a popup opens).
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from typing import Generic, Protocol, TypeVar
 
 import gi
 
@@ -25,14 +26,152 @@ from gi.repository import Gtk  # noqa: E402
 
 from .display import (  # noqa: E402
     DEFAULT_FILE_ICONS,
+    DEFAULT_FOLDER_ICONS,
     DEFAULT_THEME,
     THEMES,
     FileIcons,
+    FolderIcons,
     Theme,
 )
 from .glyph import icon  # noqa: E402
 from .size import px  # noqa: E402
 from .widgets import dismiss_on_outside_click  # noqa: E402
+
+
+class _IconMode(Protocol):
+    """The names a selectable icon mode has to provide."""
+
+    @property
+    def label(self) -> str: ...
+
+    @property
+    def hint(self) -> str: ...
+
+
+_ModeT = TypeVar("_ModeT", bound=_IconMode)
+
+
+class _ModeSelect(Generic[_ModeT]):
+    """A select field over icon modes whose hint follows the current choice.
+
+    One widget for «Иконки файлов» and «Иконки папок»: the two settings differ
+    only in their modes, and a second copy of the popover plumbing would drift
+    apart. The palette picker keeps its own widget: its list is grouped and
+    carries the source attribution.
+    """
+
+    def __init__(
+        self,
+        *,
+        title: str,
+        items: Sequence[_ModeT],
+        current: _ModeT,
+        marker: str,
+        on_change: Callable[[_ModeT], None],
+    ) -> None:
+        self._title = title
+        self._items = tuple(items)
+        self._on_change = on_change
+        self.current = current
+
+        self.value = Gtk.Label()
+        self.value.add_css_class("volna-select-value")
+        self.value.set_halign(Gtk.Align.START)
+        self.value.set_hexpand(True)
+        self.value.set_ellipsize(3)  # Pango.EllipsizeMode.END
+
+        content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
+        content.append(self.value)
+        content.append(icon("down", px(16), dim=True))
+
+        self.menu = Gtk.MenuButton()
+        self.menu.add_css_class(marker)
+        self.menu.add_css_class("volna-select")
+        self.menu.set_halign(Gtk.Align.START)
+        self.menu.set_valign(Gtk.Align.CENTER)
+        self.menu.set_child(content)
+
+        self.popover = Gtk.Popover()
+        self.popover.add_css_class("volna-select-popover")
+        self.popover.set_has_arrow(False)
+        self.popover.set_halign(Gtk.Align.START)
+        self.popover.set_offset(0, px(4))
+
+        self.list = Gtk.ListBox()
+        self.list.add_css_class("volna-select-menu")
+        # The check names the current variant; a selected row would paint a
+        # second, competing highlight (same reason as the palette picker).
+        self.list.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.list.connect("row-activated", self._on_activated)
+
+        self.popover.set_child(self.list)
+        dismiss_on_outside_click(self.popover)
+        self.menu.set_popover(self.popover)
+        self.rows: dict[Gtk.ListBoxRow, _ModeT] = {}
+
+        self.hint = Gtk.Label()
+        self.hint.set_halign(Gtk.Align.START)
+        self.hint.set_wrap(True)
+        self.hint.add_css_class("volna-settings-hint")
+
+        self.widget = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(4))
+        self.widget.append(self.menu)
+        self.widget.append(self.hint)
+
+        self.sync(current)
+
+    def sync(self, mode: _ModeT) -> None:
+        """Show ``mode`` in the field, the hint, the list and accessibility."""
+        self.current = mode
+        self.value.set_text(mode.label)
+        self.hint.set_text(mode.hint)
+        label = f"{self._title}: {mode.label}"
+        self.menu.set_tooltip_text(label)
+        # The visible hint is the field's description for AT too: the field
+        # names the variant, the description says what it means.
+        self.menu.update_property(
+            [
+                Gtk.AccessibleProperty.LABEL,
+                Gtk.AccessibleProperty.DESCRIPTION,
+            ],
+            [label, mode.hint],
+        )
+        self._rebuild_rows()
+
+    def _rebuild_rows(self) -> None:
+        child = self.list.get_first_child()
+        while child is not None:
+            following = child.get_next_sibling()
+            self.list.remove(child)
+            child = following
+
+        self.rows.clear()
+        for mode in self._items:
+            row = Gtk.ListBoxRow()
+
+            line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
+            check = icon("check", px(14))
+            check.set_opacity(1.0 if mode is self.current else 0.0)
+            line.append(check)
+
+            name = Gtk.Label(label=mode.label)
+            name.add_css_class("volna-select-item-name")
+            name.set_halign(Gtk.Align.START)
+            name.set_hexpand(True)
+            line.append(name)
+
+            row.set_child(line)
+            self.rows[row] = mode
+            self.list.append(row)
+
+    def _on_activated(self, _listing: Gtk.ListBox, row: Gtk.ListBoxRow) -> None:
+        mode = self.rows.get(row)
+        self.menu.set_active(False)
+        if mode is None or mode is self.current:
+            return
+
+        self.sync(mode)
+        self._on_change(mode)
 
 
 class SettingsWindow(Gtk.Window):
@@ -46,6 +185,8 @@ class SettingsWindow(Gtk.Window):
         on_theme_change: Callable[[Theme], None] | None = None,
         file_icons: FileIcons = DEFAULT_FILE_ICONS,
         on_file_icons_change: Callable[[FileIcons], None] | None = None,
+        folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
+        on_folder_icons_change: Callable[[FolderIcons], None] | None = None,
     ) -> None:
         super().__init__()
         self.set_transient_for(parent)
@@ -67,6 +208,8 @@ class SettingsWindow(Gtk.Window):
         self._on_theme_change = on_theme_change
         self._file_icons = file_icons
         self._on_file_icons_change = on_file_icons_change
+        self._folder_icons = folder_icons
+        self._on_folder_icons_change = on_folder_icons_change
         self._theme_menu: Gtk.MenuButton
         self._theme_name: Gtk.Label
         self._theme_list: Gtk.ListBox
@@ -80,6 +223,7 @@ class SettingsWindow(Gtk.Window):
         content.add_css_class("volna-settings")
         content.append(self._theme_section())
         content.append(self._file_icons_section())
+        content.append(self._folder_icons_section())
         self.set_child(content)
 
     def _theme_section(self) -> Gtk.Widget:
@@ -112,126 +256,53 @@ class SettingsWindow(Gtk.Window):
     def _file_icons_section(self) -> Gtk.Widget:
         """«Иконки файлов»: a select field with the explanation of the choice.
 
-        A dropdown, the same control as the palette above: three mutually
-        exclusive variants do not need three rows of permanent radio buttons,
-        and the field shows the current one at a glance. The hint below it
-        describes the chosen variant, so the row itself can stay a short name.
+        A dropdown, the same control as the palette: mutually exclusive
+        variants do not need a row of permanent radio buttons, and the field
+        shows the current one at a glance. The hint below it describes the
+        chosen variant, so the row itself can stay a short name.
         """
-        section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(4))
+        section = self._section("Иконки файлов")
+        self._file_icons_select = _ModeSelect(
+            title="Иконки файлов",
+            items=list(FileIcons),
+            current=self._file_icons,
+            marker="volna-file-icons-select",
+            on_change=self._file_icons_chosen,
+        )
+        section.append(self._file_icons_select.widget)
+        return section
 
-        heading = Gtk.Label(label="Иконки файлов")
+    def _folder_icons_section(self) -> Gtk.Widget:
+        """«Иконки папок»: the folder's source, independent of the file mode."""
+        section = self._section("Иконки папок")
+        self._folder_icons_select = _ModeSelect(
+            title="Иконки папок",
+            items=list(FolderIcons),
+            current=self._folder_icons,
+            marker="volna-folder-icons-select",
+            on_change=self._folder_icons_chosen,
+        )
+        section.append(self._folder_icons_select.widget)
+        return section
+
+    @staticmethod
+    def _section(title: str) -> Gtk.Box:
+        section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(4))
+        heading = Gtk.Label(label=title)
         heading.set_halign(Gtk.Align.START)
         heading.add_css_class("volna-settings-title")
         section.append(heading)
-
-        section.append(self._file_icons_menu_widget())
-
-        self._file_icons_hint = Gtk.Label()
-        self._file_icons_hint.set_halign(Gtk.Align.START)
-        self._file_icons_hint.set_wrap(True)
-        self._file_icons_hint.add_css_class("volna-settings-hint")
-        section.append(self._file_icons_hint)
-
-        self._sync_file_icons()
         return section
 
-    def _file_icons_menu_widget(self) -> Gtk.Widget:
-        """The select field and its popover list of variants."""
-        self._file_icons_value = Gtk.Label()
-        self._file_icons_value.add_css_class("volna-select-value")
-        self._file_icons_value.set_halign(Gtk.Align.START)
-        self._file_icons_value.set_hexpand(True)
-        self._file_icons_value.set_ellipsize(3)  # Pango.EllipsizeMode.END
-
-        content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
-        content.append(self._file_icons_value)
-        content.append(icon("down", px(16), dim=True))
-
-        menu = Gtk.MenuButton()
-        menu.add_css_class("volna-file-icons-select")
-        menu.add_css_class("volna-select")
-        menu.set_halign(Gtk.Align.START)
-        menu.set_valign(Gtk.Align.CENTER)
-        menu.set_child(content)
-
-        popover = Gtk.Popover()
-        popover.add_css_class("volna-select-popover")
-        popover.set_has_arrow(False)
-        popover.set_halign(Gtk.Align.START)
-        popover.set_offset(0, px(4))
-
-        listing = Gtk.ListBox()
-        listing.add_css_class("volna-select-menu")
-        # The check names the current variant; a selected row would paint a
-        # second, competing highlight (same reason as the palette picker).
-        listing.set_selection_mode(Gtk.SelectionMode.NONE)
-        listing.connect("row-activated", self._on_file_icons_activated)
-
-        popover.set_child(listing)
-        dismiss_on_outside_click(popover)
-        menu.set_popover(popover)
-
-        self._file_icons_menu = menu
-        self._file_icons_list = listing
-        self._file_icons_popover = popover
-        self._file_icons_rows: dict[Gtk.ListBoxRow, FileIcons] = {}
-        return menu
-
-    def _sync_file_icons(self) -> None:
-        """Mirror the current mode onto the field, the hint and the list."""
-        self._file_icons_value.set_text(self._file_icons.label)
-        self._file_icons_hint.set_text(self._file_icons.hint)
-        label = f"Иконки файлов: {self._file_icons.label}"
-        self._file_icons_menu.set_tooltip_text(label)
-        # The visible hint is the field's description for AT too: the row names
-        # the variant, the description says what it means.
-        self._file_icons_menu.update_property(
-            [
-                Gtk.AccessibleProperty.LABEL,
-                Gtk.AccessibleProperty.DESCRIPTION,
-            ],
-            [label, self._file_icons.hint],
-        )
-        self._rebuild_file_icons_rows()
-
-    def _rebuild_file_icons_rows(self) -> None:
-        child = self._file_icons_list.get_first_child()
-        while child is not None:
-            following = child.get_next_sibling()
-            self._file_icons_list.remove(child)
-            child = following
-
-        self._file_icons_rows.clear()
-        for mode in FileIcons:
-            row = Gtk.ListBoxRow()
-
-            line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
-            check = icon("check", px(14))
-            check.set_opacity(1.0 if mode is self._file_icons else 0.0)
-            line.append(check)
-
-            name = Gtk.Label(label=mode.label)
-            name.add_css_class("volna-select-item-name")
-            name.set_halign(Gtk.Align.START)
-            name.set_hexpand(True)
-            line.append(name)
-
-            row.set_child(line)
-            self._file_icons_rows[row] = mode
-            self._file_icons_list.append(row)
-
-    def _on_file_icons_activated(
-        self, _listing: Gtk.ListBox, row: Gtk.ListBoxRow
-    ) -> None:
-        mode = self._file_icons_rows.get(row)
-        self._file_icons_menu.set_active(False)
-        if mode is None or mode is self._file_icons:
-            return
-
+    def _file_icons_chosen(self, mode: FileIcons) -> None:
         self._file_icons = mode
-        self._sync_file_icons()
         if self._on_file_icons_change is not None:
             self._on_file_icons_change(mode)
+
+    def _folder_icons_chosen(self, mode: FolderIcons) -> None:
+        self._folder_icons = mode
+        if self._on_folder_icons_change is not None:
+            self._on_folder_icons_change(mode)
 
     def _theme_menu_widget(self) -> Gtk.Widget:
         """The select field and its popover list of palettes."""
@@ -394,17 +465,24 @@ class SettingsWindow(Gtk.Window):
         self._source_link.set_label(self._theme.label)
         self._source_author.set_label(f"— {source.author}")
 
-    def sync(self, theme: Theme, file_icons: FileIcons | None = None) -> None:
-        """Show an outside change: the palette and the file-icon mode."""
+    def sync(
+        self,
+        theme: Theme,
+        file_icons: FileIcons | None = None,
+        folder_icons: FolderIcons | None = None,
+    ) -> None:
+        """Show an outside change: the palette and the icon modes."""
         if theme is not self._theme:
             self._theme = theme
             self._sync_theme()
 
         if file_icons is not None and file_icons != self._file_icons:
             self._file_icons = file_icons
-            # ``set_active`` emits ``toggled``; the window ignores a mode it
-            # already holds, so this cannot bounce back.
-            self._sync_file_icons()
+            self._file_icons_select.sync(file_icons)
+
+        if folder_icons is not None and folder_icons != self._folder_icons:
+            self._folder_icons = folder_icons
+            self._folder_icons_select.sync(folder_icons)
 
     def open(self) -> None:
         """Show the window and hand it focus."""

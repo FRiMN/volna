@@ -63,6 +63,24 @@ def test_the_description_is_the_localized_type_name() -> None:
     assert "PDF" in filetypes.description("application/pdf")
 
 
+def test_a_directory_has_its_own_icon_chain() -> None:
+    """The folder face comes from the same MIME database, not a special case."""
+    names = filetypes.icon_names(filetypes.DIRECTORY_MIME)
+
+    assert "inode-directory" in names
+    assert "folder" in names
+
+
+def test_the_first_available_folder_icon_is_taken() -> None:
+    available = {"folder"}
+
+    picked = filetypes.pick_icon(
+        filetypes.DIRECTORY_MIME, lambda name: name in available
+    )
+
+    assert picked == "folder"
+
+
 def test_a_specific_icon_wins_over_the_generic_fallback() -> None:
     available = {"application-pdf", "x-office-document", "text-x-generic"}
 

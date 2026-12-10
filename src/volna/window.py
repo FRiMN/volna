@@ -1889,15 +1889,6 @@ class MainWindow(Gtk.ApplicationWindow):
         self._counts_label.set_margin_start(px(12))
         editor_header.append(self._counts_label)
 
-        self._editor_bookmark = Gtk.Button()
-        self._editor_bookmark.add_css_class("volna-editor-bookmark")
-        self._editor_bookmark.set_valign(Gtk.Align.CENTER)
-        self._editor_bookmark.set_margin_end(px(8))
-        self._editor_bookmark.connect(
-            "clicked", lambda _button: self._toggle_active_bookmark()
-        )
-        editor_header.append(self._editor_bookmark)
-
         self._restore_all_button = Gtk.Button(label="Восстановить всё")
         self._restore_all_button.add_css_class("volna-trash-action")
         self._restore_all_button.set_valign(Gtk.Align.CENTER)
@@ -1927,10 +1918,21 @@ class MainWindow(Gtk.ApplicationWindow):
         self._empty_trash_button.connect("clicked", lambda _button: self._empty_all())
         editor_header.append(self._empty_trash_button)
 
-        # The filter is the toolbar's trailing control: counts and the trash
-        # actions keep the left side, the field ends at the window edge.
+        # The filter takes the free width; counts and the trash actions keep
+        # the left side, and the bookmark star finishes the row at the edge.
         self._filter_bar = FilterBar(self._on_filter_changed)
         editor_header.append(self._filter_bar)
+
+        # The star is the toolbar's last control: the filter keeps the free
+        # width, and the bookmark action finishes the row at the window edge.
+        self._editor_bookmark = Gtk.Button()
+        self._editor_bookmark.add_css_class("volna-editor-bookmark")
+        self._editor_bookmark.set_valign(Gtk.Align.CENTER)
+        self._editor_bookmark.set_margin_end(px(8))
+        self._editor_bookmark.connect(
+            "clicked", lambda _button: self._toggle_active_bookmark()
+        )
+        editor_header.append(self._editor_bookmark)
 
         self._stack = Gtk.Stack()
         self._stack.set_vexpand(True)

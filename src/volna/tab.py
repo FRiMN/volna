@@ -377,7 +377,7 @@ class DirectoryTab:
         # direct call.
         if not self.can_go_up:
             return False
-        return self._go(self._history.up())
+        return self._go(self._history.up(), reveal_source=True)
 
     def go_to_history(self, index: int) -> bool:
         """Jump to a visited directory, keeping the forward branch."""
@@ -434,14 +434,14 @@ class DirectoryTab:
         elif current == _EMPTY_STATE_PAGE:
             self._stack.set_visible_child_name(self._settings.view_mode.value)
 
-    def _go(self, target: Path | None) -> bool:
+    def _go(self, target: Path | None, *, reveal_source: bool = False) -> bool:
         """Open a history target; False when that direction is unavailable."""
         if self._closed or target is None:
             return False
-        self._load(target)
+        self._load(target, reveal_source=reveal_source)
         return True
 
-    def _load(self, path: Path) -> None:
+    def _load(self, path: Path, *, reveal_source: bool = False) -> None:
         self._popdown_item_menu()
         source = self.path
         self._remember_reading_position()
@@ -456,11 +456,11 @@ class DirectoryTab:
         self._update_empty_state()
         self.reload()
         self._active_view.reset_scroll()
-        # The reading position wins when the directory was visited; the folder
-        # just left is the fallback, so a parent opened from a path or the tree
-        # still shows where the tab came from.
+        # The reading position wins when the directory was visited. Only
+        # «Вверх» also asks for the folder just left: «Назад»/«Вперёд» return
+        # to the exact place and must not be shifted to reveal it.
         self._navigation += 1
-        child = child_on_path(path, source)
+        child = child_on_path(path, source) if reveal_source else None
         self._pending_scroll = _PendingScroll(
             path,
             self._scroll_memory.position(path),

@@ -367,10 +367,7 @@ class ListingView(abc.ABC):
         if not self._scroller.get_mapped():
             return None
 
-        horizontal = self._scroll_axis == Gtk.Orientation.HORIZONTAL
-        extent = (
-            self._scroller.get_width() if horizontal else self._scroller.get_height()
-        )
+        extent = self._viewport_extent()
         if extent <= 0:
             return None
 
@@ -389,13 +386,20 @@ class ListingView(abc.ABC):
 
         return None if best is None else (best[1], best[2])
 
+    def _viewport_extent(self) -> int:
+        """Size of the reading axis the reader can see, in pixels."""
+        if self._scroll_axis == Gtk.Orientation.HORIZONTAL:
+            return self._scroller.get_width()
+
+        return self._scroller.get_height()
+
     def _visible_items(self) -> Iterator[tuple[Gtk.Widget, ListingItem]]:
         """Mapped widgets that show an item, under the mode's virtual list.
 
         Every mode marks item widgets with ``volna_item``; group captions and
-        recycled pool widgets without a current item are skipped. Off-screen
-        pool rows are unmapped by GTK, so this stays proportional to what is on
-        screen rather than to the listing.
+        recycled pool widgets without a current item are skipped. A mapped
+        widget can still sit outside the viewport, so callers that need what
+        the reader sees check the span against ``_viewport_extent``.
         """
         root = self._scroller.get_child()
         if root is None:
@@ -405,9 +409,26 @@ class ListingView(abc.ABC):
 
     def _item_widget(self, path: str) -> Gtk.Widget | None:
         """The visible widget currently showing ``path``, if it is on screen."""
+        extent = self._viewport_extent()
+        if extent <= 0:
+            return None
+
         for widget, item in self._visible_items():
-            if item.path == path:
-                return widget
+            if item.path != path:
+                continue
+
+            # ``mapped`` is not enough: a virtual list keeps pooled widgets
+            # mapped outside the viewport, and treating one as visible would
+            # skip a scroll that the reader needs.
+            span = self._widget_span(widget)
+            if span is None:
+                continue
+
+            start, end = span
+            if end <= 0 or start >= extent:
+                continue
+
+            return widget
 
         return None
 
@@ -471,13 +492,14 @@ class ListingView(abc.ABC):
         return False
 
     def _ensure_visible(self, path: str | None) -> None:
-        """Scroll ``path`` into view if the restored place does not show it."""
+        """Bring ``path`` into view if the restored place does not show it."""
         if path is None or self._item_widget(path) is not None:
             return
 
-        index = self._position_of_path(path)
-        if index is not None:
-            self._scroll_to_position(index)
+        # Reuse the restore loop: one ``scroll_to`` can still reach a list
+        # without its full extent, and «Столбцы» re-chunk after the width
+        # settles, so the reveal needs the same retries as the anchor.
+        self.restore_reading_position(ReadingPosition(path))
 
     def _restore_settled(self, position: ReadingPosition) -> bool:
         """Whether the requested place is on screen and aligned."""

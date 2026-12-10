@@ -116,6 +116,7 @@ def _visible(view: object, path: str) -> bool:
     if root is None:
         return False
 
+    width = scroller.get_width()
     height = scroller.get_height()
     for widget in _walk(root):
         item = getattr(widget, "volna_item", None)
@@ -127,6 +128,8 @@ def _visible(view: object, path: str) -> bool:
         found, bounds = widget.compute_bounds(scroller)
         if (
             found
+            and bounds.get_x() < width
+            and bounds.get_x() + bounds.get_width() > 0
             and bounds.get_y() < height
             and bounds.get_y() + bounds.get_height() > 0
         ):
@@ -182,13 +185,16 @@ def test_returning_to_a_directory_restores_its_reading_position(
         _close(window)
 
 
-def test_going_up_reveals_the_folder_just_left(gtk_display, tmp_path: Path) -> None:
+@pytest.mark.parametrize("mode", [ViewMode.DETAILS, ViewMode.ICONS, ViewMode.COLUMNS])
+def test_going_up_reveals_the_folder_just_left(
+    gtk_display, tmp_path: Path, mode: ViewMode
+) -> None:
     root = tmp_path / "root"
     root.mkdir()
     for index in range(80):
         (root / f"d{index:03d}").mkdir()
 
-    window = _window(root, ViewMode.DETAILS)
+    window = _window(root, mode)
     try:
         window.set_default_size(900, 600)
         window.present()

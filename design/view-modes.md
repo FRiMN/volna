@@ -316,6 +316,8 @@ src/volna/
     details.py            # DetailsView (адаптирован под контракт)
     icons.py              # IconsView — НОВЫЙ
     columns.py            # ColumnsView — НОВЫЙ
+    column_widget.py      # Column: подпись, пул строк, ленивое заполнение
+    column_row.py         # ColumnRow: одна строка колонки
   tab.py                  # DirectoryTab: диспетчер режимов, сборка элементов
   view_panel/settings/
     view_mode.py          # ViewModeSetting — НОВЫЙ (радио «Режим просмотра»)

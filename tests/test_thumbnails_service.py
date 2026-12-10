@@ -965,14 +965,15 @@ def test_no_folder_preview_without_the_setting_or_an_mtime(gtk_display) -> None:
 
 def test_the_columns_view_asks_for_a_folder_preview(gtk_display) -> None:
     from volna.display import ViewMode, ViewSettings
+    from volna.views.column_row import ColumnRow
     from volna.views.columns import ColumnsView
 
     fake = _FakeThumbnailer()
     view = ColumnsView(on_activate=lambda _item: None, thumbnails=fake)
     view.apply(ViewSettings(view_mode=ViewMode.COLUMNS, show_thumbnails=True))
-    row = view._make_row()
+    row = ColumnRow(lambda _item: None)
 
-    view._fill_row(row, _folder_item("/tmp/album"), 48)
+    view._fill_row(row, _folder_item("/tmp/album"))
 
     assert fake.folder_requests
     assert fake.folder_requests[0][1] == 48

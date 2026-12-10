@@ -525,9 +525,9 @@ def test_scrolling_fills_only_visible_columns(gtk_display, monkeypatch) -> None:
     filled = [0]
     original = columns_module.ColumnsView._fill_row
 
-    def counting(self, row, entry, icon_size):
+    def counting(self, row, entry):
         filled[0] += 1
-        original(self, row, entry, icon_size)
+        original(self, row, entry)
 
     monkeypatch.setattr(columns_module.ColumnsView, "_fill_row", counting)
 

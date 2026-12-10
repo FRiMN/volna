@@ -760,7 +760,7 @@ popover.volna-menu > contents {
 
 /* mode «Столбцы»: flat columns over the ordered listing */
 /* GTK CSS has no max-width: the column's natural width is capped by the
-   name label's character budget (volna.views.columns), keeping columns in
+   name label's character budget (volna.views.column_row), keeping columns in
    the design's 190..300 range. */
 .volna-col {
   min-width: 14.5714em;
@@ -796,7 +796,8 @@ popover.volna-menu > contents {
   color: @volna_text_primary;
   font-size: 1em;
   /* Two-line reservation: the row height feeds the height-driven chunking
-     (views/columns.py), so all rows in a column must measure the same. 2.8em
+     (views/columns.py capacity, views/column_row.py the row), so all rows in
+     a column must measure the same. 2.8em
      is the measured height of a wrapped two-line name at the 14 px root; at
      2.5143em a wrapped row was 4 px taller than a one-line row and the last
      row of a column could cross the band's bottom edge (issue #41). */

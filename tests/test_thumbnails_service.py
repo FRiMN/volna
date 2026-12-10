@@ -973,7 +973,7 @@ def test_the_columns_view_asks_for_a_folder_preview(gtk_display) -> None:
     view.apply(ViewSettings(view_mode=ViewMode.COLUMNS, show_thumbnails=True))
     row = ColumnRow(lambda _item: None)
 
-    view._fill_row(row, _folder_item("/tmp/album"))
+    view._columns.fill_row(row, _folder_item("/tmp/album"))
 
     assert fake.folder_requests
     assert fake.folder_requests[0][1] == 48

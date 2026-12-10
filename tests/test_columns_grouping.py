@@ -520,16 +520,16 @@ def test_scrolling_fills_only_visible_columns(gtk_display, monkeypatch) -> None:
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gtk
 
-    from volna.views import columns as columns_module
+    from volna.views.column_factory import ColumnFactory
 
     filled = [0]
-    original = columns_module.ColumnsView._fill_row
+    original = ColumnFactory.fill_row
 
     def counting(self, row, entry):
         filled[0] += 1
         original(self, row, entry)
 
-    monkeypatch.setattr(columns_module.ColumnsView, "_fill_row", counting)
+    monkeypatch.setattr(ColumnFactory, "fill_row", counting)
 
     columns = view()
     entries = tuple(item(f"f{index:03d}") for index in range(2000))

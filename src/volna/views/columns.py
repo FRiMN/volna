@@ -20,8 +20,8 @@ from ..display import ColumnWidths, GroupAction, ViewMode  # noqa: E402
 from ..size import px  # noqa: E402
 from ..thumbnails import Thumbnailer  # noqa: E402
 from .base import ListingView, Section  # noqa: E402
-from .column_row import ColumnRow  # noqa: E402
-from .column_widget import Column, ColumnGroup  # noqa: E402
+from .column_factory import ColumnFactory  # noqa: E402
+from .column_widget import ColumnGroup  # noqa: E402
 from .item import ListingItem  # noqa: E402
 
 # Rows per column until the first row is allocated and can be measured.
@@ -43,10 +43,6 @@ _FIRST_CHECK_MS = 32
 
 # Gap between two rows inside a column (the column box's spacing).
 _ROW_GAP = px(2)
-
-# Frames to wait for a mapped column to receive its bounds before giving up.
-# The first idle after a map can run before the layout allocates the column.
-_FILL_RETRIES = 3
 
 # A wheel/touchpad notch pans the columns by this much (the mockup's band is a
 # horizontally overflowing flex row, so any wheel axis is meant for it).
@@ -83,14 +79,9 @@ class ColumnsView(ListingView):
         self._capacity_source = 0
         self._capacity_attempts = 0
 
-        factory = Gtk.SignalListItemFactory()
-        factory.connect("setup", self._setup_column)
-        factory.connect("bind", self._bind_column)
-
         self._list = _ColumnsListView(
             on_height=self._on_height_changed,
             model=Gtk.NoSelection(model=self.store),
-            factory=factory,
         )
         self._list.set_orientation(Gtk.Orientation.HORIZONTAL)
         self._list.add_css_class("volna-columns-list")
@@ -119,6 +110,17 @@ class ColumnsView(ListingView):
         self._wheel.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         self._wheel.connect("scroll", self._on_scroll)
         self._scroller.add_controller(self._wheel)
+
+        self._columns = ColumnFactory(
+            viewport=self._scroller,
+            on_activate=self._on_activate,
+            settings=lambda: self._settings,
+            previews=lambda: self._previews,
+        )
+        factory = Gtk.SignalListItemFactory()
+        factory.connect("setup", self._columns.setup)
+        factory.connect("bind", self._columns.bind)
+        self._list.set_factory(factory)
 
     @property
     def widget(self) -> Gtk.Widget:
@@ -344,84 +346,6 @@ class ColumnsView(ListingView):
             max(lower, min(adjustment.get_value() + delta * _WHEEL_STEP, last))
         )
         return True
-
-    # -- factory -------------------------------------------------------
-
-    def _setup_column(
-        self, _factory: Gtk.SignalListItemFactory, item: Gtk.ListItem
-    ) -> None:
-        item.set_child(
-            Column(
-                make_row=lambda: ColumnRow(self._on_activate),
-                fill_row=self._fill_row,
-            )
-        )
-
-    def _fill_row(self, row: ColumnRow, entry: ListingItem) -> None:
-        row.bind(
-            entry,
-            self._previews,
-            compact=self._settings.compact,
-            full_names=self._settings.show_full_names,
-        )
-
-    def _bind_column(
-        self, _factory: Gtk.SignalListItemFactory, item: Gtk.ListItem
-    ) -> None:
-        column = item.get_child()
-        if not isinstance(column, Column):
-            return
-
-        group = item.get_item()
-        column.set_group(group)
-        if not column.volna_map_connected:
-            column.connect("map", self._on_column_map)
-            column.volna_map_connected = True
-
-        # The horizontal ListView maps far more columns than it keeps on
-        # screen while it works out the scroll extent. Building a row tree for
-        # each of them made a 4000-file «Столбцы» directory lay out hundreds of
-        # columns; only a column that is on screen at the next idle gets its
-        # rows.
-        if column.get_mapped():
-            self._schedule_column_fill(column)
-
-    def _schedule_column_fill(self, column: Column) -> None:
-        token = getattr(column, "volna_fill_token", 0) + 1
-        column.volna_fill_token = token
-        column.volna_fill_retries = 0
-        GLib.idle_add(self._fill_column_if_visible, column, token)
-
-    def _fill_column_if_visible(self, column: Column, token: int) -> bool:
-        if getattr(column, "volna_fill_token", None) != token:
-            return False
-
-        if column.is_on_screen(self._scroller):
-            column.fill()
-            return False
-
-        # The idle can run before the first allocation gives the column its
-        # bounds. A column with no rows has no natural width at all, so build
-        # one row for measure; retry a few frames for a mapped column, and let
-        # an off-screen one wait until scrolling maps it again.
-        retries = getattr(column, "volna_fill_retries", 0)
-        if column.get_mapped() and retries < _FILL_RETRIES:
-            column.volna_fill_retries = retries + 1
-            column.ensure_measure_row()
-            GLib.timeout_add(16, self._retry_column_fill, column, token)
-
-        return False
-
-    def _retry_column_fill(self, column: Column, token: int) -> bool:
-        self._fill_column_if_visible(column, token)
-        return False
-
-    def _on_column_map(self, column: Column) -> None:
-        if not column.volna_caption_filled:
-            column.fill_caption()
-
-        if column.volna_group is not None and not column.volna_filled:
-            self._schedule_column_fill(column)
 
 
 def _split(items: Sequence[ListingItem], size: int) -> list[tuple[ListingItem, ...]]:

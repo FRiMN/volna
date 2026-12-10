@@ -556,3 +556,61 @@ def test_scrolling_fills_only_visible_columns(gtk_display, monkeypatch) -> None:
         )
     finally:
         window.destroy()
+
+
+def _by_class(root: object, name: str) -> list[object]:
+    found: list[object] = []
+
+    def walk(widget: object) -> None:
+        child = widget.get_first_child()
+        while child is not None:
+            if child.has_css_class(name):
+                found.append(child)
+            walk(child)
+            child = child.get_next_sibling()
+
+    walk(root)
+    return found
+
+
+def test_only_on_screen_columns_build_their_rows(gtk_display, project_theme) -> None:
+    """A wide model must not build a row tree for every off-screen column.
+
+    Gtk.ListView materialises hundreds of columns to work out the horizontal
+    extent; building six rows for each turned a 4000-file directory into more
+    than a thousand widgets and seconds of layout. Rows are built for the
+    columns in the visible band, and scrolling builds the next ones.
+    """
+    from gi.repository import Gtk
+
+    entries = tuple(item(f"f{index:04d}") for index in range(600))
+    columns = view()
+    columns.render((section(entries),))
+
+    window = Gtk.Window()
+    window.set_default_size(420, 320)
+    window.set_child(columns.widget)
+    window.present()
+    try:
+        assert _pump_until(lambda: bool(_by_class(columns.widget, "volna-col-item")))
+        rows = _by_class(columns.widget, "volna-col-item")
+        assert 0 < len(rows) < len(entries) // 2, len(rows)
+
+        last = columns.store.get_n_items() - 1
+        columns._list.scroll_to(last, Gtk.ListScrollFlags.NONE)
+        _pump(0.2)
+        adjustment = columns._scroller.get_hadjustment()
+        adjustment.set_value(adjustment.get_upper() - adjustment.get_page_size())
+
+        def last_column_is_visible() -> bool:
+            return any(
+                row.get_mapped() and row.volna_name.get_text().startswith("f059")
+                for row in _by_class(columns.widget, "volna-col-item")
+            )
+
+        assert _pump_until(last_column_is_visible, timeout=8.0), (
+            "scrolling did not fill the column"
+        )
+        assert len(_by_class(columns.widget, "volna-col-item")) < len(entries) // 2
+    finally:
+        window.destroy()

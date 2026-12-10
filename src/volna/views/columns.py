@@ -45,6 +45,10 @@ _FIRST_CHECK_MS = 32
 # Gap between two rows inside a column (the column box's spacing).
 _ROW_GAP = px(2)
 
+# Frames to wait for a mapped column to receive its bounds before giving up.
+# The first idle after a map can run before the layout allocates the column.
+_FILL_RETRIES = 3
+
 # Name budget for the column's natural width: ~28 chars at the wide preset
 # keep the column within the design's 190..300 base px (GTK CSS has no
 # max-width, see theme.css).
@@ -387,12 +391,6 @@ class ColumnsView(ListingView):
         self, _factory: Gtk.SignalListItemFactory, item: Gtk.ListItem
     ) -> None:
         column = item.get_child()
-        # The ListView recycles the column widget: keep its rows and only
-        # refresh them. Rebuilding a column's rows on every bind was the scroll
-        # cost on a 5k-file catalog (issue #41).
-        rows: list[Gtk.Widget] = column.volna_rows
-        rows_box: Gtk.Box = column.volna_rows_box
-
         group = item.get_item()
         column.volna_group = group
         column.volna_filled = False
@@ -402,26 +400,96 @@ class ColumnsView(ListingView):
 
         self._set_caption(column, group)
 
+        # The horizontal ListView maps far more columns than it keeps on
+        # screen while it works out the scroll extent. Building a row tree for
+        # each of them made a 4000-file «Столбцы» directory lay out hundreds of
+        # columns; only a column that is on screen at the next idle gets its
+        # rows.
+        if column.get_mapped():
+            self._schedule_column_fill(column, group)
+
+    def _schedule_column_fill(self, column: Gtk.Widget, group: ColumnGroup) -> None:
+        token = getattr(column, "volna_fill_token", 0) + 1
+        column.volna_fill_token = token
+        column.volna_fill_retries = 0
+        GLib.idle_add(self._fill_column_if_visible, column, group, token)
+
+    def _fill_column_if_visible(
+        self, column: Gtk.Widget, group: ColumnGroup, token: int
+    ) -> bool:
+        if getattr(column, "volna_fill_token", None) != token:
+            return False
+
+        if self._column_on_screen(column):
+            self._fill_column_rows(column, group)
+            return False
+
+        # The idle can run before the first allocation gives the column its
+        # bounds. A column with no rows has no natural width at all, so build
+        # one row for measure; retry a few frames for a mapped column, and let
+        # an off-screen one wait until scrolling maps it again.
+        retries = getattr(column, "volna_fill_retries", 0)
+        if column.get_mapped() and retries < _FILL_RETRIES:
+            column.volna_fill_retries = retries + 1
+            self._ensure_measure_row(column, group)
+            GLib.timeout_add(16, self._retry_column_fill, column, group, token)
+
+        return False
+
+    def _ensure_measure_row(self, column: Gtk.Widget, group: ColumnGroup) -> None:
+        """Keep one row so an empty column still has a measurable width."""
+        if column.volna_rows or not group.items:
+            return
+
+        icon_size = _COLUMN_ICON_COMPACT if self._settings.compact else _COLUMN_ICON
+        row = self._make_row()
+        column.volna_rows.append(row)
+        column.volna_rows_box.append(row)
+        self._fill_row(row, group.items[0], icon_size)
+
+    def _retry_column_fill(
+        self, column: Gtk.Widget, group: ColumnGroup, token: int
+    ) -> bool:
+        self._fill_column_if_visible(column, group, token)
+        return False
+
+    def _column_on_screen(self, column: Gtk.Widget) -> bool:
+        """Whether the column is in the visible band, not just mapped.
+
+        GTK maps a large pool of columns while it works out the horizontal
+        extent; building a row tree for each one was the «Столбцы» open cost
+        on a 4000-file directory. A column that is not allocated or lies
+        outside the scroller's page keeps no rows; scrolling maps it and asks
+        for them again.
+        """
+        if not column.get_mapped() or column.get_parent() is None:
+            return False
+
+        found, bounds = column.compute_bounds(self._scroller)
+        if not found or bounds.get_width() <= 1:
+            return False
+
+        left = bounds.get_x()
+        right = left + bounds.get_width()
+        return right > 0 and left < self._scroller.get_width()
+
+    def _ensure_rows(self, column: Gtk.Widget, group: ColumnGroup) -> None:
+        rows: list[Gtk.Widget] = column.volna_rows
+        rows_box: Gtk.Box = column.volna_rows_box
         icon_size = _COLUMN_ICON_COMPACT if self._settings.compact else _COLUMN_ICON
         while len(rows) < len(group.items):
             row = self._make_row()
             rows.append(row)
             rows_box.append(row)
             # A new row has no old content to reuse; give it the item it will
-            # show so the pool gets the right height even while unmapped.
+            # show so the column gets the right height once it is on screen.
             self._fill_row(row, group.items[len(rows) - 1], icon_size)
 
         while len(rows) > len(group.items):
             rows_box.remove(rows.pop())
 
-        # The ListView binds up to 19 pooled columns per scroll tick, but only
-        # the visible ones need their rows filled; an unmapped column keeps the
-        # previous group's text (same uniform row height) until it maps. Filling
-        # all 19 columns was the scroll cost (issue #41).
-        if column.get_mapped():
-            self._fill_column_rows(column, group)
-
     def _fill_column_rows(self, column: Gtk.Widget, group: ColumnGroup) -> None:
+        self._ensure_rows(column, group)
         icon_size = _COLUMN_ICON_COMPACT if self._settings.compact else _COLUMN_ICON
         for row, entry in zip(column.volna_rows, group.items, strict=True):
             self._fill_row(row, entry, icon_size)
@@ -477,7 +545,7 @@ class ColumnsView(ListingView):
 
         group = column.volna_group
         if group is not None and not column.volna_filled:
-            self._fill_column_rows(column, group)
+            self._schedule_column_fill(column, group)
 
     def _make_row(self) -> Gtk.Widget:
         """A column row with one double-click handler that follows its item."""

@@ -1278,6 +1278,7 @@ def test_files_tree_does_not_follow_tab_switches(gtk_display, tmp_path: Path) ->
         window._activate(window._tabs[0])
         _pump_seconds(0.3)
         assert window._files_section.panel.selected_path() == second
+        assert window._files_section.panel.active_path() == first
 
         window._files_focus_button.emit("clicked")
         _pump_seconds(0.3)
@@ -1469,6 +1470,7 @@ def test_path_edit_navigates_active_tab(gtk_display, tmp_path: Path) -> None:
 
         assert _path_label(window) == str(second)
         assert window._active_tab.path == second
+        assert window._files_section.panel.active_path() == second
         assert _by_class(window, "volna-tab-label")[0].get_text() == "second"
         assert window._path_stack.get_visible_child_name() == "display"
     finally:

@@ -608,6 +608,24 @@ popover.volna-menu > contents {
   font-size: 1em;
 }
 
+/* The active tab's directory is marked, not revealed (design/decisions/panels/files-active-mark.md).
+   The slot reserves its width even when the dot is hidden, so a tab switch
+   does not change the measured row (R-GTK-GEOMETRY). */
+.volna-files-marker-slot {
+  min-width: 0.7143em;
+}
+
+.volna-files-marker {
+  min-width: 0.4286em;
+  min-height: 0.4286em;
+  border-radius: 0.2143em;
+  background-color: @volna_accent;
+}
+
+.volna-files-row.is-current .volna-files-name {
+  font-weight: 600;
+}
+
 .volna-editor {
   background-color: @volna_bg_canvas;
 }

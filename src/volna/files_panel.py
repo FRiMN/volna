@@ -8,8 +8,10 @@ reveal re-reads an already expanded level only when the wanted child is missing
 
 The section does not follow tab switches (design/decisions/panels/files-tree.md):
 the window asks for a reveal when the section opens and when the focus button
-is pressed. Clicking a row (or Enter on it) opens that directory in the active
-tab; expanding a row with the arrow does not navigate.
+is pressed. It does mark the active tab's directory in place
+(design/decisions/panels/files-active-mark.md), without expanding or scrolling.
+Clicking a row (or Enter on it) opens that directory in the active tab;
+expanding a row with the arrow does not navigate.
 """
 
 from __future__ import annotations
@@ -195,6 +197,12 @@ class FilesPanel:
         self._view.update_property([Gtk.AccessibleProperty.LABEL], ["Дерево каталогов"])
         self._view.connect("activate", self._on_activated)
         self._pending_scroll: int | None = None
+        # The current location of the active tab is marked, not revealed: the
+        # tree keeps the expansion and selection the user set (design/decisions/
+        # panels/files-active-mark.md). Bound rows are tracked so a tab switch
+        # only restyles what is on screen instead of rebinding the list.
+        self._active_path: Path | None = None
+        self._bound_rows: dict[Gtk.Box, Path] = {}
 
         self.widget = Gtk.ScrolledWindow()
         self.widget.add_css_class("volna-files")
@@ -204,6 +212,30 @@ class FilesPanel:
         self.widget.connect("map", lambda *_args: self._schedule_scroll())
 
     # -- public ---------------------------------------------------------
+
+    def set_active_path(self, path: Path | None) -> None:
+        """Mark ``path`` as the active tab's directory; ``None`` clears it.
+
+        The tree is not expanded or scrolled: D34 keeps following out of the
+        panel. Only bound rows are restyled, so switching tabs costs no model
+        walk and no bind.
+        """
+        target = None
+        if path is not None and not is_trash_location(path):
+            candidate = Path(os.path.abspath(path))
+            if candidate.is_absolute() and candidate.parts[0] == "/":
+                target = candidate
+
+        if target == self._active_path:
+            return
+
+        self._active_path = target
+        for node_row, row_path in self._bound_rows.items():
+            self._apply_marker(node_row, row_path == target)
+
+    def active_path(self) -> Path | None:
+        """Directory marked as the active tab's current location."""
+        return self._active_path
 
     def reveal(self, path: Path, *, focus: bool = False) -> bool:
         """Expand the ancestors of ``path``, select and scroll to its row.
@@ -344,6 +376,22 @@ class FilesPanel:
         name.set_hexpand(True)
         content.append(name)
 
+        # The marker slot is always reserved, so showing the dot never changes
+        # the row's measured width or height (R-GTK-GEOMETRY). An accent dot
+        # plus a bold name reads without colour, unlike a fill alone.
+        marker_slot = Gtk.Box()
+        marker_slot.add_css_class("volna-files-marker-slot")
+        marker_slot.set_size_request(px(10), -1)
+        marker_slot.set_valign(Gtk.Align.CENTER)
+        marker = Gtk.Box()
+        marker.add_css_class("volna-files-marker")
+        marker.set_size_request(px(6), px(6))
+        marker.set_halign(Gtk.Align.CENTER)
+        marker.set_valign(Gtk.Align.CENTER)
+        marker.set_visible(False)
+        marker_slot.append(marker)
+        content.append(marker_slot)
+
         node_row.append(content)
         # A path tooltip is asked for only while the pointer is over the row:
         # set_tooltip_text() per bind makes GTK create an accessible tooltip
@@ -358,6 +406,7 @@ class FilesPanel:
         node_row._volna_glyph = glyph
         node_row._volna_name = name
         node_row._volna_content = content
+        node_row._volna_marker = marker
         item.set_child(node_row)
 
     def _bind_row(
@@ -404,7 +453,30 @@ class FilesPanel:
             adapt_icon(glyph, glyph_name)
 
         row._volna_node_row = node_row
+        self._bound_rows[node_row] = node.path
+        self._apply_marker(node_row, node.path == self._active_path)
         self._sync_twisty(node_row, row)
+
+    def _apply_marker(self, node_row: Gtk.Box, active: bool) -> None:
+        """Reflect the active-tab state on one bound row."""
+        marker: Gtk.Box = node_row._volna_marker
+        if marker.get_visible() != active:
+            marker.set_visible(active)
+
+        content: Gtk.Box = node_row._volna_content
+        if content.has_css_class("is-current") != active:
+            if active:
+                content.add_css_class("is-current")
+            else:
+                content.remove_css_class("is-current")
+
+        name: Gtk.Label = node_row._volna_name
+        accessible = (
+            f"{name.get_text()} (активный каталог)" if active else name.get_text()
+        )
+        if getattr(node_row, "_volna_accessible", None) != accessible:
+            node_row._volna_accessible = accessible
+            name.update_property([Gtk.AccessibleProperty.LABEL], [accessible])
 
     def _on_row_tooltip(
         self,
@@ -440,6 +512,7 @@ class FilesPanel:
     ) -> None:
         node_row = item.get_child()
         if isinstance(node_row, Gtk.Box):
+            self._bound_rows.pop(node_row, None)
             twisty: Gtk.Button = node_row._volna_twisty
             twisty._volna_row = None
 

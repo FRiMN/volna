@@ -1201,6 +1201,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self._refresh_tab_widget(tab)
         self._update_nav_buttons()
         self._update_active_status()
+        # The tree marks the active tab's directory on every switch and
+        # navigation, but never expands or scrolls to it (design/decisions/panels/files-active-mark.md).
+        self._files_section.set_active(tab)
         section = self._sections[self._left_section]
         if section.follows_tab:
             section.refresh(tab)
@@ -2371,6 +2374,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._update_active_status()
         self._update_nav_buttons()
         self._view_panel.sync()
+        self._files_section.set_active(tab)
         section = self._sections[self._left_section]
         if initial or section.follows_tab:
             section.refresh(tab)

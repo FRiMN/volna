@@ -35,6 +35,22 @@ def _twisty_for(panel: object, path: Path) -> object:
     )
 
 
+def _node_row_for(panel: object, path: Path) -> object:
+    return next(
+        twisty.get_parent()
+        for twisty in _twisties(panel.widget)
+        if twisty._volna_row.get_item().path == path
+    )
+
+
+def _marked(panel: object, path: Path) -> bool:
+    node_row = _node_row_for(panel, path)
+    assert node_row._volna_content.has_css_class("is-current") == bool(
+        node_row._volna_marker.get_visible()
+    )
+    return bool(node_row._volna_marker.get_visible())
+
+
 def _present(panel: object) -> object:
     from gi.repository import Gtk
 
@@ -191,6 +207,98 @@ def test_a_real_click_on_the_twisty_expands_without_navigating(
         assert row.get_expanded() is not was_expanded
         assert twisty.has_css_class("is-collapsed") == (not row.get_expanded())
         assert activated == []
+    finally:
+        window.destroy()
+
+
+def test_the_active_tab_directory_is_marked_without_moving_the_tree(
+    gtk_display, tmp_path: Path
+) -> None:
+    """A tab switch restyles its row; the user's selection stays put."""
+    tree = _tree(tmp_path)
+    panel = _panel()
+    window = _present(panel)
+    try:
+        assert panel.reveal(tree / "a") is True
+        _pump()
+
+        panel.set_active_path(tree / "b")
+        _pump()
+
+        assert panel.active_path() == tree / "b"
+        assert _marked(panel, tree / "b")
+        assert not _marked(panel, tree / "a")
+        assert panel.selected_path() == tree / "a"
+    finally:
+        window.destroy()
+
+
+def test_switching_the_marked_directory_does_not_rebind_the_tree(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    """The marker restyles bound rows; it must not make the list re-bind."""
+    for index in range(120):
+        (tmp_path / f"dir-{index:03d}").mkdir()
+
+    counts = {"bind": 0}
+    from volna.files_panel import FilesPanel
+
+    original = FilesPanel._bind_row
+
+    def counting(self, factory, item):
+        counts["bind"] += 1
+        return original(self, factory, item)
+
+    monkeypatch.setattr(FilesPanel, "_bind_row", counting)
+    panel = _panel()
+    window = _present(panel)
+    try:
+        assert panel.reveal(tmp_path) is True
+        _pump(0.3)
+        counts["bind"] = 0
+
+        panel.set_active_path(tmp_path / "dir-000")
+        _pump(0.3)
+
+        assert counts["bind"] == 0
+    finally:
+        window.destroy()
+
+
+def test_the_marker_is_applied_when_a_collapsed_row_is_bound_later(
+    gtk_display, tmp_path: Path
+) -> None:
+    """The active path may point into a branch the tree had not loaded yet."""
+    tree = _tree(tmp_path)
+    panel = _panel()
+    window = _present(panel)
+    try:
+        panel.set_active_path(tree / "a" / "deep")
+        assert panel.reveal(tree / "a" / "deep") is True
+        _pump()
+
+        assert _marked(panel, tree / "a" / "deep")
+    finally:
+        window.destroy()
+
+
+def test_clearing_the_active_path_removes_the_marker(
+    gtk_display, tmp_path: Path
+) -> None:
+    tree = _tree(tmp_path)
+    panel = _panel()
+    window = _present(panel)
+    try:
+        panel.set_active_path(tree)
+        assert panel.reveal(tree) is True
+        _pump()
+        assert _marked(panel, tree)
+
+        panel.set_active_path(None)
+        _pump()
+
+        assert panel.active_path() is None
+        assert not _marked(panel, tree)
     finally:
         window.destroy()
 

@@ -111,7 +111,12 @@ class FilesSection(LeftSection):
             ),
         )
 
+    def set_active(self, tab: DirectoryTab | None) -> None:
+        """Mark the active tab's directory without moving the tree."""
+        self.panel.set_active_path(tab.path if tab is not None else None)
+
     def refresh(self, tab: DirectoryTab | None) -> None:
+        self.set_active(tab)
         if tab is not None:
             self.panel.reveal(tab.path, focus=False)
 

@@ -31,6 +31,7 @@ from .display import (
     strategy_for,
 )
 from .filetypes import DIRECTORY_MIME, mime_for
+from .filtering import FilterMode, FilterQuery
 from .history import NavigationHistory
 from .naming import location_label, tab_icon, tab_title
 from .size import px
@@ -42,6 +43,8 @@ from .views.item import ListingItem
 from .views.registry import VIEWS_BY_MODE
 from .widgets import dismiss_on_outside_click  # noqa: E402
 
+_EMPTY_STATE_PAGE = "filter-empty"
+
 
 class DirectoryTab:
     """Owns one listing: ``model`` + controller + views + scroll."""
@@ -52,6 +55,7 @@ class DirectoryTab:
         *,
         on_change: Callable[[DirectoryTab], None],
         on_navigate: Callable[[DirectoryTab], None],
+        on_filter: Callable[[DirectoryTab], None] | None = None,
         view_settings: ViewSettings | None = None,
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
         column_widths: ColumnWidths | None = None,
@@ -68,6 +72,11 @@ class DirectoryTab:
         self._history = NavigationHistory(path)
         self._capabilities = capabilities
         self._settings = (view_settings or ViewSettings()).normalized(capabilities)
+        # The filter is this tab's session state, not a stored display setting: it
+        # narrows the loaded listing without rescanning, and a tab switch
+        # restores it along with the listing (design/decisions/view/name-filter.md).
+        self._filter = FilterQuery()
+        self._filter_match_count: int | None = None
         # «Иконки типов файлов» is application-wide (one choice in the settings
         # window), not part of the per-tab snapshot or the presets: the window
         # owns the value and hands it to every tab it creates
@@ -89,6 +98,9 @@ class DirectoryTab:
         )
         self._on_change = on_change
         self._on_navigate = on_navigate
+        # Filter hits are reported separately: a re-render must not touch the
+        # status bar, where a transient operation note may still be showing.
+        self._on_filter = on_filter or (lambda _tab: None)
         # A tab does not know how to start a program itself; the window owns the
         # desktop integration and the status-bar feedback.
         self._on_file_activated = on_file_activated or (lambda _path, _directory: None)
@@ -118,6 +130,11 @@ class DirectoryTab:
         self._stack = Gtk.Stack()
         for mode, view in self._views.items():
             self._stack.add_named(view.widget, mode.value)
+        # The empty state is a stack page, not an overlay: the stack keeps the
+        # active view's identity when the query matches nothing, so switching
+        # modes or clearing the query does not rebuild the view.
+        self._empty_state = self._create_empty_state()
+        self._stack.add_named(self._empty_state, _EMPTY_STATE_PAGE)
         self.widget = self._stack
         self._active_view = self._views[self._settings.view_mode]
         self._stack.set_visible_child_name(self._settings.view_mode.value)
@@ -193,6 +210,44 @@ class DirectoryTab:
     @property
     def column_widths(self) -> ColumnWidths:
         return self._column_widths
+
+    @property
+    def filter(self) -> FilterQuery:
+        """This tab's filter input; the window mirrors it into the toolbar."""
+        return self._filter
+
+    @property
+    def filter_match_count(self) -> int | None:
+        """Hits in the last rendered listing, or ``None`` when no filter is set."""
+        return self._filter_match_count
+
+    def set_filter(
+        self,
+        *,
+        text: str | None = None,
+        mode: FilterMode | None = None,
+        case_sensitive: bool | None = None,
+    ) -> bool:
+        """Change the query or its mode and re-render; never rescans.
+
+        Returns ``False`` when the snapshot did not change. The mode and case
+        flag outlive the text: clearing the field keeps the chosen matching
+        for the next query.
+        """
+        query = self._filter.updated(
+            text=text, mode=mode, case_sensitive=case_sensitive
+        )
+        if query == self._filter:
+            return False
+
+        was_active = self._filter.active
+        self._filter = query
+        self._filter_match_count = None
+        if was_active or query.active:
+            self._schedule_refresh()
+        else:
+            self._update_empty_state()
+        return True
 
     def apply_column_widths(self, widths: ColumnWidths) -> None:
         """Adopt the shared table layout; the window owns the stored value."""
@@ -310,6 +365,37 @@ class DirectoryTab:
         self._active_view = self._views[mode]
         self._stack.set_visible_child_name(mode.value)
         self._active_view.reset_scroll()
+        self._update_empty_state()
+
+    def _create_empty_state(self) -> Gtk.Box:
+        """The explanation shown when an active query matches nothing."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(4))
+        box.add_css_class("volna-filter-empty")
+        box.set_halign(Gtk.Align.CENTER)
+        box.set_valign(Gtk.Align.CENTER)
+
+        title = Gtk.Label(label="Нет совпадений")
+        title.add_css_class("volna-filter-empty-title")
+        box.append(title)
+
+        hint = Gtk.Label(label="Попробуйте изменить запрос или режим фильтра")
+        hint.add_css_class("volna-filter-empty-hint")
+        box.append(hint)
+
+        return box
+
+    def _update_empty_state(self) -> None:
+        show = (
+            self._filter.active
+            and self._filter_match_count == 0
+            and self.model.state is ScanState.READY
+        )
+        current = self._stack.get_visible_child_name()
+        if show:
+            if current != _EMPTY_STATE_PAGE:
+                self._stack.set_visible_child_name(_EMPTY_STATE_PAGE)
+        elif current == _EMPTY_STATE_PAGE:
+            self._stack.set_visible_child_name(self._settings.view_mode.value)
 
     def _go(self, target: Path | None) -> bool:
         """Open a history target; False when that direction is unavailable."""
@@ -321,8 +407,14 @@ class DirectoryTab:
     def _load(self, path: Path) -> None:
         self._popdown_item_menu()
         self.path = path
+        # The filter belongs to the listing just left: a query typed for one
+        # directory would hide most of the next one without an explanation.
+        # The chosen mode and case flag stay, ready for the next query.
+        self._filter = self._filter.updated(text="")
+        self._filter_match_count = None
         # Collapsed groups belong to the listing just left (D11).
         self._collapsed_groups.clear()
+        self._update_empty_state()
         self.reload()
         self._active_view.reset_scroll()
         self._on_navigate(self)
@@ -487,8 +579,12 @@ class DirectoryTab:
     def _on_scan_state(self, state: ScanState, _generation: int) -> None:
         if self._closed:
             return
+        if state is not ScanState.READY:
+            # The old hit count describes the listing being replaced.
+            self._filter_match_count = None
         if state is ScanState.SCANNING:
             self._active_view.render(())
+        self._update_empty_state()
         self._on_change(self)
 
     def _changed(self, *_args: object) -> None:
@@ -507,6 +603,10 @@ class DirectoryTab:
         if self._closed:
             return False
         self._active_view.render(self._sections())
+        self._update_empty_state()
+        # The filter count is a property of this render; the window owns the
+        # label, so it gets a notification that does not re-run the status bar.
+        self._on_filter(self)
         return False
 
     def _sections(self) -> tuple[Section, ...]:
@@ -518,10 +618,14 @@ class DirectoryTab:
         support it (§12): other modes get their headers with
         ``collapsed=False``. The ungrouped strategy yields one header-less
         section, which is exactly the flat listing the views already paint.
+        The filter narrows the entries before grouping, so group captions and
+        their counters describe the hits, not the whole directory.
         """
+        entries = self._filtered_entries()
+        self._filter_match_count = len(entries) if self._filter.active else None
         strategy = strategy_for(self._settings.grouping)
         collapsible = self._settings.view_mode in COLLAPSE_MODES
-        groups = strategy.groups(self.model.entries(), now=time.time())
+        groups = strategy.groups(entries, now=time.time())
 
         return tuple(
             Section(
@@ -542,6 +646,13 @@ class DirectoryTab:
             for group in groups
         )
 
+    def _filtered_entries(self) -> list[Entry]:
+        """The model's visible entries narrowed by the active query."""
+        entries = self.model.entries()
+        if not self._filter.active:
+            return entries
+        return [entry for entry in entries if self._filter.matches(entry.name)]
+
     def _on_group_action(self, key: str, action: GroupAction) -> None:
         """Apply a group-header interaction (design/grouping.md D14)."""
         if self._closed or self._settings.view_mode not in COLLAPSE_MODES:
@@ -560,11 +671,11 @@ class DirectoryTab:
         self._schedule_refresh()
 
     def _group_keys(self) -> set[str]:
-        """Keys of the currently loaded groups; empty for a flat listing."""
+        """Keys of the currently visible groups; empty for a flat listing."""
         strategy = strategy_for(self._settings.grouping)
         return {
             group.key
-            for group in strategy.groups(self.model.entries(), now=time.time())
+            for group in strategy.groups(self._filtered_entries(), now=time.time())
             if group.key is not None
         }
 

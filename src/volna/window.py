@@ -73,6 +73,8 @@ from .files.delete import (  # noqa: E402
     delete_targets,
 )
 from .files.dialog import FileDeleteDialog  # noqa: E402
+from .filter_bar import FilterBar  # noqa: E402
+from .filtering import FilterQuery  # noqa: E402
 from .geometry import edge_at as geometry_edge_at  # noqa: E402
 from .glyph import adapt_icon, icon, icon_path  # noqa: E402
 from .journal import Journal, Level, MemoryJournalStore  # noqa: E402
@@ -1244,6 +1246,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._set_path_invalid(False)
         self._path_label.set_text(tab.location_label)
         self._refresh_tab_widget(tab)
+        self._sync_filter_controls(tab)
         self._update_nav_buttons()
         self._update_active_status()
         # The tree marks the active tab's directory on every switch and
@@ -1732,6 +1735,9 @@ class MainWindow(Gtk.ApplicationWindow):
         editor_header = hbox(0)
         editor_header.add_css_class("volna-editor-header")
         editor_header.set_size_request(-1, px(32))
+        self._filter_bar = FilterBar(self._on_filter_changed)
+        editor_header.append(self._filter_bar)
+
         self._counts_label = label("", "volna-editor-counts", ellipsize=True)
         self._counts_label.set_hexpand(True)
         self._counts_label.set_margin_start(px(12))
@@ -2352,11 +2358,18 @@ class MainWindow(Gtk.ApplicationWindow):
         self._close_action.connect("activate", self._on_close_tab_action)
         self.add_action(self._close_action)
 
+        focus_filter = Gio.SimpleAction.new("focus-filter", None)
+        focus_filter.connect("activate", self._on_focus_filter_action)
+        self.add_action(focus_filter)
+
     def _on_new_tab_action(self, *_args: object) -> None:
         self._open_tab(self._new_tab_path())
 
     def _on_close_tab_action(self, *_args: object) -> None:
         self._close_active_tab()
+
+    def _on_focus_filter_action(self, *_args: object) -> None:
+        self._filter_bar.focus()
 
     def _new_tab_path(self) -> Path:
         if self._active_tab is not None:
@@ -2372,6 +2385,7 @@ class MainWindow(Gtk.ApplicationWindow):
             path,
             on_change=self._on_tab_change,
             on_navigate=self._on_tab_navigated,
+            on_filter=self._on_tab_filter,
             view_settings=view_settings,
             capabilities=self._capabilities,
             column_widths=self._column_widths,
@@ -2417,6 +2431,7 @@ class MainWindow(Gtk.ApplicationWindow):
             else:
                 widget.remove_css_class("is-active")
         tab.ensure_loaded()
+        self._sync_filter_controls(tab)
         self._apply_density(tab.view_settings.compact)
         self._update_active_status()
         self._update_nav_buttons()
@@ -2498,6 +2513,7 @@ class MainWindow(Gtk.ApplicationWindow):
         if tab is None:
             return
         self._counts_label.set_text(format_counters(tab.model.counters()))
+        self._update_filter_count(tab)
         self._update_status_device()
         self._sync_trash_buttons()
         if is_trash_location(tab.path) and tab.model.state is ScanState.READY:
@@ -2533,6 +2549,38 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._status_label.set_text(
             _status_text(tab.model.state, trash=is_trash_location(tab.path))
+        )
+
+    # -- filter -----------------------------------------------------------
+
+    def _on_filter_changed(self, query: FilterQuery) -> None:
+        """A control in the filter bar changed: apply it to the active tab."""
+        tab = self._active_tab
+        if tab is None:
+            return
+        if tab.set_filter(
+            text=query.text,
+            mode=query.mode,
+            case_sensitive=query.case_sensitive,
+        ):
+            # The match count belongs to the next render; the folder counters
+            # stay as they are (they describe the directory, not the query).
+            self._update_filter_count(tab)
+
+    def _on_tab_filter(self, tab: DirectoryTab) -> None:
+        """The tab re-rendered its hits: update only the count label."""
+        if tab is self._active_tab:
+            self._update_filter_count(tab)
+
+    def _sync_filter_controls(self, tab: DirectoryTab) -> None:
+        """Mirror the tab's query into the toolbar after a switch or navigation."""
+        self._filter_bar.set_query(tab.filter)
+        self._update_filter_count(tab)
+
+    def _update_filter_count(self, tab: DirectoryTab) -> None:
+        counters = tab.model.counters()
+        self._filter_bar.set_match_count(
+            tab.filter_match_count, counters.folders + counters.files
         )
 
     def _sync_trash_buttons(self) -> None:

@@ -55,7 +55,7 @@ VIEWS = {
 | `#railLeft`, `#railRight` + `.rail-btn[data-action]` | рейлы |
 | `#leftPanel`, `#rightPanel`, `#rightTitle` | панели |
 | `#placesSearch`, `#tree`/`#placesList` | поиск и дерево «Места» |
-| `#filterInput`, `#filterClear`, `#editorCounts` | фильтр и счётчики |
+| `.volna-filter-entry`, `.volna-filter-case`, `.volna-filter-fuzzy`, `.volna-filter-count`, `.volna-editor-counts` | фильтр и счётчики |
 | `#band`, `#bandInner`, `#bandEmpty`, `#bandNote` | полоса контента и состояния |
 | `#detailBody`, `#detailActions`, `#btnOpen`, `#btnReveal` | инспектор и действия |
 | `#bottomWindow`, `.bw-tab[data-btab]`, `#paneOps`, `#paneLog` | нижняя панель |

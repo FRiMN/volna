@@ -14,6 +14,8 @@ import pytest
 
 pytest.importorskip("gi")
 
+from volna.filtering import MAX_NAME_LENGTH  # noqa: E402
+
 
 def _walk(widget: object) -> Iterator[object]:
     child = widget.get_first_child()
@@ -276,5 +278,18 @@ def test_filter_bar_is_the_trailing_control(gtk_display, tmp_path: Path) -> None
         header = window._filter_bar.get_parent()
         assert header is not None
         assert header.get_last_child() is window._filter_bar
+    finally:
+        _close(window)
+
+
+def test_filter_entry_caps_typed_text_at_the_maximum_name_length(
+    gtk_display, tmp_path: Path
+) -> None:
+    window = _window(tmp_path)
+    try:
+        entry = window._filter_bar.entry
+        entry.set_text("a" * (MAX_NAME_LENGTH + 1))
+        assert len(entry.get_text()) == MAX_NAME_LENGTH
+        assert entry.get_delegate().get_max_length() == MAX_NAME_LENGTH
     finally:
         _close(window)

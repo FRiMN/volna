@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from volna.filtering import FilterMode, FilterQuery, fuzzy_match, literal_match
+from volna.filtering import (
+    MAX_NAME_LENGTH,
+    FilterMode,
+    FilterQuery,
+    fuzzy_match,
+    literal_match,
+)
 
 
 def test_literal_is_one_contiguous_substring() -> None:
@@ -65,3 +71,7 @@ def test_updated_replaces_only_the_named_fields() -> None:
     assert query.updated(text="other") == FilterQuery(
         "other", FilterMode.LITERAL, False
     )
+
+
+def test_query_is_capped_at_the_maximum_name_length() -> None:
+    assert len(FilterQuery("a" * (MAX_NAME_LENGTH + 1)).text) == MAX_NAME_LENGTH

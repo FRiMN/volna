@@ -18,7 +18,7 @@ gi.require_version("Pango", "1.0")
 
 from gi.repository import Gtk, Pango  # noqa: E402
 
-from .filtering import FilterMode, FilterQuery  # noqa: E402
+from .filtering import MAX_NAME_LENGTH, FilterMode, FilterQuery  # noqa: E402
 from .size import px  # noqa: E402
 
 _FUZZY_HINT = "Нечёткое совпадение: символы запроса по порядку, как в fzf"
@@ -47,6 +47,11 @@ class FilterBar(Gtk.Box):
         self.entry = Gtk.SearchEntry()
         self.entry.add_css_class("volna-filter-entry")
         self.entry.set_placeholder_text("Фильтр…")
+        # Gtk.SearchEntry does not expose Gtk.Entry's max-length; its Editable
+        # delegate does, and that gate also truncates programmatic set_text.
+        delegate = self.entry.get_delegate()
+        if delegate is not None:
+            delegate.set_max_length(MAX_NAME_LENGTH)
         # The design asks for 200 px when there is room; the minimum lets the
         # field yield width to the trash actions in a narrow editor; the clear
         # icon then fits inside that minimum, so typing does not widen the window.

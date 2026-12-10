@@ -20,6 +20,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+# Linux caps one name at NAME_MAX bytes (255 on ext4, xfs, btrfs, ...). The
+# input is capped in characters, so this is an upper bound for any name: a
+# longer query cannot match, and the cap also bounds the fuzzy pass.
+MAX_NAME_LENGTH = 255
+
 
 class FilterMode(StrEnum):
     """How strictly a query must match a name (the fzf toggle's value)."""
@@ -42,7 +47,7 @@ class FilterQuery:
     case_sensitive: bool = False
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "text", self.text.strip())
+        object.__setattr__(self, "text", self.text.strip()[:MAX_NAME_LENGTH])
         if not isinstance(self.mode, FilterMode):
             object.__setattr__(self, "mode", FilterMode(self.mode))
 

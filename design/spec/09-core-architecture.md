@@ -158,7 +158,7 @@ class DirScanner:
 ## 10. Виртуализация и фильтр (слой UI, но контракт — отсюда)
 
 - **Виртуализация отдаётся GTK:** `Gtk.ListView`/`Gtk.GridView` создают виджеты только для видимой области. Модель синхронизируется с `Gio.ListStore` через батч-`splice`; «отрисовывать сотни тысяч строк» руками не нужно.
-- **Фильтр** (live, case-insensitive) — `Gtk.FilterListModel` с кастомным `Gtk.CustomFilter` по `name_key`; он не трогает порядок модели и не пересортировывает.
+- **Фильтр по имени** (live) — политика вкладки над `DirModel.entries()`: `FilterQuery.matches` отбирает записи до группировки, поэтому группы и их счётчики описывают отобранное. Модель и её порядок не трогаются, `Gtk.FilterListModel` остаётся у журнала, где список не группируется (design/decisions/view/name-filter.md).
 - **Выделение** — `Gtk.SingleSelection`/`MultiSelection` поверх фильтра; выбор не сбрасывается при перерисовке (контракт из [08-acceptance.md](08-acceptance.md) §4).
 - Три режима — три фабрики строк над **одним и тем же** `DirModel` (диспетчер рендера, [real-modes](../decisions/product/real-modes.md)); данные, порядок и группы общие.
 

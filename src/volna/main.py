@@ -67,6 +67,7 @@ class VolnaApplication(Gtk.Application):
         self._install_excepthook()
         self.set_accels_for_action("win.new-tab", ["<Control>t"])
         self.set_accels_for_action("win.close-tab", ["<Control>w"])
+        self.set_accels_for_action("win.focus-filter", ["<Control>f"])
         self.connect("startup", self._on_startup)
         self.connect("activate", self._on_activate)
 

@@ -320,10 +320,18 @@ class DetailsView(ListingView):
 
         self.store.splice(0, self.store.get_n_items(), rows)
 
-    def reset_scroll(self) -> None:
-        adjustment = self._scroller.get_vadjustment()
-        if adjustment is not None:
-            adjustment.set_value(0.0)
+    def _position_of_path(self, path: str) -> int | None:
+        for position in range(self.store.get_n_items()):
+            row = self.store.get_item(position)
+            if isinstance(row, ListingItem) and row.path == path:
+                return position
+
+        return None
+
+    def _scroll_to_position(self, position: int) -> None:
+        # The table's column argument comes before the flags in GTK's binding,
+        # so ``None`` names "the first visible column".
+        self._column_view.scroll_to(position, None, Gtk.ListScrollFlags.NONE)
 
     def _add_name_column(self, title: str) -> None:
         factory = Gtk.SignalListItemFactory()

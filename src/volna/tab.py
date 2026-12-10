@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from gi.repository import Gdk, GLib, Gtk
@@ -34,6 +35,7 @@ from .filetypes import DIRECTORY_MIME, mime_for
 from .filtering import FilterMode, FilterQuery
 from .history import NavigationHistory
 from .naming import location_label, tab_icon, tab_title
+from .scroll_memory import ReadingPosition, ScrollMemory, child_on_path
 from .size import px
 from .thumbnails import Thumbnailer, media_kind
 from .trash import TRASH_URI, is_trash_location
@@ -44,6 +46,24 @@ from .views.registry import VIEWS_BY_MODE
 from .widgets import dismiss_on_outside_click  # noqa: E402
 
 _EMPTY_STATE_PAGE = "filter-empty"
+
+
+@dataclass(frozen=True, slots=True)
+class _PendingScroll:
+    """What to put on screen once a loaded listing is ready.
+
+    ``position`` is the earlier reading position of the directory;
+    ``came_from`` is the folder the tab came from. It is revealed when there is
+    no position yet (the parent was never visited), when the position cannot be
+    applied (its item has gone), or when the restored place does not show it.
+    The navigation counter keeps a late scan from moving a listing the user
+    left.
+    """
+
+    path: Path
+    position: ReadingPosition | None
+    came_from: str | None
+    navigation: int
 
 
 class DirectoryTab:
@@ -164,6 +184,15 @@ class DirectoryTab:
         self._menu_shell = self._create_menu_shell()
         self._context_popover: Gtk.Popover | None = None
         self._reflow_view: ListingView | None = None
+        # Where the user was in every directory this tab has left, for the
+        # session (design/decisions/view/scroll-memory.md). Kept by the tab, not
+        # by the window: two tabs can read the same directory independently.
+        self._scroll_memory = ScrollMemory()
+        # What to put on screen once the next listing is loaded, or ``None``.
+        # The navigation counter tells a scheduled apply from an earlier
+        # navigation that it is stale: only the latest one may move the view.
+        self._pending_scroll: _PendingScroll | None = None
+        self._navigation = 0
 
         self.model.subscribe(Event.ITEM_BATCH, self._schedule_refresh)
         self.model.subscribe(Event.ORDER_CHANGED, self._schedule_refresh)
@@ -362,6 +391,7 @@ class DirectoryTab:
 
     def close(self) -> None:
         self._closed = True
+        self._active_view.cancel_scroll_restore()
         self._popdown_item_menu()
         self._controller.close()
 
@@ -413,6 +443,8 @@ class DirectoryTab:
 
     def _load(self, path: Path) -> None:
         self._popdown_item_menu()
+        source = self.path
+        self._remember_reading_position()
         self.path = path
         # The filter belongs to the listing just left: a query typed for one
         # directory would hide most of the next one without an explanation.
@@ -424,7 +456,57 @@ class DirectoryTab:
         self._update_empty_state()
         self.reload()
         self._active_view.reset_scroll()
+        # The reading position wins when the directory was visited; the folder
+        # just left is the fallback, so a parent opened from a path or the tree
+        # still shows where the tab came from.
+        self._navigation += 1
+        child = child_on_path(path, source)
+        self._pending_scroll = _PendingScroll(
+            path,
+            self._scroll_memory.position(path),
+            None if child is None else str(child),
+            self._navigation,
+        )
         self._on_navigate(self)
+
+    def _remember_reading_position(self) -> None:
+        """Store where this tab is in the listing it is about to leave."""
+        if self._closed or self.model.state is not ScanState.READY:
+            return
+
+        self._scroll_memory.remember(self.path, self._active_view.reading_position())
+
+    def _apply_pending_scroll(self) -> bool:
+        """Put the remembered position, or the folder just left, on screen."""
+        pending = self._pending_scroll
+        if pending is None:
+            return False
+
+        if self._closed:
+            self._pending_scroll = None
+            return False
+
+        if pending.navigation != self._navigation or pending.path != self.path:
+            # A later navigation owns the view now; its own apply is scheduled.
+            return False
+
+        if self.model.state is not ScanState.READY:
+            # The scan is still on its way; its READY schedules the apply
+            # again, so the pending target must survive this stale idle.
+            return False
+
+        self._pending_scroll = None
+        restored = pending.position is not None and (
+            self._active_view.restore_reading_position(
+                pending.position, also_visible=pending.came_from
+            )
+        )
+        if not restored and pending.came_from is not None:
+            self._active_view.restore_reading_position(
+                ReadingPosition(pending.came_from)
+            )
+
+        return False
 
     def _on_item_activated(self, item: ListingItem) -> None:
         if self._closed:
@@ -612,7 +694,13 @@ class DirectoryTab:
             self._filter_match_count = None
         if state is ScanState.SCANNING:
             self._active_view.render(())
-        self._update_empty_state()
+            self._update_empty_state()
+        elif state is ScanState.READY:
+            # The refresh is an idle scheduled by the last batch, so this runs
+            # after the view has painted the listing and can find its rows.
+            GLib.idle_add(self._apply_pending_scroll)
+        elif state is ScanState.ERROR:
+            self._pending_scroll = None
         self._on_change(self)
 
     def _changed(self, *_args: object) -> None:

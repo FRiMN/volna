@@ -315,10 +315,23 @@ class ColumnsView(ListingView):
         adjustment.set_value(offset)
         return False
 
-    def reset_scroll(self) -> None:
-        adjustment = self._scroller.get_hadjustment()
-        if adjustment is not None:
-            adjustment.set_value(0.0)
+    @property
+    def _scroll_axis(self) -> Gtk.Orientation:
+        return Gtk.Orientation.HORIZONTAL
+
+    def _scroll_adjustment(self) -> Gtk.Adjustment | None:
+        return self._scroller.get_hadjustment()
+
+    def _position_of_path(self, path: str) -> int | None:
+        for position in range(self.store.get_n_items()):
+            group = self.store.get_item(position)
+            if any(item.path == path for item in group.items):
+                return position
+
+        return None
+
+    def _scroll_to_position(self, position: int) -> None:
+        self._list.scroll_to(position, Gtk.ListScrollFlags.NONE)
 
     def _on_scroll(
         self, _controller: Gtk.EventControllerScroll, dx: float, dy: float

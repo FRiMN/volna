@@ -82,7 +82,6 @@
 .volna-path-btn,
 .volna-tab,
 .volna-bottom-tab,
-.volna-panel-title,
 .volna-rail-btn,
 .volna-win {
   background: transparent;
@@ -96,7 +95,6 @@
 
 .volna-icon:hover,
 .volna-view:hover,
-.volna-panel-title:hover,
 .volna-rail-btn:hover,
 .volna-win:hover {
   background-color: @volna_hover;
@@ -213,11 +211,6 @@
   background-color: @volna_bg_chrome;
   padding: 0 0.5714em;
   min-height: 2.8571em;
-}
-
-.volna-panel-title {
-  padding: 0 0.1714em;
-  min-height: 2em;
 }
 
 .volna-panel-title-label {

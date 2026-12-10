@@ -655,20 +655,30 @@ def test_places_rail_button_toggles_the_left_panel(gtk_display, tmp_path: Path) 
         _close(window)
 
 
-def test_left_panel_title_button_toggles_the_panel(gtk_display, tmp_path: Path) -> None:
+def test_left_panel_title_is_a_plain_label(gtk_display, tmp_path: Path) -> None:
+    """The header title names the section; it is not a control."""
     window = _main_window(tmp_path)
     try:
         window.present()
         _pump_seconds(0.3)
 
+        title = _by_class(window, "volna-panel-title-label")[0]
+        assert title.get_text() == "Места"
+
+        # The title is not a control: it hangs off the header band directly,
+        # with no clickable widget between it and the band, and it carries no
+        # tooltip or accessible action promising a click.
+        assert title.get_parent() is window._left_header
+        assert not title.get_has_tooltip()
+        assert _by_class(window, "volna-panel-title") == []
+
         panel = _by_class(window, "volna-panel-left")[0]
-        window._left_title_button.emit("clicked")
+        assert panel.get_mapped()
+
+        # The rail still collapses the panel; the title cannot.
+        window._places_rail_button.emit("clicked")
         _pump_seconds(0.3)
         assert not panel.get_mapped()
-
-        window._left_title_button.emit("clicked")
-        _pump_seconds(0.3)
-        assert panel.get_mapped()
     finally:
         _close(window)
 

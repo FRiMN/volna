@@ -1531,24 +1531,13 @@ class MainWindow(Gtk.ApplicationWindow):
         left.add_css_class("volna-panel-header")
         left.set_size_request(px(280), -1)
 
-        title = hbox(px(6))
-        title.append(icon("down", px(16), dim=True))
-        title_text = LEFT_SECTIONS[self._left_section]
-        self._left_title_label = label(title_text, "volna-panel-title-label")
-        title.append(self._left_title_label)
-
-        self._left_title_button = Gtk.Button()
-        self._left_title_button.add_css_class("volna-panel-title")
-        self._left_title_button.set_halign(Gtk.Align.START)
-        self._left_title_button.set_tooltip_text("Свернуть панель")
-        self._left_title_button.update_property(
-            [Gtk.AccessibleProperty.LABEL], [f"Свернуть панель «{title_text}»"]
+        # The title only names the section: collapsing the panel is the job of
+        # the rail and the hide button, so the title carries no action and no
+        # chevron promising one.
+        self._left_title_label = label(
+            LEFT_SECTIONS[self._left_section], "volna-panel-title-label"
         )
-        self._left_title_button.set_child(title)
-        self._left_title_button.connect(
-            "clicked", lambda _button: self._toggle_left_panel()
-        )
-        left.set_start_widget(self._left_title_button)
+        left.set_start_widget(self._left_title_label)
 
         left_actions = hbox(px(8))
         self._files_focus_button = icon_button(
@@ -1738,12 +1727,6 @@ class MainWindow(Gtk.ApplicationWindow):
         return workspace
 
     # -- panels ---------------------------------------------------------
-
-    def _toggle_left_panel(self) -> None:
-        open_ = not self._left_open
-        self._set_left_open(open_)
-        if open_:
-            self._sections[self._left_section].on_open(self._active_tab)
 
     def _hide_left_panel(self) -> None:
         self._set_left_open(False)
@@ -2000,9 +1983,6 @@ class MainWindow(Gtk.ApplicationWindow):
         self._left_stack.set_visible_child_name(section)
         title = LEFT_SECTIONS[section]
         self._left_title_label.set_text(title)
-        self._left_title_button.update_property(
-            [Gtk.AccessibleProperty.LABEL], [f"Свернуть панель «{title}»"]
-        )
         self._files_focus_button.set_visible(self._sections[section].shows_locate)
         self._sync_rail()
 

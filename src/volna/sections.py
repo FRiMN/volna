@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,7 +25,7 @@ from .bookmarks_panel import BookmarksPanel  # noqa: E402
 from .bookmarks_store import BookmarkStore  # noqa: E402
 from .devices import read_devices  # noqa: E402
 from .devices_panel import DevicesPanel  # noqa: E402
-from .display import LEFT_SECTIONS  # noqa: E402
+from .display import LEFT_SECTIONS, PlacesState  # noqa: E402
 from .files_panel import FilesPanel  # noqa: E402
 from .history import recent_visits  # noqa: E402
 from .history_panel import HistoryPanel  # noqa: E402
@@ -37,6 +37,9 @@ from .network import (  # noqa: E402
     volume_places,
 )
 from .network_panel import NetworkPanel  # noqa: E402
+from .places import Place  # noqa: E402
+from .places_panel import PlacesPanel  # noqa: E402
+from .places_rows import bookmark_rows, device_rows, network_rows  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
 
 _LOG = logging.getLogger("volna.sections")
@@ -89,8 +92,48 @@ class LeftSection:
 
 
 class PlacesSection(LeftSection):
-    def __init__(self) -> None:
-        super().__init__("places", Gtk.Box())
+    """The fixed «Места» registry and its optional data groups.
+
+    The registry and its order come from :mod:`volna.places`; this section
+    renders the rows the user did not hide, then the enabled groups built from
+    bookmarks, volumes and mounted network locations. The window resolves the
+    fixed places once, so they stay put for the session; the settings window
+    changes visibility and groups through :meth:`set_state`, and a bookmark
+    edit refreshes only the bookmark rows.
+    """
+
+    def __init__(
+        self,
+        places: Sequence[Place],
+        state: PlacesState,
+        on_select: Callable[[Path], None],
+        bookmarks: BookmarkBook,
+    ) -> None:
+        self.panel = PlacesPanel(places, on_select)
+        self._state = state
+        self._bookmarks = bookmarks
+        self._groups: dict[str, tuple[Place, ...]] = {}
+        super().__init__("places", self.panel.widget)
+        self.refresh(None)
+
+    def refresh(self, _tab: DirectoryTab | None) -> None:
+        """Rebuild every enabled group; disabled groups are not read at all."""
+        self._groups["bookmarks"] = bookmark_rows(self._bookmarks.items)
+        if self._state.is_group_enabled("devices"):
+            self._groups["devices"] = device_rows()
+        if self._state.is_group_enabled("network"):
+            self._groups["network"] = network_rows()
+
+        self.panel.show(self._state, self._groups)
+
+    def refresh_bookmarks(self) -> None:
+        """A bookmark was added, renamed or removed: only its rows changed."""
+        self._groups["bookmarks"] = bookmark_rows(self._bookmarks.items)
+        self.panel.show(self._state, self._groups)
+
+    def set_state(self, state: PlacesState) -> None:
+        self._state = state
+        self.refresh(None)
 
 
 class FilesSection(LeftSection):

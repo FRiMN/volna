@@ -453,6 +453,68 @@ popover.volna-menu > contents {
   font-size: 1em;
 }
 
+/* ---- left panel section «Места»: the fixed entry points (spec 04 §5,
+   design/decisions/panels/places.md). Rows match the 24 px history row; the
+   order is the registry's, settings only hide rows. */
+.volna-places-rows {
+  padding: 0.1429em 0 0.7143em;
+}
+
+.volna-places-row {
+  background: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  margin: 0 0.2857em;
+  padding: 0 0.2857em;
+  min-height: 1.7143em;
+  border-radius: 4px;
+  color: @volna_text_primary;
+  font-size: 1em;
+}
+
+.volna-places-row:hover {
+  background-color: @volna_hover;
+}
+
+.volna-places-row:focus-visible {
+  outline: 1px solid @volna_accent;
+  outline-offset: -1px;
+}
+
+.volna-places-name {
+  color: inherit;
+  font-size: 1em;
+}
+
+.volna-places-group {
+  color: @volna_text_secondary;
+  font-size: 0.9286em;
+  font-weight: 600;
+  padding: 0.8571em 0.5714em 0.2857em;
+}
+
+.volna-places-hint {
+  color: @volna_text_muted;
+  font-size: 0.8571em;
+  padding: 0 0.5714em 0.2857em;
+}
+
+.volna-places-empty {
+  padding: 1em;
+}
+
+.volna-places-empty-title {
+  color: @volna_text_primary;
+  font-size: 1em;
+  font-weight: 600;
+}
+
+.volna-places-empty-hint {
+  color: @volna_text_secondary;
+  font-size: 0.9286em;
+}
+
 /* ---- left panel section «Закладки»: two-line rows, the label over the path
    (design/decisions/panels/bookmarks.md). The current directory is filled
    like a selected row; the menu opens on a right click. */
@@ -1866,6 +1928,60 @@ window.volna-preset-dialog-window {
 .volna-settings-hint {
   color: @volna_text_muted;
   font-size: 0.8571em;
+}
+
+/* The settings window has two scopes: app-wide appearance and the «Места»
+   panel. The tab strip follows the app's tabs: secondary labels, the current
+   one primary with a 3 px accent underline. */
+.volna-settings-tabs {
+  padding: 0.5714em 1.1429em 0;
+}
+
+.volna-settings-tabs button {
+  min-height: 2.2857em;
+  padding: 0 0.5714em;
+  background: transparent;
+  background-image: none;
+  border: none;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  color: @volna_text_secondary;
+  font-size: 1em;
+}
+
+.volna-settings-tabs button:hover {
+  color: @volna_text_primary;
+}
+
+.volna-settings-tabs button:checked {
+  color: @volna_text_primary;
+  border-bottom-color: @volna_accent;
+}
+
+/* «Панель «Места»»: one check per fixed place. The list can outgrow the
+   window, so the whole content scrolls; the scroller must not paint a
+   surface of its own over the chrome background. */
+.volna-settings-scroll,
+.volna-settings-scroll viewport {
+  background: transparent;
+}
+
+.volna-settings-checks {
+  margin-top: 0.2857em;
+}
+
+.volna-settings-check {
+  min-height: 1.7143em;
+  color: @volna_text_primary;
+  font-size: 1em;
+}
+
+.volna-settings-subtitle {
+  color: @volna_text_secondary;
+  font-size: 0.8571em;
+  font-weight: 600;
+  margin-top: 0.5714em;
 }
 
 /* «Тема» in the settings window: a menu button, the same select pattern as

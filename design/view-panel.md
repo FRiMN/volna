@@ -177,6 +177,10 @@ src/volna/
     settings.py            # ViewMode, Grouping, ViewCapabilities, ViewSettings
     store.py               # SettingsPaths, SettingsDocument, ViewSettingsStore,
                            #   JsonViewSettingsStore, MemoryViewSettingsStore, create_store
+    places.py              # PlacesState: скрытые строки и группы «Мест» (panels/places.md)
+  places.py                # реестр «Мест» и необязательных групп, фиксированный порядок
+  places_rows.py           # строки групп: закладки, тома, подключённые сетевые расположения
+  places_panel.py          # рендер строк «Мест», групп и пустого состояния
   view_panel/
     __init__.py            # ViewPanel (панель — обычный модуль, не фича)
     panel.py               # триггер, поповер, композиция секций; настроек не знает
@@ -261,6 +265,7 @@ class SettingsDocument:
     view: ViewSettings | None = None
     columns: ColumnWidths = field(default_factory=ColumnWidths)   # D30
     panels: PanelState = field(default_factory=PanelState)        # D36, D36b
+    places: PlacesState = field(default_factory=PlacesState)      # panels/places
     issues: tuple[str, ...] = ()   # диагностика чтения; не сериализуется
 
 class ViewSettingsStore(Protocol):
@@ -293,7 +298,11 @@ def create_store(paths: SettingsPaths | None) -> ViewSettingsStore: ...
     "zoom": 50
   },
   "columns": {"size": 96, "date": 168},
-  "panels": {"left_open": true, "left_section": "places", "bottom_open": true}
+  "panels": {"left_open": true, "left_section": "places", "bottom_open": true},
+  "places": {
+    "hidden": [],
+    "groups": {"bookmarks": true, "devices": true, "network": true}
+  }
 }
 ```
 
@@ -335,10 +344,10 @@ class DirectoryTab:
 def _current_view_settings(self) -> ViewSettings: ...       # снимок активной вкладки
 def _update_view_settings(self, **changes) -> bool: ...     # вкладка + класс плотности
 def _apply_density(self, compact: bool) -> None: ...
-def _save_settings(self) -> None: ...                       # store.save(active.view_settings, columns, panels)
+def _save_settings(self) -> None: ...                       # store.save(active.view_settings, columns, panels, theme, …, places)
 ```
 
-`MainWindow(*, start_path, initial_settings: ViewSettings, initial_columns: ColumnWidths, initial_panels: PanelState, settings_store: ViewSettingsStore, startup_issues=())` — снимок, хранилище и диагностику чтения загружает/создаёт приложение; первый таб создаётся с `initial_settings`. Новый таб — с `active_tab.view_settings` (или `initial_settings`, если вкладок ещё нет). `DirectoryTab` получает `capabilities: ViewCapabilities` (по умолчанию `V1_CAPABILITIES`) — чтобы нормализация была в одном месте. `startup_issues` показываются одной заметкой в статусе при первом переходе вкладки в `READY`, чтобы их не затёрло «Сканирование…».
+`MainWindow(*, start_path, initial_settings: ViewSettings, initial_columns: ColumnWidths, initial_panels: PanelState, initial_places: PlacesState, places: Sequence[Place] | None, settings_store: ViewSettingsStore, startup_issues=())` — снимок, хранилище и диагностику чтения загружает/создаёт приложение; первый таб создаётся с `initial_settings`. Новый таб — с `active_tab.view_settings` (или `initial_settings`, если вкладок ещё нет). `DirectoryTab` получает `capabilities: ViewCapabilities` (по умолчанию `V1_CAPABILITIES`) — чтобы нормализация была в одном месте. `startup_issues` показываются одной заметкой в статусе при первом переходе вкладки в `READY`, чтобы их не затёрло «Сканирование…».
 
 ---
 
@@ -348,7 +357,7 @@ def _save_settings(self) -> None: ...                       # store.save(active.
 
 `SettingsPaths.default(environ)` → `$XDG_CONFIG_HOME/volna/settings.json`, иначе `~/.config/volna/settings.json`; `None`, если нет ни XDG, ни HOME → `MemoryViewSettingsStore`.
 
-- В файле — `view`, `columns` ([column-widths](decisions/view/column-widths.md)), `panels` ([panel-visibility](decisions/panels/panel-visibility.md), [active-section](decisions/panels/active-section.md)), `theme`, `file_icons` ([file-type-icons](decisions/view/file-type-icons.md)), `folder_icons` ([folder-icons](decisions/view/folder-icons.md)) и `schema_version`; будущие поля (`presets`, per-directory и т. п.) добавляются в схему без ломки: неизвестные ключи игнорируются. Файл без `panels` читается как «обе панели открыты, левая на «Местах»»; неизвестный раздел — тоже «Места». Файл без `file_icons` читается как режим по умолчанию (`types`), неизвестное значение — тоже; булево значение первой сборки читается как `types`/`own`. Файл без `folder_icons` читается как `own`.
+- В файле — `view`, `columns` ([column-widths](decisions/view/column-widths.md)), `panels` ([panel-visibility](decisions/panels/panel-visibility.md), [active-section](decisions/panels/active-section.md)), `places` ([places](decisions/panels/places.md)), `theme`, `file_icons` ([file-type-icons](decisions/view/file-type-icons.md)), `folder_icons` ([folder-icons](decisions/view/folder-icons.md)) и `schema_version`; будущие поля (`presets`, per-directory и т. п.) добавляются в схему без ломки: неизвестные ключи игнорируются. Файл без `panels` читается как «обе панели открыты, левая на «Местах»»; неизвестный раздел — тоже «Места». Файл без `file_icons` читается как режим по умолчанию (`types`), неизвестное значение — тоже; булево значение первой сборки читается как `types`/`own`. Файл без `folder_icons` читается как `own`. Файл без `places` читается как «все места видны и все группы включены»; неизвестный id в `hidden` безвреден, файл без `groups` включает все группы.
 - `schema_version > 1`: файл читаем в режиме «только чтение» — дефолты, файл не перезаписываем.
 
 ### 5.2 Атомарная запись
@@ -359,8 +368,9 @@ def _save_settings(self) -> None: ...                       # store.save(active.
 
 | Событие | Запись |
 |---|---|
-| любое изменение настроек в сессии | только в памяти |
-| закрытие окна / выход из приложения | `store.save(view активной вкладки, columns, panels)` |
+| смена темы, иконок или видимости «Мест» | сразу в файл |
+| изменение вида вкладки (режим, сортировка, …) в сессии | только в памяти |
+| закрытие окна / выход из приложения | `store.save(view активной вкладки, columns, panels, theme, file_icons, folder_icons, places)` |
 | старт без файла | ничего; файл появится при первом закрытии |
 
 При нескольких окнах в одном процессе: оба стартуют со снимком, загруженным при старте приложения, и каждое пишет свой при закрытии — last-writer-wins, приемлемо для V1 (см. §8).

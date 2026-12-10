@@ -22,6 +22,7 @@ from volna.display import (  # noqa: E402
     SIZE_MIN_WIDTH,
     ColumnWidths,
     PanelState,
+    PlacesState,
     SettingsDocument,
     Theme,
     ViewMode,
@@ -304,6 +305,7 @@ class _RecordingStore:
         theme: Theme,
         file_icons: bool = True,
         folder_icons: bool = True,
+        places: PlacesState | None = None,
     ) -> bool:
         self.saved.append((view, columns, panels, theme))
         self.saved_file_icons.append(file_icons)

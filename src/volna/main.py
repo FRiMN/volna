@@ -51,6 +51,7 @@ class VolnaApplication(Gtk.Application):
         )
         self._initial_columns = document.columns
         self._initial_panels = document.panels
+        self._initial_places = document.places
         self._initial_theme = document.theme
         self._initial_file_icons = document.file_icons
         self._initial_folder_icons = document.folder_icons
@@ -135,6 +136,7 @@ class VolnaApplication(Gtk.Application):
             initial_settings=self._initial_settings,
             initial_columns=self._initial_columns,
             initial_panels=self._initial_panels,
+            initial_places=self._initial_places,
             initial_theme=self._initial_theme,
             initial_file_icons=self._initial_file_icons,
             initial_folder_icons=self._initial_folder_icons,

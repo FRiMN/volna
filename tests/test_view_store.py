@@ -23,6 +23,7 @@ from volna.display import (
     JsonViewSettingsStore,
     MemoryViewSettingsStore,
     PanelState,
+    PlacesState,
     SettingsPaths,
     Theme,
     ViewMode,
@@ -134,6 +135,10 @@ def test_round_trip_keeps_the_full_snapshot(tmp_path: Path) -> None:
             "left_open": False,
             "left_section": "devices",
             "bottom_open": True,
+        },
+        "places": {
+            "hidden": [],
+            "groups": {"bookmarks": True, "devices": True, "network": True},
         },
     }
 
@@ -722,3 +727,71 @@ def test_invalid_utf8_degrades_to_defaults(tmp_path: Path) -> None:
 
     assert document.view is None
     assert document.issues
+
+
+def test_places_visibility_round_trips(tmp_path: Path) -> None:
+    """Hidden «Места» rows are window-level data next to the panel layout."""
+    paths = _paths(tmp_path)
+    hidden = PlacesState(hidden=frozenset({"desktop", "music"}))
+
+    assert (
+        JsonViewSettingsStore(paths).save(
+            ViewSettings(), ColumnWidths(), PanelState(), DARK, places=hidden
+        )
+        is True
+    )
+
+    assert JsonViewSettingsStore(paths).load().places == hidden
+    assert json.loads(paths.file.read_text(encoding="utf-8"))["places"] == {
+        "hidden": ["desktop", "music"],
+        "groups": {"bookmarks": True, "devices": True, "network": True},
+    }
+
+
+def test_a_file_without_places_shows_every_place_and_group(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+    _write_document(paths, {"schema_version": SCHEMA_VERSION, "view": {}})
+
+    assert JsonViewSettingsStore(paths).load().places == PlacesState()
+
+
+def test_places_groups_round_trip(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+    state = PlacesState(disabled_groups=frozenset({"network"}))
+
+    assert (
+        JsonViewSettingsStore(paths).save(
+            ViewSettings(), ColumnWidths(), PanelState(), DARK, places=state
+        )
+        is True
+    )
+
+    assert JsonViewSettingsStore(paths).load().places == state
+    assert json.loads(paths.file.read_text(encoding="utf-8"))["places"]["groups"] == {
+        "bookmarks": True,
+        "devices": True,
+        "network": False,
+    }
+
+
+@pytest.mark.parametrize("raw", ["home", ["home"], {"desktop": True}, 3])
+def test_an_unusable_places_value_reads_as_nothing_hidden(
+    tmp_path: Path, raw: object
+) -> None:
+    paths = _paths(tmp_path)
+    _write_document(paths, {"schema_version": SCHEMA_VERSION, "places": raw})
+
+    assert JsonViewSettingsStore(paths).load().places == PlacesState()
+
+
+def test_the_memory_store_keeps_hidden_places() -> None:
+    hidden = PlacesState(hidden=frozenset({"trash"}))
+    store = MemoryViewSettingsStore(places=hidden)
+
+    assert store.load().places == hidden
+
+    replacement = PlacesState()
+    assert store.save(
+        ViewSettings(), ColumnWidths(), PanelState(), DARK, places=replacement
+    )
+    assert store.load().places == replacement

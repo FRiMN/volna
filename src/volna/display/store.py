@@ -19,6 +19,7 @@ from typing import Protocol
 from .column_widths import ColumnWidths
 from .files import preserve_invalid, write_atomically
 from .panels import PanelState
+from .places import PlacesState
 from .settings import (
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
@@ -74,6 +75,9 @@ class SettingsDocument:
     # Window panel layout (visibility and the left section), also outside the
     # per-tab snapshot (D36, D36b).
     panels: PanelState = field(default_factory=PanelState)
+    # Which fixed «Места» rows are hidden. Another window-level choice outside
+    # the per-tab snapshot (design/decisions/panels/places.md).
+    places: PlacesState = field(default_factory=PlacesState)
     # «Иконки типов файлов»: which face a listing paints — our glyphs, the
     # desktop's icons for known types, or those plus the theme's generic
     # fallbacks (design/decisions/view/file-type-icons.md). An application
@@ -97,10 +101,11 @@ class ViewSettingsStore(Protocol):
         theme: Theme,
         file_icons: FileIcons = DEFAULT_FILE_ICONS,
         folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
+        places: PlacesState | None = None,
     ) -> bool:
         """Persist the last view, the column widths, the panel layout, the
-        theme and the file-icon switch; ``False`` means the caller stays in
-        memory."""
+        theme, the file-icon switches and the hidden places; ``False`` means
+        the caller stays in memory."""
         ...
 
 
@@ -116,6 +121,7 @@ class MemoryViewSettingsStore:
         theme: Theme = DEFAULT_THEME,
         file_icons: FileIcons = DEFAULT_FILE_ICONS,
         folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
+        places: PlacesState | None = None,
         issues: tuple[str, ...] = (),
     ) -> None:
         self._view = view
@@ -124,6 +130,7 @@ class MemoryViewSettingsStore:
         self._theme = theme
         self._file_icons = file_icons
         self._folder_icons = folder_icons
+        self._places = places if places is not None else PlacesState()
         self._issues = issues
 
     def load(self) -> SettingsDocument:
@@ -134,6 +141,7 @@ class MemoryViewSettingsStore:
             theme=self._theme,
             file_icons=self._file_icons,
             folder_icons=self._folder_icons,
+            places=self._places,
             issues=self._issues,
         )
 
@@ -145,6 +153,7 @@ class MemoryViewSettingsStore:
         theme: Theme,
         file_icons: FileIcons = DEFAULT_FILE_ICONS,
         folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
+        places: PlacesState | None = None,
     ) -> bool:
         self._view = view
         self._columns = columns
@@ -152,6 +161,7 @@ class MemoryViewSettingsStore:
         self._theme = theme
         self._file_icons = file_icons
         self._folder_icons = folder_icons
+        self._places = places if places is not None else PlacesState()
         return True
 
 
@@ -194,12 +204,21 @@ class JsonViewSettingsStore:
         theme: Theme,
         file_icons: FileIcons = DEFAULT_FILE_ICONS,
         folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
+        places: PlacesState | None = None,
     ) -> bool:
         if self._read_only:
             _LOG.warning("settings are read-only: %s", self._paths.file)
             return False
 
-        payload = _encode(view, columns, panels, theme, file_icons, folder_icons)
+        payload = _encode(
+            view,
+            columns,
+            panels,
+            theme,
+            file_icons,
+            folder_icons,
+            places if places is not None else PlacesState(),
+        )
         if payload == self._last_payload:
             return True
 
@@ -244,12 +263,14 @@ class JsonViewSettingsStore:
         theme = theme_from_value(raw.get("theme"))
         file_icons = file_icons_from_value(raw.get("file_icons"))
         folder_icons = folder_icons_from_value(raw.get("folder_icons"))
+        places = PlacesState.from_mapping(raw.get("places"))
         view_raw = raw.get("view")
         if not isinstance(view_raw, Mapping):
             return SettingsDocument(
                 theme=theme,
                 columns=ColumnWidths.from_mapping(raw.get("columns")),
                 panels=PanelState.from_mapping(raw.get("panels")),
+                places=places,
                 file_icons=file_icons,
                 folder_icons=folder_icons,
             )
@@ -259,6 +280,7 @@ class JsonViewSettingsStore:
             theme=theme,
             columns=ColumnWidths.from_mapping(raw.get("columns")),
             panels=PanelState.from_mapping(raw.get("panels")),
+            places=places,
             file_icons=file_icons,
             folder_icons=folder_icons,
         )
@@ -292,6 +314,7 @@ def _encode(
     theme: Theme,
     file_icons: FileIcons,
     folder_icons: FolderIcons,
+    places: PlacesState,
 ) -> str:
     document = {
         "schema_version": SCHEMA_VERSION,
@@ -301,6 +324,7 @@ def _encode(
         "view": view.to_mapping(),
         "columns": columns.to_mapping(),
         "panels": panels.to_mapping(),
+        "places": places.to_mapping(),
     }
 
     return json.dumps(document, ensure_ascii=False, indent=2) + "\n"

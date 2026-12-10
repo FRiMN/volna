@@ -22,7 +22,9 @@ from volna.display import (  # noqa: E402
     THEMES_BY_ID,
     FileIcons,
     FolderIcons,
+    PlacesState,
 )
+from volna.places import Place  # noqa: E402
 from volna.size import px  # noqa: E402
 
 
@@ -87,6 +89,44 @@ def _device_names(window: object) -> list[str]:
     return [label.get_text() for label in _by_class(window, "volna-device-name")]
 
 
+def _places_rows(window: object) -> list[object]:
+    """The fixed place rows; the optional groups have their own class."""
+    return [
+        row
+        for row in _by_class(window, "volna-places-row")
+        if not row.has_css_class("volna-places-group-row")
+    ]
+
+
+def _places_names(window: object) -> list[str]:
+    return [label.get_text() for label in _place_names(_places_rows(window))]
+
+
+def _place_group_rows(window: object) -> list[object]:
+    return _by_class(window, "volna-places-group-row")
+
+
+def _place_group_names(window: object) -> list[str]:
+    return [label.get_text() for label in _place_names(_place_group_rows(window))]
+
+
+def _place_group_titles(window: object) -> list[str]:
+    return [label.get_text() for label in _by_class(window, "volna-places-group")]
+
+
+def _place_names(rows: list[object]) -> list[object]:
+    return [label for row in rows for label in _by_class(row, "volna-places-name")]
+
+
+def _fake_places(tmp_path: Path) -> tuple[Place, ...]:
+    documents = tmp_path / "docs"
+    documents.mkdir(exist_ok=True)
+    return (
+        Place("home", "Домашняя папка", tmp_path, "home"),
+        Place("documents", "docs", documents, "folder"),
+    )
+
+
 def _network_rows(window: object) -> list[object]:
     return _by_class(window, "volna-network-row")
 
@@ -120,6 +160,8 @@ def _main_window(
     folder_icons=DEFAULT_FOLDER_ICONS,
     theme_manager=None,
     bookmark_store=None,
+    places=None,
+    places_state=None,
 ):
     from volna.display import MemoryViewSettingsStore, ViewSettings
     from volna.launch import LaunchKind, LaunchResult
@@ -139,6 +181,10 @@ def _main_window(
         extra["deleter"] = deleter
     if trash_probe is not None:
         extra["trash_probe"] = trash_probe
+    if places is not None:
+        extra["places"] = places
+    if places_state is not None:
+        extra["initial_places"] = places_state
 
     return MainWindow(
         start_path=path,
@@ -2753,6 +2799,51 @@ def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) ->
         _close(window)
 
 
+def test_settings_window_has_appearance_and_places_tabs(
+    gtk_display, tmp_path: Path
+) -> None:
+    """The long «Места» list lives on its own tab, not under the theme."""
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        _pump_seconds(0.1)
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+
+        settings = window._settings_window
+        assert settings is not None
+        tabs = settings._settings_tabs
+        assert [page.get_title() for page in tabs.get_pages()] == [
+            "Оформление",
+            "Места",
+        ]
+        assert settings._settings_switcher.get_stack() is tabs
+        assert settings._settings_switcher.get_visible()
+
+        # The appearance tab is shown first; the places switches are mapped
+        # only after switching to their tab.
+        assert tabs.get_visible_child_name() == "appearance"
+        assert settings._theme_menu.get_mapped()
+        assert not settings._place_checks["home"].get_mapped()
+
+        tabs.set_visible_child_name("places")
+        _pump_seconds(0.05)
+
+        assert tabs.get_visible_child_name() == "places"
+        assert settings._place_checks["home"].get_mapped()
+        assert not settings._theme_menu.get_mapped()
+
+        # The modeless window keeps the chosen tab when it is reopened.
+        settings.close()
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.05)
+        reopened = window._settings_window
+        assert reopened is not None
+        assert reopened._settings_tabs.get_visible_child_name() == "places"
+    finally:
+        _close(window)
+
+
 def test_switching_to_light_theme_applies_and_persists(
     gtk_display, tmp_path: Path
 ) -> None:
@@ -3980,5 +4071,204 @@ def test_the_file_icon_mode_repaints_the_listing_and_is_persisted(
         assert reopened._folder_icons is FolderIcons.THEME
         assert reopened._folder_icons_select.value.get_text() == FolderIcons.THEME.label
         assert reopened._folder_icons_select.hint.get_text() == FolderIcons.THEME.hint
+    finally:
+        _close(window)
+
+
+def test_the_places_panel_lists_the_registry_in_order(
+    gtk_display, tmp_path: Path
+) -> None:
+    places = _fake_places(tmp_path)
+    window = _main_window(tmp_path, places=places)
+    try:
+        assert window._left_stack.get_visible_child_name() == "places"
+        assert _places_names(window) == ["Домашняя папка", "docs"]
+        assert len(_places_rows(window)) == 2
+    finally:
+        _close(window)
+
+
+def test_a_place_row_navigates_the_active_tab(gtk_display, tmp_path: Path) -> None:
+    places = _fake_places(tmp_path)
+    window = _main_window(tmp_path, places=places)
+    try:
+        _places_rows(window)[1].emit("clicked")
+
+        assert window._active_tab.path == places[1].path
+    finally:
+        _close(window)
+
+
+def test_stored_hidden_places_start_hidden(gtk_display, tmp_path: Path) -> None:
+    places = _fake_places(tmp_path)
+    window = _main_window(
+        tmp_path,
+        places=places,
+        places_state=PlacesState(hidden=frozenset({"documents"})),
+    )
+    try:
+        assert _places_names(window) == ["Домашняя папка"]
+    finally:
+        _close(window)
+
+
+def test_settings_hide_a_place_at_once_and_persist_it(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.display import MemoryViewSettingsStore
+
+    places = _fake_places(tmp_path)
+    store = MemoryViewSettingsStore()
+    window = _main_window(tmp_path, places=places, settings_store=store)
+    try:
+        window.present()
+        _pump_seconds(0.1)
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+
+        settings = window._settings_window
+        assert settings is not None
+        settings._settings_tabs.set_visible_child_name("places")
+        _pump_seconds(0.05)
+        assert list(settings._place_checks) == ["home", "documents"]
+        assert all(check.get_active() for check in settings._place_checks.values())
+
+        settings._place_checks["documents"].set_active(False)
+        _pump_seconds(0.05)
+
+        assert _places_names(window) == ["Домашняя папка"]
+        hidden = PlacesState(hidden=frozenset({"documents"}))
+        assert window._places_state == hidden
+        assert store.load().places == hidden
+
+        # The modeless window reopens with the stored state, not its initial one.
+        settings.close()
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.05)
+        reopened = window._settings_window
+        assert reopened is not None
+        assert reopened._place_checks["documents"].get_active() is False
+
+        reopened._place_checks["documents"].set_active(True)
+        _pump_seconds(0.05)
+
+        assert _places_names(window) == ["Домашняя папка", "docs"]
+        assert store.load().places == PlacesState()
+    finally:
+        _close(window)
+
+
+def _patch_place_groups(monkeypatch, tmp_path: Path) -> tuple[Place, Place]:
+    """Deterministic devices and network rows for the «Места» group tests."""
+    import volna.sections as sections_mod
+
+    device = Place("device:/", "Диск", tmp_path, "drive")
+    network = Place("network:/share", "share", tmp_path / "share", "network")
+    monkeypatch.setattr(sections_mod, "device_rows", lambda: (device,))
+    monkeypatch.setattr(sections_mod, "network_rows", lambda: (network,))
+    return device, network
+
+
+def test_places_groups_render_bookmarks_devices_and_network(
+    gtk_display, tmp_path: Path, monkeypatch
+) -> None:
+    from volna.bookmarks import Bookmark
+    from volna.bookmarks_store import MemoryBookmarkStore
+
+    _patch_place_groups(monkeypatch, tmp_path)
+    documents = tmp_path / "docs"
+    documents.mkdir()
+    store = MemoryBookmarkStore((Bookmark(documents, "Проект"),))
+
+    window = _main_window(
+        tmp_path,
+        places=_fake_places(tmp_path),
+        bookmark_store=store,
+    )
+    try:
+        assert _place_group_titles(window) == ["Закладки", "Устройства", "Сеть"]
+        assert _place_group_names(window) == ["Проект", "Диск", "share"]
+        # The fixed places stay above the groups.
+        assert _places_names(window) == ["Домашняя папка", "docs"]
+    finally:
+        _close(window)
+
+
+def test_settings_switch_a_place_group_off_and_persist(
+    gtk_display, tmp_path: Path, monkeypatch
+) -> None:
+    from volna.display import MemoryViewSettingsStore
+
+    _patch_place_groups(monkeypatch, tmp_path)
+    store = MemoryViewSettingsStore()
+    window = _main_window(
+        tmp_path,
+        places=_fake_places(tmp_path),
+        settings_store=store,
+    )
+    try:
+        window.present()
+        _pump_seconds(0.1)
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+
+        settings = window._settings_window
+        assert settings is not None
+        settings._settings_tabs.set_visible_child_name("places")
+        _pump_seconds(0.05)
+        assert list(settings._group_checks) == ["bookmarks", "devices", "network"]
+        assert all(check.get_active() for check in settings._group_checks.values())
+
+        settings._group_checks["devices"].set_active(False)
+        _pump_seconds(0.05)
+
+        assert _place_group_titles(window) == ["Закладки", "Сеть"]
+        assert "Диск" not in _place_group_names(window)
+        assert not store.load().places.is_group_enabled("devices")
+
+        settings.close()
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.05)
+        reopened = window._settings_window
+        assert reopened is not None
+        assert reopened._group_checks["devices"].get_active() is False
+
+        reopened._group_checks["devices"].set_active(True)
+        _pump_seconds(0.05)
+
+        assert _place_group_titles(window) == ["Закладки", "Устройства", "Сеть"]
+        assert store.load().places.is_group_enabled("devices")
+    finally:
+        _close(window)
+
+
+def test_a_new_bookmark_appears_in_the_places_group(
+    gtk_display, tmp_path: Path, monkeypatch
+) -> None:
+    from volna.bookmarks_store import MemoryBookmarkStore
+
+    _patch_place_groups(monkeypatch, tmp_path)
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+
+    window = _main_window(
+        tmp_path,
+        places=_fake_places(tmp_path),
+        bookmark_store=MemoryBookmarkStore(),
+    )
+    try:
+        window._toggle_bookmark(first)
+        _pump_seconds(0.05)
+        assert _place_group_names(window)[0] == "first"
+
+        window._toggle_bookmark(second)
+        _pump_seconds(0.05)
+        assert _place_group_names(window)[:2] == ["first", "second"]
+
+        window._toggle_bookmark(first)
+        _pump_seconds(0.05)
+        assert _place_group_names(window)[0] == "second"
     finally:
         _close(window)

@@ -6,13 +6,15 @@ status: "accepted"
 area: "view"
 aliases: []
 amends: ["view/folder-icons", "view/folder-thumbnails"]
-amended_by: []
+amended_by: ["view/folder-face"]
 supersedes: []
 superseded_by: []
 related: ["design/decisions/view/folder-icons.md", "design/decisions/view/folder-thumbnails.md", "design/decisions/view/thumbnails.md", "design/spec/02-design-tokens.md"]
 ---
 
 # Коллаж папки поверх иконки темы: рисуется в рендере, а не запекается в кэш
+
+**Статус:** механизм распространён на «Свои иконки» и папочный кэш удалён — [folder-face](folder-face.md).
 
 - **Контекст:** когда папки берут иконку из темы ([folder-icons](folder-icons.md)), превью папки не должно оставаться коллажем на нашей синей подложке: рядом с иконкой темы это два разных лица. Запекать тему в текстуру нельзя без тематического кэша: иконка темы — объект дисплея, папочный воркер считает без GTK ([folder-thumbnails](folder-thumbnails.md), R-HOST-CHROME), а общий freedesktop-кэш не знает темы и отдаст наш композит Dolphin и Files. При этом карточки коллажа — это те же превью детей, которые сервис уже генерирует и кэширует.
 

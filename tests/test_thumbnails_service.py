@@ -462,46 +462,30 @@ def _folder_with_images(tmp_path: Path, count: int) -> Path:
     return folder
 
 
-def test_a_folder_preview_is_composed_and_cached(gtk_display, tmp_path: Path) -> None:
-    from volna.thumbnails import Thumbnailer, ThumbnailSize
+def test_a_folder_job_delivers_cards_and_writes_no_collage(
+    gtk_display, tmp_path: Path
+) -> None:
+    """A folder result is the child textures, not a baked picture.
+
+    Faces are drawn by the view over a background, so there is nothing to
+    store: the shared cache must not grow a folder entry
+    (design/decisions/view/folder-face.md).
+    """
+    from volna.thumbnails import FolderPreview, Thumbnailer, ThumbnailSize
 
     folder = _folder_with_images(tmp_path, 2)
     mtime = folder.stat().st_mtime
     cache = _cache(tmp_path)
-    delivered: list[Any] = []
+    delivered: list[FolderPreview] = []
     thumbnailer = Thumbnailer(cache)
     try:
         thumbnailer.request_folder(str(folder), mtime, 60, delivered.append)
         assert _pump_until(lambda: bool(delivered))
-    finally:
-        thumbnailer.close()
 
-    assert delivered[0].get_width() == 60
-    found = cache.lookup(str(folder), mtime, ThumbnailSize.NORMAL)
-    assert found is not None
-    assert found.tags["Thumb::Volna::FolderVersion"] == "3"
-    assert thumbnailer.lookup_folder(str(folder), mtime, 60) is not None
-
-
-def test_a_folder_face_carries_the_child_textures(gtk_display, tmp_path: Path) -> None:
-    """The face is the same job's result: composite plus the cards it used."""
-    from volna.thumbnails import FolderPreview, Thumbnailer
-
-    folder = _folder_with_images(tmp_path, 2)
-    mtime = folder.stat().st_mtime
-    delivered: list[FolderPreview] = []
-    thumbnailer = Thumbnailer(_cache(tmp_path))
-    try:
-        thumbnailer.request_folder_face(str(folder), mtime, 60, delivered.append)
-        assert _pump_until(lambda: bool(delivered))
-
-        preview = delivered[0]
-        assert preview.texture.get_width() == 60
-        assert 1 <= len(preview.cards) <= 2
-        assert all(card.get_width() > 0 for card in preview.cards)
-        assert thumbnailer.lookup_folder_face(str(folder), mtime, 60) is preview
-        # The composite stays available for «Свои иконки» and the shared cache.
-        assert thumbnailer.lookup_folder(str(folder), mtime, 60) is not None
+        assert 1 <= len(delivered[0].cards) <= 2
+        assert all(card.get_width() > 0 for card in delivered[0].cards)
+        assert thumbnailer.lookup_folder(str(folder), mtime, 60) is delivered[0]
+        assert cache.lookup(str(folder), mtime, ThumbnailSize.NORMAL) is None
     finally:
         thumbnailer.close()
 
@@ -516,18 +500,18 @@ def test_a_folder_face_is_not_served_after_invalidation(
     delivered: list[Any] = []
     thumbnailer = Thumbnailer(_cache(tmp_path))
     try:
-        thumbnailer.request_folder_face(str(folder), mtime, 60, delivered.append)
+        thumbnailer.request_folder(str(folder), mtime, 60, delivered.append)
         assert _pump_until(lambda: bool(delivered))
-        assert thumbnailer.lookup_folder_face(str(folder), mtime, 60) is not None
+        assert thumbnailer.lookup_folder(str(folder), mtime, 60) is not None
 
         # A child preview appeared: the cards' folder is stale.
         thumbnailer._invalidate_folder(str(folder))
-        assert thumbnailer.lookup_folder_face(str(folder), mtime, 60) is None
+        assert thumbnailer.lookup_folder(str(folder), mtime, 60) is None
     finally:
         thumbnailer.close()
 
 
-def test_composite_and_face_viewers_share_one_job(
+def test_two_viewers_share_one_folder_scan(
     gtk_display, tmp_path: Path, monkeypatch
 ) -> None:
     from volna.thumbnails import Thumbnailer
@@ -544,19 +528,18 @@ def test_composite_and_face_viewers_share_one_job(
 
     monkeypatch.setattr(ServiceThumbnailer, "_render_folder", counting)
 
-    composites: list[Any] = []
-    faces: list[Any] = []
+    first: list[Any] = []
+    second: list[Any] = []
     thumbnailer = Thumbnailer(_cache(tmp_path))
     try:
-        thumbnailer.request_folder(str(folder), mtime, 60, composites.append)
-        thumbnailer.request_folder_face(str(folder), mtime, 60, faces.append)
-        assert _pump_until(lambda: bool(composites) and bool(faces))
+        thumbnailer.request_folder(str(folder), mtime, 60, first.append)
+        thumbnailer.request_folder(str(folder), mtime, 60, second.append)
+        assert _pump_until(lambda: bool(first) and bool(second))
     finally:
         thumbnailer.close()
 
     assert len(rendered) == 1, "one folder must be scanned once for both viewers"
-    assert composites[0].get_width() == 60
-    assert faces[0].texture is composites[0]
+    assert first[0] is second[0]
 
 
 def test_a_theme_folder_face_is_drawn_over_the_icon(
@@ -580,12 +563,10 @@ def test_a_theme_folder_face_is_drawn_over_the_icon(
         mtime=mtime,
         mime=DIRECTORY_MIME,
     )
-    Gtk = _gtk()
-    image = Gtk.Image()
-    image.set_pixel_size(60)
+    image = _image()
     thumbnailer = Thumbnailer(_cache(tmp_path))
     try:
-        show(image, entry, thumbnailer, size=60)
+        show(image, entry, thumbnailer, size=px(60))
         assert _pump_until(lambda: isinstance(image.get_paintable(), FolderFace))
 
         face = image.get_paintable()
@@ -596,99 +577,31 @@ def test_a_theme_folder_face_is_drawn_over_the_icon(
         thumbnailer.close()
 
 
-def test_a_legacy_volna_folder_collage_is_not_trusted(
+def test_an_own_folder_face_is_drawn_over_our_backplate(
     gtk_display, tmp_path: Path
 ) -> None:
-    """The previous collage layout must not survive in the shared cache."""
-    from volna.thumbnails import (
-        ThumbnailCache,
-        Thumbnailer,
-        thumbnail_hash,
-        thumbnail_uri,
-    )
+    """«Свои иконки» uses the same face, only the background differs."""
+    from volna.thumbnails import Thumbnailer
+    from volna.views.folder_face import FolderFace
+    from volna.views.item import ListingItem
+    from volna.views.preview import show
 
-    folder = tmp_path / "album"
-    folder.mkdir()
+    folder = _folder_with_images(tmp_path, 2)
     mtime = folder.stat().st_mtime
-    uri = thumbnail_uri(str(folder))
-    assert uri is not None
-    root = tmp_path / "cache"
-    (root / "normal").mkdir(parents=True)
-    (root / "normal" / f"{thumbnail_hash(uri)}.png").write_bytes(
-        _thumbnail_bytes(uri, mtime, extra={"Software": "volna"})
+    entry = ListingItem(
+        "album", str(folder), "—", "01.01.2026 00:00", True, mtime=mtime
     )
-
-    thumbnailer = Thumbnailer(ThumbnailCache(root))
+    image = _image()
+    thumbnailer = Thumbnailer(_cache(tmp_path))
     try:
-        assert thumbnailer.lookup_folder(str(folder), mtime, 60) is None
+        show(image, entry, thumbnailer, size=px(60))
+        assert _pump_until(lambda: isinstance(image.get_paintable(), FolderFace))
+
+        face = image.get_paintable()
+        assert isinstance(face, FolderFace)
+        assert len(face.cards) >= 1
     finally:
         thumbnailer.close()
-
-
-def test_a_foreign_folder_entry_is_not_trusted(gtk_display, tmp_path: Path) -> None:
-    """A folder collage from Dolphin encodes another layout; ours must win."""
-    from volna.thumbnails import (
-        ThumbnailCache,
-        Thumbnailer,
-        thumbnail_hash,
-        thumbnail_uri,
-    )
-
-    folder = tmp_path / "album"
-    folder.mkdir()
-    mtime = folder.stat().st_mtime
-    uri = thumbnail_uri(str(folder))
-    assert uri is not None
-    root = tmp_path / "cache"
-    (root / "normal").mkdir(parents=True)
-    (root / "normal" / f"{thumbnail_hash(uri)}.png").write_bytes(
-        _thumbnail_bytes(uri, mtime)
-    )
-
-    thumbnailer = Thumbnailer(ThumbnailCache(root))
-    try:
-        assert thumbnailer.lookup_folder(str(folder), mtime, 60) is None
-    finally:
-        thumbnailer.close()
-
-
-def test_a_warm_folder_cache_needs_no_scan(
-    gtk_display, tmp_path: Path, monkeypatch
-) -> None:
-    from volna.thumbnails import (
-        ThumbnailCache,
-        Thumbnailer,
-        thumbnail_hash,
-        thumbnail_uri,
-    )
-
-    folder = tmp_path / "album"
-    folder.mkdir()
-    mtime = folder.stat().st_mtime
-    uri = thumbnail_uri(str(folder))
-    assert uri is not None
-    root = tmp_path / "cache"
-    (root / "normal").mkdir(parents=True)
-    (root / "normal" / f"{thumbnail_hash(uri)}.png").write_bytes(
-        _thumbnail_bytes(
-            uri,
-            mtime,
-            extra={"Software": "volna", "Thumb::Volna::FolderVersion": "3"},
-        )
-    )
-    monkeypatch.setattr(
-        "volna.thumbnails.service.scan_folder",
-        lambda *_args, **_kwargs: pytest.fail("a warm cache must not scan"),
-    )
-
-    thumbnailer = Thumbnailer(ThumbnailCache(root))
-    try:
-        found = thumbnailer.lookup_folder(str(folder), mtime, 60)
-    finally:
-        thumbnailer.close()
-
-    assert found is not None
-    assert (found.get_width(), found.get_height()) == (60, 60)
 
 
 def test_an_empty_folder_is_not_a_journal_error(gtk_display, tmp_path: Path) -> None:
@@ -807,33 +720,8 @@ def test_folder_generation_is_capped_at_two(gtk_display, tmp_path: Path) -> None
         for index in range(6)
     ]
     assert sum(found is not None for found in cached) == 2
-    assert cache.lookup(str(folder), mtime, ThumbnailSize.NORMAL) is not None
-
-
-def test_a_partial_folder_collage_stays_out_of_the_shared_cache(
-    gtk_display, tmp_path: Path
-) -> None:
-    from volna.thumbnails import Thumbnailer, ThumbnailSize
-
-    folder = tmp_path / "mixed"
-    folder.mkdir()
-    _image_file(folder / "one.png")
-    _image_file(folder / "two.png")
-    (folder / "clip.mp4").write_bytes(b"\x00" * 32)
-    for index, name in enumerate(("one.png", "two.png", "clip.mp4")):
-        os.utime(folder / name, (1_700_000_000 + index,) * 2)
-
-    mtime = folder.stat().st_mtime
-    cache = _cache(tmp_path)
-    delivered: list[Any] = []
-    thumbnailer = Thumbnailer(cache)
-    try:
-        thumbnailer.request_folder(str(folder), mtime, 60, delivered.append)
-        assert _pump_until(lambda: bool(delivered))
-        assert cache.lookup(str(folder), mtime, ThumbnailSize.NORMAL) is None
-        assert thumbnailer.lookup_folder(str(folder), mtime, 60) is not None
-    finally:
-        thumbnailer.close()
+    # The face is drawn from the cards: no folder entry of our own.
+    assert cache.lookup(str(folder), mtime, ThumbnailSize.NORMAL) is None
 
 
 def test_a_child_preview_invalidates_the_parent_collage(
@@ -999,24 +887,34 @@ def test_the_glyph_is_shown_before_the_folder_preview(gtk_display) -> None:
     assert fake.requests == []
     assert fake.folder_requests[0][1] == px(60)
 
-    preview_texture = _texture()
-    fake.folder_requests[0][2](preview_texture)
+    from volna.thumbnails import FolderPreview
+    from volna.views.folder_face import FolderFace
 
-    assert image.get_paintable() is preview_texture
+    preview_texture = _texture()
+    fake.folder_requests[0][2](FolderPreview((preview_texture,)))
+
+    face = image.get_paintable()
+    assert isinstance(face, FolderFace)
+    assert face.cards == (preview_texture,)
 
 
 def test_a_warm_folder_cache_replaces_the_glyph_without_a_request(
     gtk_display,
 ) -> None:
+    from volna.thumbnails import FolderPreview
     from volna.views import preview
+    from volna.views.folder_face import FolderFace
 
     fake = _FakeThumbnailer()
-    fake.folder_hit = _texture()
+    card = _texture()
+    fake.folder_hit = FolderPreview((card,))
     image = _image()
 
     preview.show(image, _folder_item("/tmp/album"), fake, size=px(60))
 
-    assert image.get_paintable() is fake.folder_hit
+    face = image.get_paintable()
+    assert isinstance(face, FolderFace)
+    assert face.cards == (card,)
     assert fake.folder_requests == []
 
 
@@ -1032,7 +930,12 @@ def test_a_recycled_row_cancels_the_folder_ticket(gtk_display) -> None:
     preview.show(image, _folder_item("/tmp/second"), fake, size=px(60))
 
     assert first[3].cancelled
-    first[2](late)
+    from volna.thumbnails import FolderPreview
+    from volna.views.folder_face import FolderFace
+
+    first[2](FolderPreview((late,)))
+    face = image.get_paintable()
+    assert not isinstance(face, FolderFace) or face.cards != (late,)
     assert image.get_paintable() is not late
 
 
@@ -1049,8 +952,10 @@ def test_a_folder_preview_keeps_the_tile_size(gtk_display) -> None:
         thumbnails=None,
     )
 
+    from volna.thumbnails import FolderPreview
+
     fake = _FakeThumbnailer()
-    fake.folder_hit = _square_texture(px(60))
+    fake.folder_hit = FolderPreview((_square_texture(px(60)),))
     with_preview = icons._make_tile()
     icons._fill_tile(
         with_preview, _folder_item("/tmp/album"), full_names=False, thumbnails=fake

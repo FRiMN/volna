@@ -1,8 +1,7 @@
-"""Folder scanning and collage composition — no window required.
+"""Folder scanning: which children a folder face may show — no window needed.
 
-The scanner is pure filesystem policy; the composer is GdkPixbuf only. Both are
-tested away from the views so the rules that decide what a folder preview shows
-can be read and changed on their own.
+The scanner is pure filesystem policy, tested away from the views so the rules
+that decide what a folder preview shows can be read and changed on their own.
 """
 
 from __future__ import annotations
@@ -164,101 +163,3 @@ def test_a_child_whose_stat_fails_is_skipped(monkeypatch) -> None:
 def test_an_unreadable_directory_raises(tmp_path: Path) -> None:
     with pytest.raises(OSError):
         scan_folder(str(tmp_path / "missing"))
-
-
-# -- the composer ------------------------------------------------------------
-
-
-def _gdkpixbuf():
-    import gi
-
-    gi.require_version("GdkPixbuf", "2.0")
-    from gi.repository import GdkPixbuf
-
-    return GdkPixbuf
-
-
-def _solid(size: int, rgba: int):
-    return _solid_rect(size, size, rgba)
-
-
-def _solid_rect(width: int, height: int, rgba: int):
-    GdkPixbuf = _gdkpixbuf()
-    pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, width, height)
-    pixbuf.fill(rgba)
-    return pixbuf
-
-
-def _pixel(pixbuf, x: int, y: int) -> tuple[int, ...]:
-    data = pixbuf.get_pixels()
-    channels = pixbuf.get_n_channels()
-    offset = y * pixbuf.get_rowstride() + x * channels
-    return tuple(data[offset : offset + channels])
-
-
-def test_the_collage_is_a_square_on_a_folder_backplate() -> None:
-    from volna.thumbnails.compose import BACKPLATE_PATH, compose_folder
-
-    assert BACKPLATE_PATH.is_file()
-    canvas = compose_folder([_solid(64, 0xFF0000FF)], 128)
-
-    assert canvas is not None
-    assert (canvas.get_width(), canvas.get_height()) == (128, 128)
-    # The front panel keeps the image, the tab above it is the folder's own
-    # light blue; the folder is the backplate, not a badge over the photo.
-    center = _pixel(canvas, 64, 64)
-    tab = _pixel(canvas, 24, 16)
-    assert center[:3] == (255, 0, 0)
-    assert tab[:3] == (0x7F, 0xB2, 0xEC)
-
-
-@pytest.mark.parametrize("count", [1, 2])
-def test_every_count_keeps_the_square_and_the_backplate(count: int) -> None:
-    from volna.thumbnails.compose import compose_folder
-
-    colors = [0xFF0000FF, 0x00FF00FF, 0x0000FFFF]
-    images = [_solid(16, color) for color in colors[:count]]
-    canvas = compose_folder(images, 96)
-
-    assert canvas is not None
-    assert (canvas.get_width(), canvas.get_height()) == (96, 96)
-    assert _pixel(canvas, 16, 12)[:3] == (0x7F, 0xB2, 0xEC)
-
-
-def test_two_cards_show_two_whole_images() -> None:
-    from volna.thumbnails.compose import compose_folder
-
-    canvas = compose_folder(
-        [_solid(32, 0xFF0000FF), _solid(32, 0x00FF00FF)],
-        128,
-    )
-
-    assert canvas is not None
-    # Two tall cards, both filled; the folder's own blue remains around them.
-    assert _pixel(canvas, 40, 70)[:3] == (255, 0, 0)
-    assert _pixel(canvas, 88, 70)[:3] == (0, 255, 0)
-    assert _pixel(canvas, 20, 32)[:3] == (0x4A, 0x88, 0xD8)
-
-
-def test_a_portrait_card_is_not_cropped_to_a_strip() -> None:
-    from volna.thumbnails.compose import compose_folder
-
-    portrait = _solid_rect(20, 200, 0xFF0000FF)
-    GdkPixbuf = _gdkpixbuf()
-    blue = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 20, 100)
-    blue.fill(0x0000FFFF)
-    blue.copy_area(0, 0, 20, 100, portrait, 0, 100)
-
-    canvas = compose_folder([portrait], 128)
-
-    assert canvas is not None
-    # Both ends of the portrait survive the fit; a cover crop would lose one.
-    assert _pixel(canvas, 64, 35)[:3] == (255, 0, 0)
-    assert _pixel(canvas, 64, 107)[:3] == (0, 0, 255)
-
-
-def test_no_images_or_no_size_is_no_collage() -> None:
-    from volna.thumbnails.compose import compose_folder
-
-    assert compose_folder([], 128) is None
-    assert compose_folder([_solid(16, 0xFF0000FF)], 0) is None

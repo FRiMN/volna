@@ -1,34 +1,72 @@
-"""A folder face drawn at paint time: the theme icon plus child previews.
+"""A folder face drawn at paint time: a folder background plus child previews.
 
-«Свои иконки» paints a texture that the thumbnail service has already
-composed on our own folder backplate and cached. With the desktop theme's
-folder icon there is nothing to cache: the background is the theme's icon and
-the cards are the same child previews the service would have composed, so the
-view draws both into the slot at snapshot time
-(design/decisions/view/folder-preview-over-theme.md).
+Both folder modes use this widget: the background is our own backplate
+(«Свои иконки») or the desktop theme's folder icon («Иконки из темы»), and the
+cards are the child previews the thumbnail service hands back. Nothing is baked
+into a texture, so there is no folder collage in the shared cache and the theme
+is always current (design/decisions/view/folder-face.md).
 
-The theme icon says nothing about where its front panel is, so the cards go
-into a fixed inset measured as fractions of the slot. That is a guess, not
-geometry read from the icon; :data:`PANEL` is the one place to tune it.
+A theme icon says nothing about where its front panel is, so the cards go into
+a fixed inset measured as fractions of the slot. That is a guess, not geometry
+read from the icon; :data:`PANEL` is the one place to tune it. Our own
+backplate uses the same inset for both.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
+gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Graphene", "1.0")
 
-from gi.repository import Gdk, GObject, Graphene, Gtk  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, GLib, GObject, Graphene, Gtk  # noqa: E402
 
-# The cards' inset, as fractions of the slot. Chosen for the flat folder
-# shapes of Adwaita, Breeze and Mint-Y: the tab stays visible above, the
-# folder border stays visible around the cards.
+# The cards' inset, as fractions of the slot. A theme icon declares no front
+# panel, so this is a guess tuned for the flat folder shapes of Adwaita, Breeze
+# and Mint-Y: the tab stays visible above, the border stays visible around the
+# cards. Our own backplate has a known panel and uses its exact fractions.
 PANEL: tuple[float, float, float, float] = (0.16, 0.34, 0.68, 0.44)
+BACKPLATE_PANEL: tuple[float, float, float, float] = (
+    2.2 / 16.0,
+    3.8 / 16.0,
+    11.6 / 16.0,
+    10.2 / 16.0,
+)
 GAP = 0.02
+
+# «Свои иконки»: the same backplate the old baked collage used. Loaded at the
+# device size and cached by (slot, scale); the face scales it to the slot.
+BACKPLATE_PATH = Path(__file__).resolve().parent.parent / "icons" / "preview-folder.svg"
+_BACKPLATES: dict[tuple[int, int], Gdk.Texture] = {}
+_BACKPLATE_LIMIT = 8
+
+
+def folder_backplate(size: int, scale: int = 1) -> Gdk.Texture | None:
+    """Our folder drawing as a paintable, or ``None`` when it cannot load."""
+    key = (max(1, size), max(1, scale))
+    found = _BACKPLATES.get(key)
+    if found is not None:
+        return found
+
+    pixels = key[0] * key[1]
+    try:
+        pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+            str(BACKPLATE_PATH), pixels, pixels, True
+        )
+    except (GLib.Error, OSError):
+        return None
+
+    texture = Gdk.Texture.new_for_pixbuf(pixbuf)
+    _BACKPLATES[key] = texture
+    while len(_BACKPLATES) > _BACKPLATE_LIMIT:
+        _BACKPLATES.pop(next(iter(_BACKPLATES)))
+
+    return texture
 
 
 class FolderFace(GObject.Object, Gdk.Paintable):
@@ -41,11 +79,13 @@ class FolderFace(GObject.Object, Gdk.Paintable):
         background: Gdk.Paintable,
         cards: Sequence[Gdk.Texture],
         size: int,
+        panel: tuple[float, float, float, float] = PANEL,
     ) -> None:
         super().__init__()
         self._background = background
         self._cards = tuple(cards[:2])
         self._size = max(1, size)
+        self._panel = panel
 
     @property
     def cards(self) -> tuple[Gdk.Texture, ...]:
@@ -56,7 +96,7 @@ class FolderFace(GObject.Object, Gdk.Paintable):
         self._background.snapshot(snapshot, width, height)
 
         gap = max(1.0, width * GAP)
-        cells = _cells(len(self._cards), _panel(width, height), gap)
+        cells = _cells(len(self._cards), _panel(width, height, self._panel), gap)
         for card, (x, y, cell_width, cell_height) in zip(
             self._cards, cells, strict=True
         ):
@@ -89,10 +129,14 @@ class FolderFace(GObject.Object, Gdk.Paintable):
         return Gdk.PaintableFlags.SIZE | Gdk.PaintableFlags.CONTENTS
 
 
-def _panel(width: float, height: float) -> tuple[float, float, float, float]:
-    x = width * PANEL[0]
-    y = height * PANEL[1]
-    return x, y, width * PANEL[2], height * PANEL[3]
+def _panel(
+    width: float,
+    height: float,
+    fractions: tuple[float, float, float, float] = PANEL,
+) -> tuple[float, float, float, float]:
+    x = width * fractions[0]
+    y = height * fractions[1]
+    return x, y, width * fractions[2], height * fractions[3]
 
 
 def _cells(

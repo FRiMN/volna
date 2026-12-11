@@ -2381,7 +2381,9 @@ class MainWindow(Gtk.ApplicationWindow):
             label = self._rail_tooltip(section)
             button.set_tooltip_text(label)
             button.update_property([Gtk.AccessibleProperty.LABEL], [label])
-            if section == self._left_section:
+            # The section keeps its page in the hidden stack, but a hidden panel
+            # has nothing selected: the icon is active only while it is open.
+            if section == self._left_section and self._left_open:
                 button.add_css_class("is-active")
             else:
                 button.remove_css_class("is-active")

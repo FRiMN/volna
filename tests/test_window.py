@@ -700,6 +700,31 @@ def test_left_panel_hides_and_returns_with_its_rail_button(
         _close(window)
 
 
+def test_a_hidden_left_panel_clears_the_rail_selection(
+    gtk_display, tmp_path: Path
+) -> None:
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        _pump_seconds(0.3)
+        assert window._places_rail_button.has_css_class("is-active")
+
+        window._left_hide_button.emit("clicked")
+        _pump_seconds(0.3)
+
+        assert not any(
+            button.has_css_class("is-active")
+            for button in window._rail_buttons.values()
+        )
+
+        window._places_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+
+        assert window._places_rail_button.has_css_class("is-active")
+    finally:
+        _close(window)
+
+
 def test_places_rail_button_toggles_the_left_panel(gtk_display, tmp_path: Path) -> None:
     window = _main_window(tmp_path)
     try:
@@ -1706,7 +1731,7 @@ def test_panel_layout_survives_a_restart(gtk_display, tmp_path: Path) -> None:
         assert (
             _by_class(second, "volna-panel-title-label")[0].get_text() == "Устройства"
         )
-        assert second._devices_rail_button.has_css_class("is-active")
+        assert not second._devices_rail_button.has_css_class("is-active")
         assert (
             second._devices_rail_button.get_tooltip_text()
             == "Показать панель «Устройства»"

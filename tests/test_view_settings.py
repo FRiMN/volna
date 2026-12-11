@@ -162,22 +162,19 @@ def test_a_schema_one_zoom_migrates_to_the_percent_ladder() -> None:
     assert ViewSettings.from_mapping({"zoom": 100}, legacy_zoom=True).zoom == 120
 
 
-def test_a_legacy_dense_layout_migrates_to_90_percent() -> None:
-    """``compact: true`` wins over the old zoom: only the flag was applied."""
-    assert ViewSettings.from_mapping({"compact": True}, legacy_zoom=True).zoom == 90
-    assert ViewSettings.from_mapping({"compact": 1}, legacy_zoom=True).zoom == 90
+def test_compact_is_ignored_in_a_schema_one_document() -> None:
+    """The density flag is removed; no compatibility mapping is kept."""
+    assert ViewSettings.from_mapping({"compact": True}, legacy_zoom=True).zoom == 100
+    assert ViewSettings.from_mapping({"compact": 1}, legacy_zoom=True).zoom == 100
     assert (
         ViewSettings.from_mapping({"compact": True, "zoom": 85}, legacy_zoom=True).zoom
-        == 90
+        == 110
     )
 
 
 def test_a_legacy_zoom_between_the_old_steps_snaps_to_the_new_ladder() -> None:
     # Old 85 was 114 %; the nearest percent step is 110.
-    assert (
-        ViewSettings.from_mapping({"compact": False, "zoom": 85}, legacy_zoom=True).zoom
-        == 110
-    )
+    assert ViewSettings.from_mapping({"zoom": 85}, legacy_zoom=True).zoom == 110
 
 
 def test_compact_is_not_written_back() -> None:

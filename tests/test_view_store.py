@@ -578,7 +578,7 @@ def test_broken_field_falls_back_while_others_survive(tmp_path: Path) -> None:
 
 
 def test_a_schema_one_view_migrates_to_percent_zoom(tmp_path: Path) -> None:
-    """The old 0..100 ladder becomes 80..120 %; ``compact`` still wins as 90 %."""
+    """The old 0..100 ladder becomes 80..120 %; ``compact`` has no effect."""
     paths = _paths(tmp_path)
     _write_document(
         paths,
@@ -591,7 +591,7 @@ def test_a_schema_one_view_migrates_to_percent_zoom(tmp_path: Path) -> None:
     view = JsonViewSettingsStore(paths).load().view
 
     assert view is not None
-    assert view.zoom == 90
+    assert view.zoom == 100
 
 
 def test_a_schema_one_zoom_without_density_keeps_its_percent(tmp_path: Path) -> None:
@@ -600,7 +600,7 @@ def test_a_schema_one_zoom_without_density_keeps_its_percent(tmp_path: Path) -> 
         paths,
         {
             "schema_version": 1,
-            "view": {"view_mode": "icons", "compact": False, "zoom": 75},
+            "view": {"view_mode": "icons", "zoom": 75},
         },
     )
 

@@ -447,12 +447,9 @@ def _read_zoom(raw: Mapping[object, object], default: int, *, legacy: bool) -> i
     if not legacy:
         return _zoom(raw.get("zoom"), default)
 
-    # Schema 1 always carried both keys, but only the density flag was ever
-    # applied; a zoom stored before the slider existed was not a user choice,
-    # so the flag wins when it is on.
+    # Only the zoom scale changed. The removed ``compact`` flag is not
+    # migrated: the dense layout is gone and its preference has no successor.
     old = max(0, min(100, _zoom_number(raw.get("zoom"), 50)))
-    if _bool(raw.get("compact"), False):
-        old = 25
 
     return legacy_zoom_percent(old)
 

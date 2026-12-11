@@ -308,7 +308,7 @@ def test_store_never_writes_builtin_presets(tmp_path: Path) -> None:
     assert document == {"schema_version": 2, "presets": []}
 
 
-def test_a_legacy_dense_preset_migrates_to_the_zoom_ladder(tmp_path: Path) -> None:
+def test_a_legacy_compact_preset_is_read_without_it(tmp_path: Path) -> None:
     paths = _paths(tmp_path)
     paths.directory.mkdir(parents=True)
     (paths.directory / "presets.json").write_text(
@@ -329,7 +329,7 @@ def test_a_legacy_dense_preset_migrates_to_the_zoom_ladder(tmp_path: Path) -> No
 
     document = JsonPresetStore(paths).load()
 
-    assert document.presets[0].settings.zoom == 90
+    assert document.presets[0].settings.zoom == 100
 
 
 def test_missing_file_loads_no_presets(tmp_path: Path) -> None:

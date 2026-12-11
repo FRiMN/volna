@@ -33,6 +33,7 @@
 
 @define-color volna_error #db5c5c;
 @define-color volna_warning_text #f2c55c;
+@define-color volna_success #57965c;
 
 @define-color volna_bar_track #3c3f44;
 @define-color volna_scrollbar #5b5d5f;

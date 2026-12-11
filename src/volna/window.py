@@ -26,7 +26,9 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from collections import deque
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass
 from enum import Enum
 from functools import partial
 from pathlib import Path
@@ -74,6 +76,7 @@ from .files.delete import (  # noqa: E402
     DeleteTarget,
     delete_summary,
     delete_targets,
+    delete_title,
 )
 from .files.dialog import FileDeleteDialog  # noqa: E402
 from .filter_bar import FilterBar  # noqa: E402
@@ -84,6 +87,8 @@ from .journal import Journal, Level, MemoryJournalStore  # noqa: E402
 from .journal_panel import JournalPanel  # noqa: E402
 from .launch import Launcher, LaunchKind  # noqa: E402
 from .launch import activate as launch_entry  # noqa: E402
+from .operations import Operation, OperationBook, OperationState  # noqa: E402
+from .operations_panel import OperationsPanel  # noqa: E402
 from .places import Place, read_places  # noqa: E402
 from .sections import (  # noqa: E402
     BookmarksSection,
@@ -109,6 +114,7 @@ from .trash.restore import (  # noqa: E402
     original_path,
     restore_summary,
     restore_targets,
+    restore_title,
 )
 from .view_panel import ViewPanel  # noqa: E402
 from .view_panel.preset_dialogs import (  # noqa: E402
@@ -140,6 +146,25 @@ _LOG = logging.getLogger("volna.window")
 class _TrashJob(Enum):
     RESTORE = "restore"
     EMPTY = "empty"
+
+
+@dataclass(frozen=True, slots=True)
+class _DeleteRequest:
+    """One queued delete: the operation row and the work it stands for."""
+
+    operation_id: int
+    targets: tuple[DeleteTarget, ...]
+    directory: Path
+    permanent: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _RestoreRequest:
+    """One queued restore: the operation row and the trash tab that asked."""
+
+    operation_id: int
+    targets: tuple[RestoreTarget, ...]
+    source_tab: DirectoryTab | None
 
 
 def _downloads_path() -> Path:
@@ -515,6 +540,12 @@ class MainWindow(Gtk.ApplicationWindow):
         self._journal_panel = JournalPanel(
             self._journal, parent=self, on_message=self._show_status_note
         )
+        # Operations outlive one status note: the bottom panel lists the
+        # delete queue while the status bar keeps its single-line result.
+        self._operations = OperationBook()
+        self._operations_panel = OperationsPanel(self._operations)
+        self._delete_queue: deque[_DeleteRequest] = deque()
+        self._restore_queue: deque[_RestoreRequest] = deque()
         self._bottom_view = "ops"
 
         self._install_actions()
@@ -1179,7 +1210,7 @@ class MainWindow(Gtk.ApplicationWindow):
     ) -> None:
         """A tab's item menu asks to delete; confirm the irreversible path."""
         source = self._active_tab
-        if source is None or self._file_job or not items:
+        if source is None or not items:
             return
         if is_trash_location(source.path):
             return
@@ -1213,35 +1244,70 @@ class MainWindow(Gtk.ApplicationWindow):
         directory: Path,
         permanent: bool,
     ) -> None:
-        if self._file_job or self._closing:
+        """Queue one delete as an operation; a second request waits its turn."""
+        if self._closing or not targets:
             return
 
+        queued = tuple(targets)
+        operation = self._operations.add(
+            "trash",
+            delete_title(queued),
+            total=len(queued),
+            detail=os.fspath(directory),
+        )
+        self._delete_queue.append(
+            _DeleteRequest(operation.id, queued, directory, permanent)
+        )
+        self._pump_delete_queue()
+
+    def _pump_delete_queue(self) -> None:
+        if self._file_job or self._closing or not self._delete_queue:
+            return
+
+        request = self._delete_queue.popleft()
         self._file_job = True
+        self._operations.start(request.operation_id)
         self._update_active_status()
         threading.Thread(
             target=self._run_delete,
-            args=(tuple(targets), directory, permanent),
+            args=(request,),
             name="volna-delete",
             daemon=True,
         ).start()
 
-    def _run_delete(
-        self,
-        targets: tuple[DeleteTarget, ...],
-        directory: Path,
-        permanent: bool,
-    ) -> None:
-        try:
-            results = tuple(self._deleter(targets, directory, permanent))
-        except Exception as exc:  # noqa: BLE001 — becomes a failed result
-            _LOG.exception("delete failed")
-            results = tuple(
-                DeleteResult(target, DeleteKind.FAILED, str(exc)) for target in targets
-            )
-        GLib.idle_add(self._on_delete_done, results, directory, permanent)
+    def _run_delete(self, request: _DeleteRequest) -> None:
+        """Delete one target at a time so the row's counter can move."""
+        results: list[DeleteResult] = []
+        for index, target in enumerate(request.targets, start=1):
+            try:
+                results.extend(
+                    self._deleter(
+                        (target,),
+                        request.directory,
+                        request.permanent,
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 — one target, not the batch
+                _LOG.exception("delete failed")
+                results.append(DeleteResult(target, DeleteKind.FAILED, str(exc)))
+            GLib.idle_add(self._on_operation_progress, request.operation_id, index)
+
+        GLib.idle_add(
+            self._on_delete_done,
+            request.operation_id,
+            tuple(results),
+            request.directory,
+            request.permanent,
+        )
+
+    def _on_operation_progress(self, operation_id: int, done: int) -> bool:
+        if not self._closing:
+            self._operations.progress(operation_id, done)
+        return False
 
     def _on_delete_done(
         self,
+        operation_id: int,
         results: Sequence[DeleteResult],
         directory: Path,
         permanent: bool,
@@ -1274,11 +1340,36 @@ class MainWindow(Gtk.ApplicationWindow):
                     result.error or "",
                 )
 
+        self._finish_delete_operation(operation_id, results, permanent)
         if not permanent:
             self._start_trash_probe()
         self._file_note = note
+        self._pump_delete_queue()
         self._update_active_status()
         return False
+
+    def _finish_delete_operation(
+        self,
+        operation_id: int,
+        results: Sequence[DeleteResult],
+        permanent: bool,
+    ) -> None:
+        failures = [result for result in results if not result.done]
+        if not results:
+            state = OperationState.FAILED
+            status = "Не удалось"
+        elif not failures:
+            state = OperationState.DONE
+            status = "Удалено" if permanent else "В корзину"
+        elif len(failures) < len(results):
+            state = OperationState.PARTIAL
+            status = "Частично"
+        else:
+            state = OperationState.FAILED
+            status = "Не удалось"
+
+        detail = "\n".join(result.error or "" for result in failures if result.error)
+        self._operations.finish(operation_id, state, status=status, detail=detail)
 
     def _record_scan_error(self, tab: DirectoryTab, error: BaseException) -> None:
         """One failed read is one journal row; the status bar stays generic."""
@@ -2340,9 +2431,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._bottom_open = open_
         self._bottom_revealer.set_reveal_child(open_)
-        self._journal_panel.controls.set_visible(
-            open_ and self._bottom_view == "journal"
-        )
+        self._sync_bottom_actions()
 
         glyph, text = self._bottom_toggle_state()
         self._bottom_toggle.set_child(icon(glyph, px(16)))
@@ -2471,12 +2560,20 @@ class MainWindow(Gtk.ApplicationWindow):
         actions = hbox(px(8))
         actions.set_margin_end(px(6))
         actions.append(controls)
+        self._clear_ops_button = icon_button(
+            "trash",
+            "Очистить завершённые",
+            self._on_clear_operations,
+            size=px(28),
+            icon_size=px(16),
+            extra_class="volna-op-clear",
+        )
+        actions.append(self._clear_ops_button)
         glyph, text = self._bottom_toggle_state()
         self._bottom_toggle = icon_button(glyph, text, self._toggle_bottom_panel)
         actions.append(self._bottom_toggle)
-        self._bottom_more = icon_stub("more", tooltip="Действия")
-        actions.append(self._bottom_more)
         header.set_end_widget(actions)
+        self._sync_bottom_actions()
 
         content = Gtk.Stack()
         content.add_css_class("volna-bottom-content")
@@ -2484,6 +2581,8 @@ class MainWindow(Gtk.ApplicationWindow):
         content.add_named(self._operations_pane(), "ops")
         content.add_named(self._journal_panel.widget, "journal")
         content.set_visible_child_name(self._bottom_view)
+        self._operations.subscribe(self._on_operations_changed)
+        self._on_operations_changed("", None)
 
         self._bottom_stack = content
         self._bottom_content = content
@@ -2516,23 +2615,30 @@ class MainWindow(Gtk.ApplicationWindow):
                 else:
                     button.remove_css_class("is-active")
             self._bottom_stack.set_visible_child_name(view)
-            self._bottom_more.set_visible(view != "journal")
 
         if not self._bottom_open:
             # Choosing a tab is a request for its content, not just a label:
             # a collapsed panel opens instead of switching invisibly.
             self._set_bottom_open(True)
         else:
-            self._journal_panel.controls.set_visible(self._bottom_view == "journal")
+            self._sync_bottom_actions()
         if self._bottom_view == "journal":
             self._journal_panel.activate()
 
+    def _sync_bottom_actions(self) -> None:
+        """Show each tab's own header actions; a collapsed panel shows neither."""
+        journal = self._bottom_open and self._bottom_view == "journal"
+        self._journal_panel.controls.set_visible(journal)
+        self._clear_ops_button.set_visible(self._bottom_open and not journal)
+
+    def _on_clear_operations(self) -> None:
+        self._operations.clear_finished()
+
+    def _on_operations_changed(self, _kind: str, _operation: Operation | None) -> None:
+        self._clear_ops_button.set_sensitive(self._operations.has_finished)
+
     def _operations_pane(self) -> Gtk.Widget:
-        pane = Gtk.CenterBox()
-        hint = label("Операций пока нет.", "volna-journal-empty")
-        hint.set_halign(Gtk.Align.CENTER)
-        pane.set_center_widget(hint)
-        return pane
+        return self._operations_panel.widget
 
     def _statusbar(self) -> Gtk.Box:
         status = hbox(px(12))
@@ -2827,9 +2933,7 @@ class MainWindow(Gtk.ApplicationWindow):
     def _restore_all(self) -> None:
         """The editor-header action: every item in the trash, hidden included."""
         tab = self._active_tab
-        if tab is None or not is_trash_location(tab.path):
-            return
-        if self._trash_job is not None:
+        if tab is None or not is_trash_location(tab.path) or self._closing:
             return
         if tab.model.state is not ScanState.READY:
             return
@@ -2852,7 +2956,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _request_restore(self, items: Sequence[ListingItem]) -> None:
         """A tab's item context menu asks for a restore; confirm first."""
-        if self._trash_job is not None or not items:
+        if self._closing or not items:
             return
 
         targets = tuple(
@@ -2873,7 +2977,7 @@ class MainWindow(Gtk.ApplicationWindow):
         hidden: int = 0,
         bulk: bool = False,
     ) -> None:
-        if self._trash_job is not None or not targets:
+        if self._closing or not targets:
             return
 
         invalid = sum(1 for target in targets if original_path(target.origin) is None)
@@ -2897,36 +3001,57 @@ class MainWindow(Gtk.ApplicationWindow):
         )
 
     def _start_restore(self, targets: Sequence[RestoreTarget]) -> None:
-        if self._trash_job is not None:
+        """Queue one restore; a second request waits its turn."""
+        if self._closing or not targets:
             return
 
+        queued = tuple(targets)
+        operation = self._operations.add(
+            "back",
+            restore_title(queued),
+            total=len(queued),
+        )
+        self._restore_queue.append(
+            _RestoreRequest(operation.id, queued, self._active_tab)
+        )
+        self._pump_restore_queue()
+
+    def _pump_restore_queue(self) -> None:
+        if self._trash_job is not None or self._closing or not self._restore_queue:
+            return
+
+        request = self._restore_queue.popleft()
         self._trash_job = _TrashJob.RESTORE
+        self._operations.start(request.operation_id)
         self._update_active_status()
-        source_tab = self._active_tab
         threading.Thread(
             target=self._run_restore,
-            args=(tuple(targets), source_tab),
+            args=(request,),
             name="volna-restore",
             daemon=True,
         ).start()
 
-    def _run_restore(
-        self,
-        targets: tuple[RestoreTarget, ...],
-        source_tab: DirectoryTab | None,
-    ) -> None:
-        try:
-            results = tuple(self._restorer(targets))
-        except Exception as exc:  # noqa: BLE001 — becomes a failed result
-            _LOG.exception("restore failed")
-            results = tuple(
-                RestoreResult(target, RestoreOutcome.FAILED, str(exc))
-                for target in targets
-            )
-        GLib.idle_add(self._on_restore_done, results, source_tab)
+    def _run_restore(self, request: _RestoreRequest) -> None:
+        """Restore one target at a time so the row's counter can move."""
+        results: list[RestoreResult] = []
+        for index, target in enumerate(request.targets, start=1):
+            try:
+                results.extend(self._restorer((target,)))
+            except Exception as exc:  # noqa: BLE001 — one target, not the batch
+                _LOG.exception("restore failed")
+                results.append(RestoreResult(target, RestoreOutcome.FAILED, str(exc)))
+            GLib.idle_add(self._on_operation_progress, request.operation_id, index)
+
+        GLib.idle_add(
+            self._on_restore_done,
+            request.operation_id,
+            tuple(results),
+            request.source_tab,
+        )
 
     def _on_restore_done(
         self,
+        operation_id: int,
         results: Sequence[RestoreResult],
         source_tab: DirectoryTab | None,
     ) -> bool:
@@ -2957,7 +3082,8 @@ class MainWindow(Gtk.ApplicationWindow):
         detail = ""
         if len(results) == 1 and failures:
             detail = failures[0].error or ""
-        self._journal.record(level, "trash", restore_summary(results), detail)
+        note = restore_summary(results)
+        self._journal.record(level, "trash", note, detail)
         if len(results) > 1:
             for result in failures:
                 self._journal.record(
@@ -2967,10 +3093,38 @@ class MainWindow(Gtk.ApplicationWindow):
                     result.error or "",
                 )
 
-        self._trash_note = restore_summary(results)
+        self._finish_restore_operation(operation_id, results, note)
+        self._trash_note = note
+        self._pump_restore_queue()
         self._update_active_status()
         self._start_trash_probe()
         return False
+
+    def _finish_restore_operation(
+        self,
+        operation_id: int,
+        results: Sequence[RestoreResult],
+        note: str,
+    ) -> None:
+        failures = [result for result in results if not result.restored]
+        if not results:
+            state = OperationState.FAILED
+            status = "Не удалось"
+        elif not failures:
+            state = OperationState.DONE
+            status = "Готово"
+        elif len(failures) < len(results):
+            state = OperationState.PARTIAL
+            status = "Частично"
+        else:
+            state = OperationState.FAILED
+            status = "Не удалось"
+
+        detail = note
+        reasons = "\n".join(result.error or "" for result in failures if result.error)
+        if reasons:
+            detail = f"{detail}\n{reasons}"
+        self._operations.finish(operation_id, state, status=status, detail=detail)
 
     def _empty_all(self) -> None:
         """The editor-header action: delete every trashed object permanently."""
@@ -3003,18 +3157,21 @@ class MainWindow(Gtk.ApplicationWindow):
         self._empty_dialog.open(on_confirm=self._start_empty)
 
     def _start_empty(self) -> None:
-        if self._trash_job is not None:
+        if self._trash_job is not None or self._closing:
             return
 
+        operation = self._operations.add("trash", "Очистка корзины", total=1)
         self._trash_job = _TrashJob.EMPTY
+        self._operations.start(operation.id)
         self._update_active_status()
         threading.Thread(
             target=self._run_empty,
+            args=(operation.id,),
             name="volna-empty-trash",
             daemon=True,
         ).start()
 
-    def _run_empty(self) -> None:
+    def _run_empty(self, operation_id: int) -> None:
         results: tuple[EmptyResult, ...] | None
         failure = ""
         try:
@@ -3035,10 +3192,11 @@ class MainWindow(Gtk.ApplicationWindow):
                 )
             note = empty_summary(results)
 
-        GLib.idle_add(self._on_empty_done, note, results, failure)
+        GLib.idle_add(self._on_empty_done, operation_id, note, results, failure)
 
     def _on_empty_done(
         self,
+        operation_id: int,
         note: str,
         results: Sequence[EmptyResult] | None,
         failure: str = "",
@@ -3074,10 +3232,45 @@ class MainWindow(Gtk.ApplicationWindow):
                         result.error or "",
                     )
 
+        self._finish_empty_operation(operation_id, note, results, failure)
         self._trash_note = note
+        self._pump_restore_queue()
         self._update_active_status()
         self._start_trash_probe()
         return False
+
+    def _finish_empty_operation(
+        self,
+        operation_id: int,
+        note: str,
+        results: Sequence[EmptyResult] | None,
+        failure: str,
+    ) -> None:
+        if results is None:
+            self._operations.finish(
+                operation_id,
+                OperationState.FAILED,
+                status="Не удалось",
+                detail=failure or note,
+            )
+            return
+
+        failures = [result for result in results if not result.removed]
+        if not failures:
+            state = OperationState.DONE
+            status = "Готово"
+        elif len(failures) < len(results):
+            state = OperationState.PARTIAL
+            status = "Частично"
+        else:
+            state = OperationState.FAILED
+            status = "Не удалось"
+
+        detail = note
+        reasons = "\n".join(result.error or "" for result in failures if result.error)
+        if reasons:
+            detail = f"{detail}\n{reasons}"
+        self._operations.finish(operation_id, state, status=status, detail=detail)
 
     def _update_status_device(self) -> None:
         """Show the active directory's filesystem: free space and device node."""

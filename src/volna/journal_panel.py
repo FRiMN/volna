@@ -25,6 +25,7 @@ from .dialogs import dialog_button, dialog_card, escape_cancels  # noqa: E402
 from .glyph import icon  # noqa: E402
 from .journal import Event, Journal, Level, source_label  # noqa: E402
 from .size import px  # noqa: E402
+from .text import plural  # noqa: E402
 from .widgets import dismiss_on_outside_click, hbox, icon_button, label, vbox  # noqa: E402
 
 _LEVEL_TEXT = {
@@ -183,23 +184,12 @@ class _LevelsMenu(Gtk.MenuButton):
                 self.remove_css_class("volna-journal-levels-on")
 
 
-def _plural(count: int, one: str, few: str, many: str) -> str:
-    """Russian plural form for a count, e.g. ``3 события``."""
-    if count % 10 == 1 and count % 100 != 11:
-        word = one
-    elif 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:
-        word = few
-    else:
-        word = many
-    return f"{count} {word}"
-
-
 def _events_text(count: int) -> str:
-    return _plural(count, "событие", "события", "событий")
+    return plural(count, "событие", "события", "событий")
 
 
 def _errors_text(count: int) -> str:
-    return _plural(count, "ошибка", "ошибки", "ошибок")
+    return plural(count, "ошибка", "ошибки", "ошибок")
 
 
 class JournalRow(GObject.Object):

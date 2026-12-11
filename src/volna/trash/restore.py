@@ -27,6 +27,8 @@ gi.require_version("Gio", "2.0")
 
 from gi.repository import Gio, GLib  # noqa: E402
 
+from ..text import plural  # noqa: E402
+
 _LOG = logging.getLogger("volna.restore")
 
 _CONTROL = str.maketrans({code: f"\\x{code:02x}" for code in (*range(0x20), 0x7F)})
@@ -85,6 +87,13 @@ def original_path(raw: str | None) -> Path | None:
 def restore_targets(targets: Iterable[RestoreTarget]) -> tuple[RestoreResult, ...]:
     """Restore every target in order; one failure does not stop the rest."""
     return tuple(restore_target(target) for target in targets)
+
+
+def restore_title(targets: Sequence[RestoreTarget]) -> str:
+    """The operation row's name: one item by name, a set by its count."""
+    if len(targets) == 1:
+        return f"Восстановление {display_path(targets[0].name)}"
+    return f"Восстановление: {plural(len(targets), 'объект', 'объекта', 'объектов')}"
 
 
 def restore_summary(results: Sequence[RestoreResult]) -> str:

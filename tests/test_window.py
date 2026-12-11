@@ -6,6 +6,7 @@ when Xvfb or GTK4 is unavailable.
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -1620,6 +1621,30 @@ def test_bottom_panel_collapses_to_its_header(gtk_display, tmp_path: Path) -> No
         _close(window)
 
 
+def test_many_operations_scroll_without_growing_the_bottom(
+    gtk_display, tmp_path: Path
+) -> None:
+    """A vexpand child leaked through compute_expand once; keep the 180 px band."""
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        _pump_seconds(0.3)
+        bottom = _by_class(window, "volna-bottom")[0]
+        content = _by_class(window, "volna-bottom-content")[0]
+        height = bottom.get_height()
+
+        for index in range(12):
+            window._operations.add("trash", f"Удаление объекта {index}", total=1)
+        _pump_seconds(0.3)
+
+        assert content.get_height() == px(140)
+        assert bottom.get_height() == height
+        assert window._operations.has_finished is False
+        assert not window._clear_ops_button.get_sensitive()
+    finally:
+        _close(window)
+
+
 def test_panel_layout_survives_a_restart(gtk_display, tmp_path: Path) -> None:
     """The next start reopens the panels and their section as left (D36, D36b)."""
     from volna.display import JsonViewSettingsStore, SettingsPaths, ViewSettings
@@ -3129,6 +3154,7 @@ def test_restore_all_confirms_and_restores_every_item(
     gtk_display, tmp_path: Path
 ) -> None:
     from volna.core import ScanState
+    from volna.operations import OperationState
     from volna.trash.restore import RestoreOutcome, RestoreResult
 
     trash = tmp_path / "trash"
@@ -3167,16 +3193,26 @@ def test_restore_all_confirms_and_restores_every_item(
         _dialog_button(window._restore_dialog.widget, "Восстановить всё").emit(
             "clicked"
         )
-        assert _pump_until(lambda: bool(calls))
-        assert {target.name for target in calls[0]} == {"a.txt", "b.txt", ".hidden"}
+        assert _pump_until(lambda: len(calls) == 3)
+        assert {target.name for call in calls for target in call} == {
+            "a.txt",
+            "b.txt",
+            ".hidden",
+        }
         assert _pump_until(lambda: _status_text(window) == "Восстановлено: 3")
         assert not window._restore_dialog.is_open
+        operations = window._operations_panel.rows
+        assert len(operations) == 1
+        assert operations[0].operation.state is OperationState.DONE
+        assert operations[0].operation.title == "Восстановление: 3 объекта"
+        assert operations[0]._status.get_text() == "Готово"
     finally:
         _close(window)
 
 
 def test_context_menu_restores_one_item(gtk_display, tmp_path: Path) -> None:
     from volna.core import ScanState
+    from volna.operations import OperationState
     from volna.trash.restore import RestoreOutcome, RestoreResult
 
     trash = tmp_path / "trash"
@@ -3221,7 +3257,75 @@ def test_context_menu_restores_one_item(gtk_display, tmp_path: Path) -> None:
         assert _pump_until(lambda: bool(calls))
         assert calls[0][0].name == "a.txt"
         assert _pump_until(lambda: _status_text(window) == "Восстановлено: a.txt")
+        operations = window._operations_panel.rows
+        assert len(operations) == 1
+        assert operations[0].operation.state is OperationState.DONE
+        assert operations[0].operation.title == "Восстановление a.txt"
+        assert operations[0]._status.get_text() == "Готово"
     finally:
+        _close(window)
+
+
+def test_a_second_restore_waits_in_the_operations_queue(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.core import ScanState
+    from volna.operations import OperationState
+    from volna.trash.restore import RestoreOutcome, RestoreResult, RestoreTarget
+
+    trash = tmp_path / "trash"
+    trash.mkdir()
+    (trash / "a.txt").write_text("a")
+    (trash / "b.txt").write_text("b")
+    calls: list[str] = []
+    release_first = threading.Event()
+    release_second = threading.Event()
+
+    def restorer(targets):
+        name = targets[0].name
+        calls.append(name)
+        (release_first if len(calls) == 1 else release_second).wait(5)
+        return tuple(
+            RestoreResult(target, RestoreOutcome.RESTORED) for target in targets
+        )
+
+    window = _main_window(tmp_path, trash_uri=trash.as_uri(), restorer=restorer)
+    try:
+        window.present()
+        window._trash_rail_button.emit("clicked")
+        tab = window._active_tab
+        assert tab is not None
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+
+        targets = tuple(
+            RestoreTarget(
+                uri=(trash / name).as_uri(),
+                name=name,
+                origin=str(tmp_path / "restored" / name),
+            )
+            for name in ("a.txt", "b.txt")
+        )
+        window._start_restore((targets[0],))
+        window._start_restore((targets[1],))
+
+        assert _pump_until(lambda: len(window._operations_panel.rows) == 2)
+        first, second = window._operations_panel.rows
+        assert first.operation.state is OperationState.RUNNING
+        assert second.operation.state is OperationState.QUEUED
+        assert second._status.get_text() == "В очереди"
+        assert calls == ["a.txt"]
+
+        release_first.set()
+        assert _pump_until(lambda: first.operation.state is OperationState.DONE)
+        assert _pump_until(lambda: second.operation.state is OperationState.RUNNING)
+        assert calls == ["a.txt", "b.txt"]
+
+        release_second.set()
+        assert _pump_until(lambda: second.operation.state is OperationState.DONE)
+        assert second._status.get_text() == "Готово"
+    finally:
+        release_first.set()
+        release_second.set()
         _close(window)
 
 
@@ -3356,6 +3460,7 @@ def test_empty_trash_confirms_and_removes_every_item(
     gtk_display, tmp_path: Path
 ) -> None:
     from volna.core import ScanState
+    from volna.operations import OperationState
 
     start = tmp_path / "start"
     start.mkdir()
@@ -3398,6 +3503,11 @@ def test_empty_trash_confirms_and_removes_every_item(
         assert not window._empty_dialog.is_open
         assert not window._empty_trash_button.get_sensitive()
         assert _pump_until(lambda: _trash_icon_name(window) == "trash.svg")
+        operations = window._operations_panel.rows
+        assert len(operations) == 1
+        assert operations[0].operation.state is OperationState.DONE
+        assert operations[0].operation.title == "Очистка корзины"
+        assert operations[0]._status.get_text() == "Готово"
     finally:
         _close(window)
 
@@ -3527,18 +3637,21 @@ def test_a_failed_launch_lands_in_the_journal(gtk_display, tmp_path: Path) -> No
         assert events[0].message == "Не удалось открыть: report.pdf"
         assert events[0].detail == f"{target}: no default application"
 
+        assert window._clear_ops_button.get_visible()
         window._bottom_tab_buttons["journal"].emit("clicked")
         _pump_seconds(0.2)
 
         panel = window._journal_panel
         assert window._bottom_stack.get_visible_child_name() == "journal"
         assert panel.controls.get_visible()
+        assert not window._clear_ops_button.get_visible()
         assert panel._rows.get_n_items() == 1
         assert panel._count_label.get_text() == "1 событие · 1 ошибка"
 
         window._bottom_toggle.emit("clicked")
         _pump_seconds(0.2)
         assert not panel.controls.get_visible()
+        assert not window._clear_ops_button.get_visible()
         window._bottom_toggle.emit("clicked")
         _pump_seconds(0.2)
         assert panel.controls.get_visible()
@@ -3554,6 +3667,7 @@ def test_a_failed_launch_lands_in_the_journal(gtk_display, tmp_path: Path) -> No
         window._bottom_tab_buttons["ops"].emit("clicked")
         _pump_seconds(0.2)
         assert not panel.controls.get_visible()
+        assert window._clear_ops_button.get_visible()
         assert window._bottom_stack.get_visible_child_name() == "ops"
     finally:
         _close(window)
@@ -3805,6 +3919,106 @@ def test_shift_context_menu_deletes_permanently_after_confirmation(
         assert calls[0][2] is True
         assert _pump_until(lambda: _status_text(window) == "Удалено: a.txt")
     finally:
+        _close(window)
+
+
+def test_a_delete_is_listed_in_the_operations_panel(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.files.delete import DeleteKind, DeleteResult, DeleteTarget
+    from volna.operations import OperationState
+
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+    started = threading.Event()
+    release = threading.Event()
+
+    def deleter(targets, directory, permanent):
+        started.set()
+        release.wait(5)
+        for target in targets:
+            target.path.unlink()
+        return tuple(DeleteResult(target, DeleteKind.TRASHED) for target in targets)
+
+    window = _main_window(tmp_path, deleter=deleter)
+    try:
+        window.present()
+        _ready_tab(window)
+        target = DeleteTarget(tmp_path / "a.txt", "a.txt", False)
+        window._start_delete((target,), tmp_path, False)
+
+        assert started.wait(5)
+        row = window._operations_panel.rows[0]
+        assert row.operation.state is OperationState.RUNNING
+        assert row._name.get_text() == "Удаление a.txt"
+        assert row._status.get_text() == "В работе"
+        assert not window._clear_ops_button.get_sensitive()
+
+        release.set()
+        assert _pump_until(lambda: row.operation.state is OperationState.DONE)
+        assert row._status.get_text() == "В корзину"
+        assert row._percent.get_text() == "100 %"
+        assert window._clear_ops_button.get_sensitive()
+
+        window._clear_ops_button.emit("clicked")
+        _pump_seconds(0.1)
+        assert window._operations_panel.rows == ()
+        assert window._operations_panel.widget.get_visible_child_name() == "empty"
+    finally:
+        release.set()
+        _close(window)
+
+
+def test_a_second_delete_waits_in_the_operations_queue(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.files.delete import DeleteKind, DeleteResult, DeleteTarget
+    from volna.operations import OperationState
+
+    for name in ("a.txt", "b.txt"):
+        (tmp_path / name).write_text(name, encoding="utf-8")
+    calls: list[str] = []
+    release_first = threading.Event()
+    release_second = threading.Event()
+
+    def deleter(targets, directory, permanent):
+        name = targets[0].name
+        calls.append(name)
+        (release_first if len(calls) == 1 else release_second).wait(5)
+        for target in targets:
+            target.path.unlink()
+        return tuple(DeleteResult(target, DeleteKind.TRASHED) for target in targets)
+
+    window = _main_window(tmp_path, deleter=deleter)
+    try:
+        window.present()
+        _ready_tab(window)
+        window._start_delete(
+            (DeleteTarget(tmp_path / "a.txt", "a.txt", False),), tmp_path, False
+        )
+        window._start_delete(
+            (DeleteTarget(tmp_path / "b.txt", "b.txt", False),), tmp_path, False
+        )
+
+        assert _pump_until(lambda: len(window._operations_panel.rows) == 2)
+        first, second = window._operations_panel.rows
+        assert first.operation.state is OperationState.RUNNING
+        assert second.operation.state is OperationState.QUEUED
+        assert second._status.get_text() == "В очереди"
+        assert second._percent.get_text() == "0 %"
+        assert calls == ["a.txt"]
+
+        release_first.set()
+        assert _pump_until(lambda: first.operation.state is OperationState.DONE)
+        assert _pump_until(lambda: second.operation.state is OperationState.RUNNING)
+        assert calls == ["a.txt", "b.txt"]
+
+        release_second.set()
+        assert _pump_until(lambda: second.operation.state is OperationState.DONE)
+        assert second._status.get_text() == "В корзину"
+        assert _pump_until(lambda: _status_text(window) == "В корзину: b.txt")
+    finally:
+        release_first.set()
+        release_second.set()
         _close(window)
 
 

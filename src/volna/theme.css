@@ -40,6 +40,7 @@
 @define-color volna_accent_text_hover #6ea0ff;
 @define-color volna_error #db5c5c;
 @define-color volna_warning_text #f2c55c;
+@define-color volna_success #57965c;
 @define-color volna_bar_track #3c3f44;
 @define-color volna_scrollbar #5b5d5f;
 @define-color volna_scrollbar_hover #6f737a;
@@ -1088,6 +1089,90 @@ popover.volna-menu > contents {
   background-color: @volna_bg_canvas;
   min-height: 10em;
   padding: 0.6857em 0.8571em;
+}
+
+/* ---- operations (bottom panel, tab «Операции») ----------------------- */
+.volna-op-empty {
+  color: @volna_text_muted;
+  font-size: 0.9286em;
+}
+
+.volna-op-clear:disabled {
+  opacity: 0.4;
+}
+
+.volna-op-name {
+  color: @volna_text_primary;
+  font-size: 1em;
+}
+
+.volna-op-pct,
+.volna-op-rate {
+  color: @volna_text_secondary;
+  font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;
+  font-size: 0.9286em;
+}
+
+.volna-op-rate {
+  color: @volna_text_muted;
+}
+
+.volna-op-status {
+  color: @volna_text_secondary;
+  font-size: 0.9286em;
+}
+
+.volna-op-row.is-queued .volna-op-name,
+.volna-op-row.is-queued .volna-op-status {
+  color: @volna_text_muted;
+}
+
+.volna-op-row.is-done .volna-op-status {
+  color: @volna_success;
+}
+
+.volna-op-row.is-partial .volna-op-status {
+  color: @volna_warning_text;
+}
+
+.volna-op-row.is-failed .volna-op-status {
+  color: @volna_error;
+}
+
+/* GtkProgressBar brings its own trough; keep only the design's 4 px track
+   and colour the fill by the row's state. */
+.volna-op-bar,
+.volna-op-bar trough,
+.volna-op-bar progress {
+  min-height: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+}
+
+.volna-op-bar trough {
+  background-color: @volna_bar_track;
+}
+
+.volna-op-bar progress {
+  background-color: @volna_accent;
+}
+
+.volna-op-row.is-queued .volna-op-bar progress {
+  background-color: @volna_text_muted;
+}
+
+.volna-op-row.is-done .volna-op-bar progress {
+  background-color: @volna_success;
+}
+
+.volna-op-row.is-partial .volna-op-bar progress {
+  background-color: @volna_warning_text;
+}
+
+.volna-op-row.is-failed .volna-op-bar progress {
+  background-color: @volna_error;
 }
 
 /* ---- journal (bottom panel, tab «Журнал») ---------------------------- */

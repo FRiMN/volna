@@ -26,7 +26,7 @@ gi.require_version("Gio", "2.0")
 
 from gi.repository import Gio, GLib  # noqa: E402
 
-from ..text import one_line  # noqa: E402
+from ..text import one_line, plural  # noqa: E402
 
 _LOG = logging.getLogger("volna.delete")
 
@@ -143,6 +143,13 @@ def delete_tree(file: Gio.File) -> None:
     except GLib.Error as exc:
         if not _is_not_found(exc):
             raise
+
+
+def delete_title(targets: Sequence[DeleteTarget]) -> str:
+    """The operation row's name: one entry by name, a set by its count."""
+    if len(targets) == 1:
+        return f"Удаление {one_line(targets[0].name)}"
+    return f"Удаление: {plural(len(targets), 'объект', 'объекта', 'объектов')}"
 
 
 def delete_summary(

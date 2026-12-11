@@ -131,6 +131,28 @@ def test_the_tree_draws_its_twisty_with_a_shipped_glyph(
         window.destroy()
 
 
+def test_a_directory_row_uses_the_neutral_folder_of_the_places_panel(
+    gtk_display, tmp_path: Path
+) -> None:
+    """The tree is chrome: its folder matches «Места», not the blue content glyph."""
+    from volna.glyph import texture
+    from volna.size import px
+
+    tree = _tree(tmp_path)
+    panel = _panel()
+    window = _present(panel)
+    try:
+        assert panel.reveal(tree / "a") is True
+        _pump()
+
+        glyph = _node_row_for(panel, tree / "a")._volna_glyph
+        assert glyph.get_property("paintable") is texture("folder", px(16))
+        # The neutral glyph is filtered on light palettes; the blue folder is not.
+        assert glyph.has_css_class("volna-icon-on-light")
+    finally:
+        window.destroy()
+
+
 def test_only_directories_with_children_get_a_visible_twisty(
     gtk_display, tmp_path: Path
 ) -> None:

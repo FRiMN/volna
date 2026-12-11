@@ -442,7 +442,10 @@ class FilesPanel:
         if name.get_text() != title:
             name.set_text(title)
 
-        glyph_name = "home" if node.path == Path.home() else "folder-filled"
+        # «Файлы» и «Места» — соседние разделы одного рейла, поэтому дерево
+        # рисует каталог тем же нейтральным контуром, что и строки «Мест»,
+        # а не синим глифом содержимого (design/spec/02-design-tokens.md §6).
+        glyph_name = "home" if node.path == Path.home() else "folder"
         # Setting the same paintable again invalidates the row's measure; the
         # ListView then re-binds every row, and an expansion of 500 children
         # turned into 232 000 binds (R-GTK-FACTORY, R-REBIND).

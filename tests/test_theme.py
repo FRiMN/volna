@@ -177,6 +177,10 @@ def test_palette_keeps_text_readable(theme: Theme) -> None:
     assert _contrast(colours["volna_text_primary"], canvas) >= 4.5, theme.id
     assert _contrast(colours["volna_text_secondary"], canvas) >= 3.0, theme.id
     assert _contrast(colours["volna_icon_primary"], chrome) >= 3.0, theme.id
+    # «Готово» in the operations row is 13 px text, so the same 3:1 floor as
+    # the other secondary text: a green that passes on a white canvas can
+    # disappear on a mid-tone one.
+    assert _contrast(colours["volna_success"], canvas) >= 3.0, theme.id
 
 
 @pytest.mark.parametrize(

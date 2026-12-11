@@ -22,6 +22,7 @@ from volna.files.delete import (  # noqa: E402
     delete_summary,
     delete_target,
     delete_targets,
+    delete_title,
 )
 
 
@@ -180,3 +181,24 @@ def test_delete_summary_counts_a_batch() -> None:
     assert delete_summary((done, failed), True) == "Удалено: 1 из 2"
     assert delete_summary((done, failed), False) == "В корзину: 1 из 2"
     assert delete_summary((failed, failed), True) == "Не удалось удалить: 2"
+
+
+def test_delete_title_names_one_entry_and_counts_a_set() -> None:
+    weird = DeleteTarget(Path("/d/c"), "evil\nline")
+
+    assert delete_title((DeleteTarget(Path("/d/a.txt"), "a.txt"),)) == (
+        "Удаление a.txt"
+    )
+    assert delete_title((weird,)) == "Удаление evil\\x0aline"
+    assert (
+        delete_title(
+            (weird, DeleteTarget(Path("/d/b"), "b"), DeleteTarget(Path("/d/c"), "c"))
+        )
+        == "Удаление: 3 объекта"
+    )
+    assert (
+        delete_title(
+            tuple(DeleteTarget(Path(f"/d/{index}"), str(index)) for index in range(5))
+        )
+        == "Удаление: 5 объектов"
+    )

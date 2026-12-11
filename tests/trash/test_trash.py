@@ -32,6 +32,7 @@ from volna.trash.restore import (  # noqa: E402
     restore_summary,
     restore_target,
     restore_targets,
+    restore_title,
 )
 from volna.trash.scan import TrashScanner, _deletion_time, has_trash_items  # noqa: E402
 
@@ -231,3 +232,23 @@ def test_restore_summary_bulk_counts() -> None:
     assert restore_summary((restored, restored)) == "Восстановлено: 2"
     assert restore_summary((restored, restored, failed)) == "Восстановлено: 2 из 3"
     assert restore_summary((failed, failed)) == "Не удалось восстановить: 2"
+
+
+def test_restore_title_names_one_item_and_counts_a_set() -> None:
+    weird = RestoreTarget("trash:///c", "evil\nline", "/tmp/c")
+
+    assert (
+        restore_title((RestoreTarget("trash:///a", "a.txt", "/tmp/a"),))
+        == "Восстановление a.txt"
+    )
+    assert restore_title((weird,)) == "Восстановление evil\\x0aline"
+    assert (
+        restore_title(
+            (
+                weird,
+                RestoreTarget("trash:///b", "b", "/tmp/b"),
+                RestoreTarget("trash:///c", "c", "/tmp/c"),
+            )
+        )
+        == "Восстановление: 3 объекта"
+    )

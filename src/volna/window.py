@@ -9,11 +9,13 @@ the compact grid (100 %) is the base and size.px() scales it to the desktop's
 UI scale, so the numbers below are the compact ones:
 
     40 toolbar + 1 hairline + app body + 1 hairline + 28 status = 900
-    app body = 40 header band + 1 strong line + workspace + 1 line + bottom
-    bottom = 180 open, 40 collapsed
-    workspace = left panel + flex editor (the design's 300 right panel is hidden)
-    left panel = 280 open, 0 hidden
+    app body = 40 header band + 1 strong line + workspace + 5 grip + bottom
+    bottom = 40 header + chosen content height (default 140)
+    workspace = left panel + 5 px grip + flex editor
+    left panel = chosen width (default 280) open, 0 hidden
 
+The panel sizes are dragged with the gripper on each boundary and restored
+from the last run with the visibility (design/decisions/panels/panel-sizes.md).
 Both panels open by default; their layout, including the left section, is
 restored from the last run (design/decisions/panels/panel-visibility.md, design/decisions/panels/active-section.md).
 
@@ -47,12 +49,16 @@ from .bookmarks_store import BookmarkStore, MemoryBookmarkStore  # noqa: E402
 from .core import Event, ScanState  # noqa: E402
 from .devices import Mount, free_space, mount_for  # noqa: E402
 from .display import (  # noqa: E402
+    BOTTOM_MAX_HEIGHT,
+    BOTTOM_MIN_HEIGHT,
     BUILTIN_PRESETS,
     DEFAULT_CAPABILITIES,
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
     DEFAULT_PRESET_ID,
     DEFAULT_THEME,
+    LEFT_MAX_WIDTH,
+    LEFT_MIN_WIDTH,
     LEFT_SECTIONS,
     ColumnWidths,
     FileIcons,
@@ -101,7 +107,8 @@ from .sections import (  # noqa: E402
     PlacesSection,
 )
 from .settings_window import SettingsWindow  # noqa: E402
-from .size import px  # noqa: E402
+from .size import px, to_base  # noqa: E402
+from .splitter import PanelSplitter  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
 from .thumbnails import Thumbnailer  # noqa: E402
 from .trash import TRASH_LOCATION, TRASH_URI, is_trash_location  # noqa: E402
@@ -459,7 +466,7 @@ class MainWindow(Gtk.ApplicationWindow):
         # last run with the last view (D36, D36b). A file without the key opens
         # both panels on «Места» (design/spec 05 §14). The history entries stay
         # session state (D31): the section is restored, not its contents.
-        panels = initial_panels or PanelState()
+        panels = (initial_panels or PanelState()).normalized()
         self._left_section = panels.left_section
         self._left_open = panels.left_open
         self._rail_buttons: dict[str, Gtk.Button] = {}
@@ -473,6 +480,30 @@ class MainWindow(Gtk.ApplicationWindow):
         self._reflow_tab: DirectoryTab | None = None
         self._reflow_timeout: int | None = None
         self._bottom_open = panels.bottom_open
+        # Panel sizes are device pixels while the window lives and compact-grid
+        # px in the file (design/decisions/panels/panel-sizes.md). A drag
+        # remembers its starting size, so the pointer offset maps directly.
+        self._left_width = px(panels.left_width)
+        self._bottom_height = px(panels.bottom_height)
+        self._left_drag_start: int | None = None
+        self._bottom_drag_start: int | None = None
+        self._left_splitter = PanelSplitter(
+            Gtk.Orientation.HORIZONTAL,
+            on_begin=self._on_left_splitter_begin,
+            on_update=self._on_left_splitter_update,
+            on_end=self._on_left_splitter_end,
+            tooltip="Изменить ширину левой панели",
+        )
+        self._left_splitter.set_visible(self._left_open)
+        self._left_splitter.set_resizable(self._left_open)
+        self._bottom_splitter = PanelSplitter(
+            Gtk.Orientation.VERTICAL,
+            on_begin=self._on_bottom_splitter_begin,
+            on_update=self._on_bottom_splitter_update,
+            on_end=self._on_bottom_splitter_end,
+            tooltip="Изменить высоту нижней панели",
+        )
+        self._bottom_splitter.set_resizable(self._bottom_open)
         # The status bar's device block: the mount lookup is cached per path,
         # the free space is refreshed on every status update.
         self._status_mount_path: Path | None = None
@@ -1725,8 +1756,9 @@ class MainWindow(Gtk.ApplicationWindow):
         center.append(self._header_band())
         center.append(self._hairline(strong=True))
         center.append(self._workspace())
-        center.append(self._hairline())
+        center.append(self._bottom_splitter)
         center.append(self._bottom_window())
+        self._bottom_splitter.attach(center)
         body.append(center)
 
         return body
@@ -1738,7 +1770,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         left = Gtk.CenterBox()
         left.add_css_class("volna-panel-header")
-        left.set_size_request(px(280), -1)
+        left.set_size_request(self._left_width, -1)
 
         # The title only names the section: collapsing the panel is the job of
         # the rail and the hide button, so the title carries no action and no
@@ -1951,7 +1983,7 @@ class MainWindow(Gtk.ApplicationWindow):
         left_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         left_panel.add_css_class("volna-panel")
         left_panel.add_css_class("volna-panel-left")
-        left_panel.set_size_request(px(280), -1)
+        left_panel.set_size_request(self._left_width, -1)
         left_panel.set_vexpand(True)
         # The history rows expand inside the panel; without this explicit
         # hexpand=False (hexpand-set) that expand would propagate up to the
@@ -2080,7 +2112,9 @@ class MainWindow(Gtk.ApplicationWindow):
         editor.append(self._stack)
 
         workspace.append(self._left_revealer)
+        workspace.append(self._left_splitter)
         workspace.append(editor)
+        self._left_splitter.attach(workspace)
         return workspace
 
     # -- panels ---------------------------------------------------------
@@ -2094,6 +2128,11 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._hold_left_reflow()
         self._left_open = open_
+        self._left_splitter.set_resizable(open_)
+        if open_:
+            # The grip slides in with the panel; closing hides it only after the
+            # reveal has settled, so the boundary does not jump.
+            self._left_splitter.set_visible(True)
         self._left_revealer.set_reveal_child(open_)
         self._left_header_revealer.set_reveal_child(open_)
         self._sync_rail()
@@ -2102,12 +2141,44 @@ class MainWindow(Gtk.ApplicationWindow):
             # Focus was on a control in the header that is going away.
             self._rail_buttons[self._left_section].grab_focus()
 
-    def _hold_left_reflow(self) -> None:
+    def _on_left_splitter_begin(self) -> None:
+        self._left_drag_start = self._left_width
+        # A drag has an explicit end, so it holds the reflow without the
+        # reveal's safety timer: a slow drag must not re-chunk mid-way. A
+        # reveal that is still settling hands its timer over to the drag.
+        if self._reflow_timeout is not None:
+            GLib.source_remove(self._reflow_timeout)
+            self._reflow_timeout = None
+        self._hold_left_reflow(timeout=False)
+
+    def _on_left_splitter_update(self, offset_x: float, _offset_y: float) -> None:
+        if self._left_drag_start is None:
+            return
+
+        self._set_left_width(self._left_drag_start + round(offset_x))
+
+    def _on_left_splitter_end(self) -> None:
+        self._left_drag_start = None
+        self._release_left_reflow()
+
+    def _set_left_width(self, width: int) -> None:
+        """Apply a device width to the panel and the header that sits above it."""
+        width = max(px(LEFT_MIN_WIDTH), min(px(LEFT_MAX_WIDTH), width))
+        if width == self._left_width:
+            return
+
+        self._left_width = width
+        self._left_panel.set_size_request(width, -1)
+        self._left_header.set_size_request(width, -1)
+
+    def _hold_left_reflow(self, *, timeout: bool = True) -> None:
         """Defer the editor's reflow until the panel reveal has settled.
 
         The reveal resizes the editor over a handful of frames; re-chunking on
         each intermediate column count made the slide miss its frame deadline.
-        The view re-chunks once at the final width instead.
+        The view re-chunks once at the final width instead. A splitter drag
+        passes ``timeout=False``: it ends on the pointer release, and a slow
+        drag must keep holding rather than re-chunk every 500 ms.
         """
         if self._reflow_tab is not None or self._active_tab is None:
             return
@@ -2116,13 +2187,12 @@ class MainWindow(Gtk.ApplicationWindow):
         self._active_tab.hold_reflow()
         # A revealer that is not mapped, or a transition interrupted by another
         # toggle, may never report the settled state: release on a timer.
-        self._reflow_timeout = GLib.timeout_add(500, self._release_left_reflow)
+        if timeout:
+            self._reflow_timeout = GLib.timeout_add(500, self._release_left_reflow)
 
     def _on_left_revealed(
         self, revealer: Gtk.Revealer, _pspec: object | None = None
     ) -> None:
-        if self._reflow_tab is None:
-            return
         if revealer.get_child_revealed() != self._left_open:
             return
 
@@ -2133,6 +2203,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self._reflow_timeout = None
         if timeout is not None:
             GLib.source_remove(timeout)
+
+        # The slide is over (or its timeout fired): a hidden panel also hides
+        # the grip, an open one keeps it on the boundary.
+        self._left_splitter.set_visible(self._left_open)
 
         tab = self._reflow_tab
         self._reflow_tab = None
@@ -2433,12 +2507,34 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._bottom_open = open_
         self._bottom_revealer.set_reveal_child(open_)
+        self._bottom_splitter.set_resizable(open_)
         self._sync_bottom_actions()
 
         glyph, text = self._bottom_toggle_state()
         self._bottom_toggle.set_child(icon(glyph, px(16)))
         self._bottom_toggle.set_tooltip_text(text)
         self._bottom_toggle.update_property([Gtk.AccessibleProperty.LABEL], [text])
+
+    def _on_bottom_splitter_begin(self) -> None:
+        self._bottom_drag_start = self._bottom_height
+
+    def _on_bottom_splitter_update(self, _offset_x: float, offset_y: float) -> None:
+        if self._bottom_drag_start is None:
+            return
+
+        # Dragging the divider up grows the panel, so the offset is inverted.
+        self._set_bottom_height(self._bottom_drag_start - round(offset_y))
+
+    def _on_bottom_splitter_end(self) -> None:
+        self._bottom_drag_start = None
+
+    def _set_bottom_height(self, height: int) -> None:
+        height = max(px(BOTTOM_MIN_HEIGHT), min(px(BOTTOM_MAX_HEIGHT), height))
+        if height == self._bottom_height:
+            return
+
+        self._bottom_height = height
+        self._bottom_content.set_size_request(-1, height)
 
     def _bottom_toggle_state(self) -> tuple[str, str]:
         """Glyph and label of the bottom panel's toggle for the current state."""
@@ -2453,6 +2549,8 @@ class MainWindow(Gtk.ApplicationWindow):
             left_open=self._left_open,
             left_section=self._left_section,
             bottom_open=self._bottom_open,
+            left_width=to_base(self._left_width),
+            bottom_height=to_base(self._bottom_height),
         )
 
     def _rail(self) -> Gtk.Box:
@@ -2579,7 +2677,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         content = Gtk.Stack()
         content.add_css_class("volna-bottom-content")
-        content.set_size_request(-1, px(140))
+        content.set_size_request(-1, self._bottom_height)
         content.add_named(self._operations_pane(), "ops")
         content.add_named(self._journal_panel.widget, "journal")
         content.set_visible_child_name(self._bottom_view)

@@ -1,6 +1,6 @@
 """Content zoom: one factor for the cells of «Значки» and «Столбцы».
 
-The zoom is a fixed ladder of thirteen steps from 80 % to 200 %
+The zoom is a fixed ladder of sixteen steps from 50 % to 200 %
 (design/decisions/view/content-zoom-max.md). ``zoom`` stores the percentage
 itself (100 = the reference size); files written before the ladder was stored
 as a percentage are migrated by the stores from schema 1.
@@ -23,6 +23,9 @@ from volna.display.zoom import (
 )
 
 EXPECTED = [
+    (50, 30, 24, 14),
+    (60, 36, 29, 17),
+    (70, 42, 34, 20),
     (80, 48, 38, 22),
     (90, 54, 43, 25),
     (100, 60, 48, 28),
@@ -39,9 +42,9 @@ EXPECTED = [
 ]
 
 
-def test_the_ladder_is_thirteen_percent_steps() -> None:
-    assert tuple(range(80, 201, 10)) == ZOOM_STEPS
-    assert (MIN_ZOOM, MAX_ZOOM) == (80, 200)
+def test_the_ladder_is_sixteen_percent_steps() -> None:
+    assert tuple(range(50, 201, 10)) == ZOOM_STEPS
+    assert (MIN_ZOOM, MAX_ZOOM) == (50, 200)
     assert DEFAULT_ZOOM == 100
     assert ViewSettings().zoom == DEFAULT_ZOOM
 
@@ -71,14 +74,16 @@ def test_the_metrics_grow_monotonically() -> None:
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
+        (50, 50),
+        (54, 50),
+        (55, 60),
+        (56, 60),
         (80, 80),
-        (84, 80),
         (85, 90),
-        (86, 90),
         (100, 100),
         (137, 140),
         (200, 200),
-        (0, 80),
+        (0, 50),
         (250, 200),
     ],
 )
@@ -93,7 +98,7 @@ def test_settings_normalize_zoom_to_a_step(zoom: int) -> None:
 
 @pytest.mark.parametrize(
     ("raw", "expected"),
-    [(0, 80), (70, 80), (85, 90), (250, 200)],
+    [(0, 50), (45, 50), (55, 60), (250, 200)],
 )
 def test_settings_clamp_zoom_to_the_usable_range(raw: int, expected: int) -> None:
     assert ViewSettings(zoom=raw).normalized(DEFAULT_CAPABILITIES).zoom == expected

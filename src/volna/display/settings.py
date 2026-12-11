@@ -378,7 +378,7 @@ class ViewSettings:
     # not a blank tile.
     show_thumbnails: bool = True
     # «Масштаб» (design/decisions/view/content-zoom-max.md): the percentage
-    # itself, 80..200 %, where 100 renders the reference size.
+    # itself, 50..200 %, where 100 renders the reference size.
     zoom: int = DEFAULT_ZOOM
 
     def normalized(self, capabilities: ViewCapabilities) -> ViewSettings:

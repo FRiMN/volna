@@ -550,11 +550,11 @@ def test_checkbox_changes_call_update(panel) -> None:
     assert harness.settings.zoom == 150
 
 
-def test_zoom_slider_spans_eighty_to_two_hundred_percent(panel) -> None:
+def test_zoom_slider_spans_fifty_to_two_hundred_percent(panel) -> None:
     harness = panel()
     adjustment = harness.zoom_scale.get_adjustment()
 
-    assert adjustment.get_lower() == 80
+    assert adjustment.get_lower() == 50
     assert adjustment.get_upper() == 200
     assert adjustment.get_step_increment() == 10
 

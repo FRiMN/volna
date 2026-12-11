@@ -1,8 +1,8 @@
 """Content zoom: one percent ladder for the cells of «Значки» and «Столбцы».
 
 The zoom stores the percentage itself (design/decisions/view/content-zoom-max.md):
-80 % makes the cells smaller than the reference, 100 % is the reference size and
-200 % doubles the icons and the column's name budget. Thirteen fixed 10 % steps
+50 % makes the cells half the reference size, 100 % is the reference size and
+200 % doubles the icons and the column's name budget. Sixteen fixed 10 % steps
 keep the slider predictable; «Подробности» keep their standard 24 px rows — a
 table is read by its columns, not by icon size.
 
@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Final
 
 # Stored percentages, in the order the slider shows them.
-ZOOM_STEPS: Final = tuple(range(80, 201, 10))
+ZOOM_STEPS: Final = tuple(range(50, 201, 10))
 DEFAULT_ZOOM: Final = 100
 MIN_ZOOM: Final = ZOOM_STEPS[0]
 MAX_ZOOM: Final = ZOOM_STEPS[-1]
@@ -37,12 +37,12 @@ def snap_zoom(value: int) -> int:
 
 
 def tile_icon_size(zoom: int) -> int:
-    """Tile icon in base-grid px: 48 at 80 %, 60 at 100 %, 120 at 200 %."""
+    """Tile icon in base-grid px: 30 at 50 %, 60 at 100 %, 120 at 200 %."""
     return _scaled(_TILE_ICON, zoom)
 
 
 def column_icon_size(zoom: int) -> int:
-    """Column row icon in base-grid px: 38 at 80 %, 48 at 100 %, 96 at 200 %."""
+    """Column row icon in base-grid px: 24 at 50 %, 48 at 100 %, 96 at 200 %."""
     return _scaled(_COLUMN_ICON, zoom)
 
 

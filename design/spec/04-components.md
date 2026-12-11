@@ -59,7 +59,7 @@
 | Radio | 14px, border 1.5px `#6f737a`; selected — accent border + 5px dot accent |
 | Checkbox | 14px, border 1.5px `#6f737a`, radius 3; checked — accent fill + 10px check icon белый |
 | Segmented | контейнер `#1e1f22`, 1px border, radius 6, padding 2, gap 2; кнопка 24px, radius 4; active `#393b40` + primary text; inactive secondary |
-| Zoom | слайдер на всю ширину строки (трек 4), thumb 10 accent, засечка на каждой ступени 80…200; проценты mono 13, min-width 48, right |
+| Zoom | слайдер на всю ширину строки (трек 4), thumb 10 accent, засечка на каждой ступени 50…200; проценты mono 13, min-width 48, right |
 | Footer | 12px muted, border-top 1px, margin-top 6, padding-top 8 |
 | Поведение | открытие/закрытие, `aria-expanded`, весь поповер скроллится при max-height 820 |
 

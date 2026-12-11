@@ -1,7 +1,7 @@
 """«Масштаб» section: the content size of «Значки» and «Столбцы».
 
 One control, thirteen fixed steps (design/decisions/view/content-zoom-max.md):
-80 % to 200 % in 10 % increments, with a tick mark at every step. The table
+50 % to 200 % in 10 % increments, with a tick mark at every step. The table
 keeps its standard rows, so the scale stays visible but insensitive there — the
 same mode-dependent gate as
 «Показывать имена целиком» and previews: the popover must not jump when the

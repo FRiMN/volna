@@ -376,14 +376,20 @@ def test_zoom_scales_the_content_cells(gtk_display, tmp_path: Path) -> None:
         ]
         assert {label.get_max_width_chars() for label in labels} == {56}
 
-        _zoom_scale(panel.popover).set_value(80)
-        assert _pump_until(lambda: window._active_tab.view_settings.zoom == 80)
+        _zoom_scale(panel.popover).set_value(50)
+        assert _pump_until(lambda: window._active_tab.view_settings.zoom == 50)
         assert _pump_until(
             lambda: (
                 {row.get_first_child().get_pixel_size() for row in _column_rows(window)}
-                == {38}
+                == {24}
             )
         )
+        labels = [
+            label
+            for row in _column_rows(window)
+            for label in _by_class(row, "volna-col-name")
+        ]
+        assert {label.get_max_width_chars() for label in labels} == {14}
     finally:
         _close(window)
 

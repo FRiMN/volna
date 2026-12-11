@@ -131,9 +131,9 @@ def test_from_mapping_accepts_non_mapping_input(raw: object) -> None:
         (150, 150),
         (100, 100),
         (80, 80),
-        (50, 80),
-        (0, 80),
-        (-10, 80),
+        (50, 50),
+        (0, 50),
+        (-10, 50),
         (79.6, 80),
         (1000, 200),
     ],
@@ -332,7 +332,7 @@ def test_normalized_keeps_grouping_when_available() -> None:
 
 @pytest.mark.parametrize(
     ("raw", "expected"),
-    [(250, 200), (137, 140), (-5, 80), (0, 80), (100, 100), (200, 200)],
+    [(250, 200), (137, 140), (-5, 50), (0, 50), (100, 100), (200, 200)],
 )
 def test_normalized_clamps_zoom(raw: int, expected: int) -> None:
     settings = ViewSettings(zoom=raw)

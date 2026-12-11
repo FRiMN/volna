@@ -410,11 +410,49 @@ popover.volna-menu > contents {
 }
 
 .volna-panel-left {
-  min-width: 20em;
+  /* The window sets the current width; the splitter bounds it
+     (design/decisions/panels/panel-sizes.md). */
+  min-width: 0;
 }
 
 .volna-panel-right {
   min-width: 21.4286em;
+}
+
+/* ---- panel splitters ------------------------------------------------- */
+/* A grip is a 5 px hit band; the 1 px line lives in its shadow, so drawing
+   the line costs no extra layout size. Hover turns the line accent — the
+   divider reads as movable before the cursor changes (R-STATE-CONTRAST). */
+.volna-splitter {
+  /* Opaque, not transparent: the window screenshot renders only the content
+     widget, and a transparent band comes out black there. Canvas reads as the
+     neighbour pane's surface, so the grip shows only its line. */
+  background-color: @volna_bg_canvas;
+}
+
+.volna-splitter-x {
+  box-shadow: inset 1px 0 @volna_line_gap;
+}
+
+.volna-splitter-x:hover {
+  box-shadow: inset 1px 0 @volna_accent;
+}
+
+.volna-splitter-y {
+  box-shadow: inset 0 -1px @volna_line_gap;
+}
+
+.volna-splitter-y:hover {
+  box-shadow: inset 0 -1px @volna_accent;
+}
+
+/* A collapsed panel has nothing to resize: no hover promise. */
+.volna-splitter-x.is-fixed:hover {
+  box-shadow: inset 1px 0 @volna_line_gap;
+}
+
+.volna-splitter-y.is-fixed:hover {
+  box-shadow: inset 0 -1px @volna_line_gap;
 }
 
 /* left panel section «История»: one 24px row per visited directory (spec 03
@@ -1087,7 +1125,9 @@ popover.volna-menu > contents {
      background the GTK theme paints it, which is what made the operations
      pane stay dark under the light palette. */
   background-color: @volna_bg_canvas;
-  min-height: 10em;
+  /* The window sets the current height (panel-sizes.md); this is the floor
+     that keeps two operation rows readable. */
+  min-height: 5.7143em;
   padding: 0.6857em 0.8571em;
 }
 

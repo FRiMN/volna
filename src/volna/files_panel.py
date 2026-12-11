@@ -24,7 +24,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 
-from gi.repository import Gio, GLib, GObject, Gtk, Pango  # noqa: E402
+from gi.repository import Gio, GLib, GObject, Gtk  # noqa: E402
 
 from .glyph import adapt_icon, icon, texture  # noqa: E402
 from .naming import tab_title  # noqa: E402
@@ -206,7 +206,9 @@ class FilesPanel:
 
         self.widget = Gtk.ScrolledWindow()
         self.widget.add_css_class("volna-files")
-        self.widget.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        # Long names are laid out in full and the tree pans sideways instead of
+        # ellipsizing them: the panel can be narrow, the name still readable.
+        self.widget.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         self.widget.set_vexpand(True)
         self.widget.set_child(self._view)
         self.widget.connect("map", lambda *_args: self._schedule_scroll())
@@ -372,7 +374,6 @@ class FilesPanel:
 
         name = Gtk.Label(xalign=0.0)
         name.add_css_class("volna-files-name")
-        name.set_ellipsize(Pango.EllipsizeMode.END)
         name.set_hexpand(True)
         content.append(name)
 

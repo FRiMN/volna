@@ -111,7 +111,13 @@ def test_round_trip_keeps_the_full_snapshot(tmp_path: Path) -> None:
         zoom=85,
     )
     columns = ColumnWidths(size=120, date=200)
-    panels = PanelState(left_open=False, left_section="devices", bottom_open=True)
+    panels = PanelState(
+        left_open=False,
+        left_section="devices",
+        bottom_open=True,
+        left_width=320,
+        bottom_height=200,
+    )
     paths = _paths(tmp_path)
 
     assert JsonViewSettingsStore(paths).save(settings, columns, panels, DARK) is True
@@ -135,6 +141,8 @@ def test_round_trip_keeps_the_full_snapshot(tmp_path: Path) -> None:
             "left_open": False,
             "left_section": "devices",
             "bottom_open": True,
+            "left_width": 320,
+            "bottom_height": 200,
         },
         "places": {
             "hidden": [],

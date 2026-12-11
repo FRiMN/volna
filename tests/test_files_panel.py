@@ -579,3 +579,42 @@ def test_expanding_a_big_directory_does_not_rebind_every_row_many_times(
         assert counts["bind"] < 6 * panel._model.get_n_items()
     finally:
         window.destroy()
+
+
+def test_a_long_directory_name_is_reachable_with_horizontal_scrolling(
+    gtk_display, tmp_path: Path
+) -> None:
+    """A name wider than the panel is laid out in full, not ellipsized away.
+
+    The tree pans horizontally instead: the row requests its full width, the
+    scroller exposes that width, and moving the adjustment shifts the row.
+    """
+    long_name = "long-" + "x" * 120
+    (tmp_path / long_name).mkdir()
+    panel = _panel()
+    window = _present(panel)
+    try:
+        assert panel.reveal(tmp_path / long_name) is True
+        _pump()
+
+        row = _node_row_for(panel, tmp_path / long_name)
+        name = row._volna_name
+        assert name.get_text() == long_name
+        assert name.get_layout() is not None
+        assert not name.get_layout().is_ellipsized()
+
+        adjustment = panel.widget.get_hadjustment()
+        assert _wait_for(lambda: adjustment.get_upper() > adjustment.get_page_size()), (
+            "the full name did not widen the scrolled area"
+        )
+
+        found, before = name.compute_bounds(panel.widget)
+        assert found
+        adjustment.set_value(adjustment.get_upper())
+        _pump()
+
+        found, after = name.compute_bounds(panel.widget)
+        assert found
+        assert after.origin.x < before.origin.x
+    finally:
+        window.destroy()

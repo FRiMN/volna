@@ -23,7 +23,18 @@ from .grouping import (
     SizeGrouping,
     strategy_for,
 )
-from .panels import LEFT_SECTIONS, PanelState
+from .panels import (
+    BOTTOM_MAX_HEIGHT,
+    BOTTOM_MIN_HEIGHT,
+    DEFAULT_BOTTOM_HEIGHT,
+    DEFAULT_LEFT_WIDTH,
+    LEFT_MAX_WIDTH,
+    LEFT_MIN_WIDTH,
+    LEFT_SECTIONS,
+    PanelState,
+    clamp_bottom_height,
+    clamp_left_width,
+)
 from .places import PlacesState
 from .presets import (
     BUILTIN_PRESETS,
@@ -72,15 +83,19 @@ from .store import (
 )
 
 __all__ = [
+    "BOTTOM_MAX_HEIGHT",
+    "BOTTOM_MIN_HEIGHT",
     "BUILTIN_PRESETS",
     "COLLAPSE_MODES",
     "ColumnWidths",
     "DATE_MAX_WIDTH",
     "DATE_MIN_WIDTH",
+    "DEFAULT_BOTTOM_HEIGHT",
     "DEFAULT_CAPABILITIES",
     "DEFAULT_DATE_WIDTH",
     "DEFAULT_FILE_ICONS",
     "DEFAULT_FOLDER_ICONS",
+    "DEFAULT_LEFT_WIDTH",
     "DEFAULT_PRESET_ID",
     "DEFAULT_SIZE_WIDTH",
     "DEFAULT_THEME",
@@ -99,6 +114,8 @@ __all__ = [
     "Grouping",
     "GroupingStrategy",
     "JsonViewSettingsStore",
+    "LEFT_MAX_WIDTH",
+    "LEFT_MIN_WIDTH",
     "LEFT_SECTIONS",
     "MODE_ORDER",
     "MemoryPresetStore",
@@ -122,7 +139,9 @@ __all__ = [
     "ViewMode",
     "ViewSettings",
     "ViewSettingsStore",
+    "clamp_bottom_height",
     "clamp_date",
+    "clamp_left_width",
     "clamp_size",
     "clean_name",
     "create_preset_store",

@@ -40,6 +40,7 @@ class SettingsSection(StrEnum):
     grouping = "Группировка"
     sorting = "Сортировка"
     params = "Параметры"
+    zoom = "Масштаб"
 
 
 class SettingFeature:

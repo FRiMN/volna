@@ -19,21 +19,19 @@ from volna.display import (
 
 ALL_MODES = frozenset({ViewMode.DETAILS, ViewMode.COLUMNS, ViewMode.ICONS})
 ALL_CAPABILITIES = ViewCapabilities(
-    modes=ALL_MODES, grouping=True, density=True, zoom_modes=ALL_MODES
+    modes=ALL_MODES, grouping=True, zoom_modes=ALL_MODES
 )
 UNGROUPED_CAPABILITIES = ViewCapabilities(
-    modes=ALL_MODES, grouping=False, density=True, zoom_modes=ALL_MODES
+    modes=ALL_MODES, grouping=False, zoom_modes=ALL_MODES
 )
 ONLY_ICONS = ViewCapabilities(
     modes=frozenset({ViewMode.ICONS}),
     grouping=False,
-    density=False,
-    zoom_modes=frozenset(),
+    zoom_modes=frozenset({ViewMode.ICONS}),
 )
 DETAILS_ONLY = ViewCapabilities(
     modes=frozenset({ViewMode.DETAILS}),
     grouping=False,
-    density=True,
     zoom_modes=frozenset(),
 )
 
@@ -50,7 +48,6 @@ def test_defaults() -> None:
     assert settings.show_hidden is False
     assert settings.show_full_names is False
     assert settings.show_thumbnails is True
-    assert settings.compact is False
     assert settings.zoom == 50
 
 
@@ -75,7 +72,6 @@ def test_to_mapping_has_the_documented_keys() -> None:
         "show_hidden",
         "show_full_names",
         "show_thumbnails",
-        "compact",
         "zoom",
     }
     # The mapping is the on-disk view object, so it must be JSON-serializable.
@@ -95,8 +91,7 @@ def test_to_mapping_has_the_documented_keys() -> None:
             show_hidden=True,
             show_full_names=True,
             show_thumbnails=False,
-            compact=True,
-            zoom=85,
+            zoom=100,
         ),
         ViewSettings(sort_key=SortKey.SIZE, zoom=0),
         ViewSettings(sort_key=SortKey.NAME, zoom=100),
@@ -158,6 +153,24 @@ def test_from_mapping_rejects_non_numeric_zoom(raw: object) -> None:
     assert ViewSettings.from_mapping({"zoom": raw}).zoom == 50
 
 
+def test_a_legacy_dense_layout_migrates_to_the_nearest_zoom_step() -> None:
+    """``compact: true`` was the density axis; the content zoom replaces it.
+
+    The old dense cells were 82–88 % of the normal ones, so the closest step is
+    90 %. An explicit zoom in a legacy file was never applied before the
+    control existed, while the density flag was — the flag therefore wins.
+    """
+    assert ViewSettings.from_mapping({"compact": True}).zoom == 25
+    assert ViewSettings.from_mapping({"compact": 1}).zoom == 25
+    assert ViewSettings.from_mapping({"compact": True, "zoom": 85}).zoom == 25
+    assert ViewSettings.from_mapping({"compact": False, "zoom": 85}).zoom == 85
+
+
+def test_compact_is_not_written_back() -> None:
+    assert "compact" not in ViewSettings().to_mapping()
+    assert "compact" not in ViewSettings.from_mapping({"compact": True}).to_mapping()
+
+
 @pytest.mark.parametrize(
     ("key", "raw", "expected"),
     [
@@ -197,7 +210,6 @@ def test_bool_fields_accept_json_booleans_and_int_flags() -> None:
             "show_hidden": True,
             "show_full_names": 1,
             "show_thumbnails": 0,
-            "compact": 0,
         }
     )
 
@@ -206,7 +218,6 @@ def test_bool_fields_accept_json_booleans_and_int_flags() -> None:
     assert settings.show_hidden is True
     assert settings.show_full_names is True
     assert settings.show_thumbnails is False
-    assert settings.compact is False
 
 
 def test_old_configuration_without_show_thumbnails_reads_as_on() -> None:
@@ -262,7 +273,6 @@ def test_bool_fields_fall_back_on_junk(raw: object, expected: bool) -> None:
             ViewCapabilities(
                 modes=frozenset({ViewMode.COLUMNS, ViewMode.ICONS}),
                 grouping=True,
-                density=True,
                 zoom_modes=frozenset(),
             ),
             ViewMode.DETAILS,
@@ -320,7 +330,6 @@ def test_normalized_preserves_fields_it_does_not_own() -> None:
         folders_first=False,
         show_hidden=True,
         show_full_names=True,
-        compact=True,
         zoom=70,
     )
 
@@ -331,10 +340,9 @@ def test_normalized_preserves_fields_it_does_not_own() -> None:
     assert normalized.folders_first is False
     assert normalized.show_hidden is True
     assert normalized.show_full_names is True
-    assert normalized.compact is True
     assert normalized.view_mode is ViewMode.COLUMNS
     assert normalized.grouping is Grouping.NONE
-    assert normalized.zoom == 70
+    assert normalized.zoom == 75
 
 
 def test_merged_applies_changes_and_normalizes() -> None:
@@ -347,7 +355,6 @@ def test_merged_applies_changes_and_normalizes() -> None:
         sort_key=SortKey.NAME,
         reverse=False,
         show_hidden=True,
-        compact=True,
         zoom=140,
     )
 
@@ -357,7 +364,6 @@ def test_merged_applies_changes_and_normalizes() -> None:
         sort_key=SortKey.NAME,
         reverse=False,
         show_hidden=True,
-        compact=True,
         zoom=100,
     )
     assert base == ViewSettings()

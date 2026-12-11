@@ -107,7 +107,6 @@ def test_round_trip_keeps_the_full_snapshot(tmp_path: Path) -> None:
         folders_first=False,
         show_hidden=True,
         show_full_names=True,
-        compact=True,
         zoom=85,
     )
     columns = ColumnWidths(size=120, date=200)
@@ -575,9 +574,25 @@ def test_broken_field_falls_back_while_others_survive(tmp_path: Path) -> None:
         sort_key=SortKey.NAME,
         reverse=False,
         show_hidden=False,
-        compact=True,
-        zoom=100,
+        zoom=25,
     )
+
+
+def test_a_legacy_dense_view_migrates_to_the_zoom_ladder(tmp_path: Path) -> None:
+    """``compact`` was a user choice; the migration keeps its intent as 90 %."""
+    paths = _paths(tmp_path)
+    _write_document(
+        paths,
+        {
+            "schema_version": SCHEMA_VERSION,
+            "view": {"view_mode": "columns", "compact": True, "zoom": 50},
+        },
+    )
+
+    view = JsonViewSettingsStore(paths).load().view
+
+    assert view is not None
+    assert view.zoom == 25
 
 
 def test_save_is_atomic_and_leaves_no_temporary_files(tmp_path: Path) -> None:

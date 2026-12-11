@@ -70,6 +70,15 @@ from .store import (
     ViewSettingsStore,
     create_store,
 )
+from .zoom import (
+    DEFAULT_ZOOM,
+    ZOOM_STEPS,
+    column_icon_size,
+    column_name_chars,
+    snap_zoom,
+    tile_icon_size,
+    zoom_percent,
+)
 
 __all__ = [
     "BUILTIN_PRESETS",
@@ -85,11 +94,13 @@ __all__ = [
     "DEFAULT_SIZE_WIDTH",
     "DEFAULT_THEME",
     "DEFAULT_VIEW_SETTINGS",
+    "DEFAULT_ZOOM",
     "GROUPING_STRATEGIES",
     "SIZE_MAX_WIDTH",
     "SIZE_MIN_WIDTH",
     "THEMES",
     "THEMES_BY_ID",
+    "ZOOM_STEPS",
     "DateGrouping",
     "FileIcons",
     "FlatGrouping",
@@ -125,10 +136,15 @@ __all__ = [
     "clamp_date",
     "clamp_size",
     "clean_name",
+    "column_icon_size",
+    "column_name_chars",
     "create_preset_store",
     "create_store",
     "file_icons_from_value",
     "folder_icons_from_value",
     "settings_fields",
+    "snap_zoom",
     "strategy_for",
+    "tile_icon_size",
+    "zoom_percent",
 ]

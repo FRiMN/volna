@@ -531,7 +531,7 @@ def test_narrow_band_clips_tiles_instead_of_squeezing_them(
     try:
         band = TileBand(tile_width=_TILE_MIN, count=2)
         for _ in range(2):
-            band.append(_make_tile())
+            band.append(_make_tile(px(60)))
 
         window = Gtk.Window()
         window.set_default_size(100, 200)
@@ -1027,14 +1027,14 @@ def test_icon_texture_is_cached(gtk_display) -> None:
     """The same glyph at the same size decodes once and is shared by every tile."""
     from volna.glyph import texture
     from volna.naming import content_icon
-    from volna.views.icons import _TILE_ICON
 
+    tile_icon = px(60)
     name = content_icon(False)
-    first = texture(name, _TILE_ICON)
-    second = texture(name, _TILE_ICON)
+    first = texture(name, tile_icon)
+    second = texture(name, tile_icon)
 
     assert first is second
-    assert (first.get_width(), first.get_height()) == (_TILE_ICON, _TILE_ICON)
+    assert (first.get_width(), first.get_height()) == (tile_icon, tile_icon)
 
 
 def test_scrolled_icons_show_their_items(gtk_display) -> None:
@@ -1183,7 +1183,7 @@ def test_a_template_band_measures_the_whole_row(gtk_display) -> None:
     from volna.views.icons import _GAP, TileBand, _make_tile
 
     band = TileBand(tile_width=150, count=7)
-    band.append(_make_tile())
+    band.append(_make_tile(px(60)))
 
     minimum, natural, _minimum_baseline, _natural_baseline = band.measure(
         Gtk.Orientation.HORIZONTAL, -1

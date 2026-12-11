@@ -54,7 +54,6 @@ def _custom(preset_id: str, name: str, **changes: object) -> Preset:
 def test_builtin_set_matches_the_spec() -> None:
     assert BUILTIN_NAMES == [
         "По умолчанию",
-        "Плотный список",
         "Крупные значки",
         "Без группировки",
     ]
@@ -108,22 +107,22 @@ def test_save_creates_and_selects_a_custom_preset() -> None:
 def test_save_with_existing_custom_name_overwrites_it_keeping_the_id() -> None:
     book = _book(_custom("custom-a", "Фото"), selected=None)
 
-    saved = book.save("фото", ViewSettings(compact=True))
+    saved = book.save("фото", ViewSettings(zoom=25))
 
     assert saved.id == "custom-a"
     assert saved.name == "фото"
-    assert saved.settings.compact is True
+    assert saved.settings.zoom == 25
     assert [p.id for p in book.custom] == ["custom-a"]
 
 
 def test_save_with_builtin_name_overrides_the_builtin_in_place() -> None:
     book = _book()
 
-    saved = book.save("Плотный список", ViewSettings(compact=False))
+    saved = book.save("Крупные значки", ViewSettings(zoom=25))
 
     names = [p.name for p in book.presets()]
     assert names == BUILTIN_NAMES
-    assert book.find("dense-list") is None  # hidden by the override
+    assert book.find("large-icons") is None  # hidden by the override
     assert book.presets()[1] == saved
     assert not book.presets()[1].builtin
 
@@ -213,16 +212,16 @@ def test_delete_of_another_preset_keeps_the_selection() -> None:
 
 def test_builtin_presets_cannot_be_deleted() -> None:
     with pytest.raises(PresetError):
-        PresetBook().delete("dense-list")
+        PresetBook().delete("large-icons")
 
 
 def test_deleting_an_override_brings_the_builtin_back() -> None:
-    book = _book(Preset("custom-a", "Плотный список", ViewSettings(compact=False)))
+    book = _book(Preset("custom-a", "Крупные значки", ViewSettings(zoom=25)))
     assert book.presets()[1].id == "custom-a"
 
     book.delete("custom-a")
 
-    assert book.presets()[1].id == "dense-list"
+    assert book.presets()[1].id == "large-icons"
 
 
 # -- selection and manual state ----------------------------------------------
@@ -237,18 +236,18 @@ def test_select_ignores_unknown_ids() -> None:
 
 
 def test_applied_matches_the_snapshot_of_the_selected_preset() -> None:
-    book = PresetBook(selected_id="dense-list")
+    book = PresetBook(selected_id="large-icons")
     snapshot = BUILTIN_PRESETS[1].settings.normalized(DEFAULT_CAPABILITIES)
 
     assert book.applied(snapshot, DEFAULT_CAPABILITIES) is BUILTIN_PRESETS[1]
 
 
 def test_a_changed_snapshot_is_manual() -> None:
-    book = PresetBook(selected_id="dense-list")
-    changed = ViewSettings(view_mode=ViewMode.ICONS, compact=True)
+    book = PresetBook(selected_id="large-icons")
+    changed = ViewSettings(view_mode=ViewMode.ICONS, zoom=25)
 
     assert book.applied(changed, DEFAULT_CAPABILITIES) is None
-    assert book.selected_id == "dense-list"
+    assert book.selected_id == "large-icons"
 
 
 def test_applied_is_none_without_a_selection() -> None:
@@ -271,8 +270,7 @@ def test_settings_fields_round_trip_through_the_change_mapping() -> None:
         reverse=False,
         folders_first=False,
         show_hidden=True,
-        compact=True,
-        zoom=85,
+        zoom=75,
     )
 
     fields = settings_fields(settings)
@@ -308,6 +306,30 @@ def test_store_never_writes_builtin_presets(tmp_path: Path) -> None:
 
     document = json.loads((tmp_path / "volna" / "presets.json").read_text("utf-8"))
     assert document == {"schema_version": 1, "presets": []}
+
+
+def test_a_legacy_dense_preset_migrates_to_the_zoom_ladder(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+    paths.directory.mkdir(parents=True)
+    (paths.directory / "presets.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "presets": [
+                    {
+                        "id": "custom-a",
+                        "name": "Плотный",
+                        "settings": {"compact": True, "zoom": 50},
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    document = JsonPresetStore(paths).load()
+
+    assert document.presets[0].settings.zoom == 25
 
 
 def test_missing_file_loads_no_presets(tmp_path: Path) -> None:

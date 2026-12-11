@@ -18,6 +18,7 @@ from typing import Any, TypeVar, cast
 
 from ..core import SortKey
 from .grouping import Grouping
+from .zoom import DEFAULT_ZOOM, ZOOM_STEPS, snap_zoom
 
 _LOG = logging.getLogger("volna.display.theme")
 
@@ -330,7 +331,6 @@ class ViewCapabilities:
 
     modes: frozenset[ViewMode]
     grouping: bool
-    density: bool
     zoom_modes: frozenset[ViewMode]
 
     def preferred_mode(self) -> ViewMode:
@@ -343,8 +343,7 @@ class ViewCapabilities:
 DEFAULT_CAPABILITIES = ViewCapabilities(
     modes=frozenset(MODE_ORDER),
     grouping=True,
-    density=True,
-    zoom_modes=frozenset(),
+    zoom_modes=frozenset({ViewMode.ICONS, ViewMode.COLUMNS}),
 )
 
 
@@ -372,8 +371,9 @@ class ViewSettings:
     # glyph is painted first, so a preview that never comes costs a queue slot,
     # not a blank tile.
     show_thumbnails: bool = True
-    compact: bool = False
-    zoom: int = 50  # 0..100; 50 renders as "100 %"
+    # «Масштаб» (design/decisions/view/content-zoom.md): a fixed ladder of
+    # 0..100, where 50 renders the reference size (100 %).
+    zoom: int = DEFAULT_ZOOM
 
     def normalized(self, capabilities: ViewCapabilities) -> ViewSettings:
         """Clamp a stored snapshot to what this build can render."""
@@ -383,7 +383,7 @@ class ViewSettings:
             else capabilities.preferred_mode()
         )
         grouping = self.grouping if capabilities.grouping else Grouping.NONE
-        zoom = _clamp_zoom(self.zoom)
+        zoom = snap_zoom(self.zoom)
 
         return replace(self, view_mode=mode, grouping=grouping, zoom=zoom)
 
@@ -401,7 +401,6 @@ class ViewSettings:
             "show_hidden": self.show_hidden,
             "show_full_names": self.show_full_names,
             "show_thumbnails": self.show_thumbnails,
-            "compact": self.compact,
             "zoom": self.zoom,
         }
 
@@ -422,8 +421,7 @@ class ViewSettings:
             show_hidden=_bool(raw.get("show_hidden"), defaults.show_hidden),
             show_full_names=_bool(raw.get("show_full_names"), defaults.show_full_names),
             show_thumbnails=_bool(raw.get("show_thumbnails"), defaults.show_thumbnails),
-            compact=_bool(raw.get("compact"), defaults.compact),
-            zoom=_zoom(raw.get("zoom"), defaults.zoom),
+            zoom=_zoom_with_legacy_density(raw, defaults.zoom),
         )
 
 
@@ -432,6 +430,25 @@ DEFAULT_VIEW_SETTINGS = ViewSettings()
 
 def _clamp_zoom(value: int) -> int:
     return max(0, min(100, value))
+
+
+# The old «Плотная раскладка» flag compressed the cells to 82–88 % of the
+# normal ones; the closest step of the content ladder is 90 %.
+_LEGACY_COMPACT_ZOOM = ZOOM_STEPS[1]
+
+
+def _zoom_with_legacy_density(raw: Mapping[object, object], default: int) -> int:
+    """Read ``zoom``, migrating the removed ``compact`` flag on the way.
+
+    A legacy file always carried both keys, but only the density flag was ever
+    applied: a value stored in ``zoom`` before the slider existed is not a
+    user's choice, so the flag wins when it is on.
+    """
+    zoom = _zoom(raw.get("zoom"), default)
+    if _bool(raw.get("compact"), False):
+        return _LEGACY_COMPACT_ZOOM
+
+    return zoom
 
 
 # Bound is the plain ``Enum``, not ``StrEnum``: ``SortKey`` is a domain enum

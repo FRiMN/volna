@@ -161,6 +161,18 @@ class _Harness:
                 return widget
         raise AssertionError(f"{css_class} row {label!r} is not rendered")
 
+    @property
+    def zoom_scale(self):
+        scales = _by_class(self.window, "volna-zoom-scale")
+        assert len(scales) == 1, "the «Масштаб» scale is not rendered"
+        return scales[0]
+
+    @property
+    def zoom_value(self):
+        texts = _texts(self.window, "volna-zoom-value")
+        assert len(texts) == 1, "the «Масштаб» value is not rendered"
+        return [widget for widget in _by_class(self.window, "volna-zoom-value")][0]
+
     # -- geometry (X11 root coordinates) ------------------------------
 
     def trigger_root_rect(self) -> tuple[int, int, int, int]:
@@ -299,6 +311,7 @@ def test_popover_has_only_live_sections(panel) -> None:
         "Группировка",
         "Сортировка",
         "Параметры",
+        "Масштаб",
     ]
     assert [
         widget.get_label() for widget in _by_class(harness.window, "volna-radio")
@@ -320,7 +333,6 @@ def test_popover_has_only_live_sections(panel) -> None:
         "Показывать скрытые файлы",
         "Показывать имена целиком",
         "Показывать превью файлов и папок",
-        "Плотная раскладка",
     ]
     assert [
         widget.get_label() for widget in _by_class(harness.window, "volna-seg-btn")
@@ -338,28 +350,24 @@ def test_popover_has_only_live_sections(panel) -> None:
         for widget in _walk(harness.window)
         if hasattr(widget, "get_text")
     ]
-    for deferred in ("Пресеты", "Масштаб"):
+    for deferred in ("Пресеты",):
         assert deferred not in labels
 
 
-def test_density_checkbox_requires_the_capability(panel) -> None:
+def test_zoom_requires_the_capability(panel) -> None:
     from volna.display import ViewCapabilities, ViewMode
 
     capabilities = ViewCapabilities(
         modes=frozenset({ViewMode.DETAILS}),
         grouping=False,
-        density=False,
         zoom_modes=frozenset(),
     )
     harness = panel(capabilities=capabilities)
 
-    assert [
-        widget.get_label() for widget in _by_class(harness.window, "volna-check")
-    ] == [
-        "Папки перед файлами",
-        "Показывать скрытые файлы",
-        "Показывать имена целиком",
-        "Показывать превью файлов и папок",
+    assert not _by_class(harness.window, "volna-zoom-scale")
+    assert _texts(harness.window, "volna-view-section-title") == [
+        "Сортировка",
+        "Параметры",
     ]
 
 
@@ -382,7 +390,7 @@ def test_setting_features_are_separate_classes_and_modules() -> None:
         SettingsSection.params,
         SettingsSection.params,
         SettingsSection.params,
-        SettingsSection.params,
+        SettingsSection.zoom,
     ]
     modules = {feature.__module__ for feature in SETTING_FEATURES}
     assert len(modules) == len(SETTING_FEATURES), "each setting must own its module"
@@ -403,13 +411,13 @@ def test_panel_composes_injected_features(panel) -> None:
         def widget(self):
             self._button = checkbox_row("Тестовая настройка")
             self._button.connect(
-                "toggled", lambda button: self._emit(compact=button.get_active())
+                "toggled", lambda button: self._emit(show_hidden=button.get_active())
             )
             return self._button
 
         def sync(self, settings):
             if self._button is not None:
-                self._button.set_active(settings.compact)
+                self._button.set_active(settings.show_hidden)
 
     harness = panel(setting_features=(FakeSetting,))
 
@@ -422,8 +430,8 @@ def test_panel_composes_injected_features(panel) -> None:
     harness.widget_by_label("volna-check", "Тестовая настройка").set_active(True)
     _pump(0.1)
 
-    assert harness.calls == [{"compact": True}]
-    assert harness.settings.compact is True
+    assert harness.calls == [{"show_hidden": True}]
+    assert harness.settings.show_hidden is True
 
 
 def test_feature_changes_only_touch_view_settings_fields(panel) -> None:
@@ -436,12 +444,12 @@ def test_feature_changes_only_touch_view_settings_fields(panel) -> None:
     harness.widget_by_label("volna-seg-btn", "По возрастанию").set_active(True)
     harness.widget_by_label("volna-check", "Папки перед файлами").set_active(False)
     harness.widget_by_label("volna-check", "Показывать скрытые файлы").set_active(True)
-    harness.widget_by_label("volna-check", "Плотная раскладка").set_active(True)
+    harness.zoom_scale.set_value(100)
     _pump(0.1)
 
     known = {field.name for field in fields(ViewSettings)}
     emitted = {key for changes in harness.calls for key in changes}
-    assert emitted == {"sort_key", "reverse", "folders_first", "show_hidden", "compact"}
+    assert emitted == {"sort_key", "reverse", "folders_first", "show_hidden", "zoom"}
     assert emitted <= known, f"features reported unknown fields: {emitted - known}"
 
 
@@ -457,7 +465,7 @@ def test_sync_reflects_the_active_snapshot(panel) -> None:
         reverse=False,
         folders_first=False,
         show_hidden=True,
-        compact=True,
+        zoom=100,
     )
     harness.sync()
 
@@ -469,7 +477,8 @@ def test_sync_reflects_the_active_snapshot(panel) -> None:
     assert harness.widget_by_label(
         "volna-check", "Показывать скрытые файлы"
     ).get_active()
-    assert harness.widget_by_label("volna-check", "Плотная раскладка").get_active()
+    assert harness.zoom_scale.get_value() == 100
+    assert harness.zoom_value.get_text() == "120 %"
     assert not harness.widget_by_label("volna-radio", "Дата изменения").get_active()
 
 
@@ -533,12 +542,39 @@ def test_checkbox_changes_call_update(panel) -> None:
 
     harness.widget_by_label("volna-check", "Показывать скрытые файлы").set_active(True)
     _pump(0.1)
-    harness.widget_by_label("volna-check", "Плотная раскладка").set_active(True)
+    harness.zoom_scale.set_value(75)
     _pump(0.1)
 
-    assert harness.calls == [{"show_hidden": True}, {"compact": True}]
+    assert harness.calls == [{"show_hidden": True}, {"zoom": 75}]
     assert harness.settings.show_hidden is True
-    assert harness.settings.compact is True
+    assert harness.settings.zoom == 75
+
+
+def test_zoom_slider_snaps_to_the_fixed_steps(panel) -> None:
+    from volna.display import ViewMode
+
+    harness = panel(settings=_settings(view_mode=ViewMode.COLUMNS))
+    assert harness.zoom_value.get_text() == "100 %"
+
+    harness.zoom_scale.set_value(37)
+    _pump(0.1)
+
+    assert harness.zoom_scale.get_value() == 25
+    assert harness.zoom_value.get_text() == "90 %"
+    assert harness.calls == [{"zoom": 25}]
+
+
+def test_zoom_is_disabled_in_the_details_table(panel) -> None:
+    harness = panel()
+
+    assert not harness.zoom_scale.get_sensitive()
+    assert harness.zoom_scale.get_tooltip_text() == "Не применяется к таблице"
+
+    harness.widget_by_label("volna-radio", "Значки").set_active(True)
+    _pump(0.1)
+
+    assert harness.zoom_scale.get_sensitive()
+    assert harness.zoom_scale.get_tooltip_text() is None
 
 
 def test_show_full_names_is_disabled_in_the_details_table(panel) -> None:
@@ -966,7 +1002,7 @@ def test_theme_stylesheet_has_a_view_panel_block() -> None:
         ".volna-check > check",
         ".volna-seg button.toggle",
         ".volna-view-footer",
-        ".volna-density-compact .volna-dt-name",
+        ".volna-zoom-scale",
     ):
         assert selector in css
 
@@ -1027,3 +1063,27 @@ def test_the_canvas_colour_is_scoped_to_the_listing() -> None:
         "a bare `scrolledwindow` rule paints every scrolled window in the app"
     )
     assert ".volna-editor scrolledwindow" in css
+
+
+def test_the_zoom_slider_layout_reports_no_negative_sizes(panel) -> None:
+    """GTK derived a -2 px minimum for the highlight without a size of its own."""
+    GLib = _glib()
+    messages: list[str] = []
+
+    def on_log(_domain: str, _level: int, message: str, _data: object) -> None:
+        messages.append(message)
+
+    handler = GLib.log_set_handler(
+        "Gtk",
+        GLib.LogLevelFlags.LEVEL_WARNING | GLib.LogLevelFlags.LEVEL_CRITICAL,
+        on_log,
+        None,
+    )
+    try:
+        harness = panel()
+        harness.open()
+        _pump(0.2)
+    finally:
+        GLib.log_remove_handler("Gtk", handler)
+
+    assert not [message for message in messages if "reported min" in message], messages

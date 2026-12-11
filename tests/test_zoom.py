@@ -1,8 +1,9 @@
 """Content zoom: one factor for the cells of «Значки» and «Столбцы».
 
-The zoom is a fixed ladder of five steps (design/decisions/view/content-zoom.md):
-80, 90, 100, 110 and 120 % of the content metrics. The stored value keeps the
-0..100 range of ``settings.json``; 50 is the 100 % step.
+The zoom is a fixed ladder of thirteen steps from 80 % to 200 %
+(design/decisions/view/content-zoom-max.md). ``zoom`` stores the percentage
+itself (100 = the reference size); files written before the ladder was stored
+as a percentage are migrated by the stores from schema 1.
 """
 
 from __future__ import annotations
@@ -12,40 +13,46 @@ import pytest
 from volna.display import DEFAULT_CAPABILITIES, ViewSettings
 from volna.display.zoom import (
     DEFAULT_ZOOM,
+    MAX_ZOOM,
+    MIN_ZOOM,
     ZOOM_STEPS,
     column_icon_size,
     column_name_chars,
     snap_zoom,
     tile_icon_size,
-    zoom_percent,
 )
 
 EXPECTED = [
-    (0, 80, 48, 38, 22),
-    (25, 90, 54, 43, 25),
-    (50, 100, 60, 48, 28),
-    (75, 110, 66, 53, 31),
-    (100, 120, 72, 58, 34),
+    (80, 48, 38, 22),
+    (90, 54, 43, 25),
+    (100, 60, 48, 28),
+    (110, 66, 53, 31),
+    (120, 72, 58, 34),
+    (130, 78, 62, 36),
+    (140, 84, 67, 39),
+    (150, 90, 72, 42),
+    (160, 96, 77, 45),
+    (170, 102, 82, 48),
+    (180, 108, 86, 50),
+    (190, 114, 91, 53),
+    (200, 120, 96, 56),
 ]
 
 
-def test_the_ladder_is_five_fixed_steps() -> None:
-    assert ZOOM_STEPS == (0, 25, 50, 75, 100)
-    assert DEFAULT_ZOOM == 50
+def test_the_ladder_is_thirteen_percent_steps() -> None:
+    assert tuple(range(80, 201, 10)) == ZOOM_STEPS
+    assert (MIN_ZOOM, MAX_ZOOM) == (80, 200)
+    assert DEFAULT_ZOOM == 100
     assert ViewSettings().zoom == DEFAULT_ZOOM
 
 
-@pytest.mark.parametrize(
-    ("zoom", "percent", "tile", "column_icon", "name_chars"), EXPECTED
-)
+@pytest.mark.parametrize(("zoom", "tile", "column_icon", "name_chars"), EXPECTED)
 def test_each_step_scales_the_content_metrics(
     zoom: int,
-    percent: int,
     tile: int,
     column_icon: int,
     name_chars: int,
 ) -> None:
-    assert zoom_percent(zoom) == percent
     assert tile_icon_size(zoom) == tile
     assert column_icon_size(zoom) == column_icon
     assert column_name_chars(zoom) == name_chars
@@ -64,30 +71,29 @@ def test_the_metrics_grow_monotonically() -> None:
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
-        (0, 0),
-        (12, 0),
-        (13, 25),
-        (37, 25),
-        (38, 50),
-        (62, 50),
-        (63, 75),
-        (85, 75),
-        (87, 75),
-        (88, 100),
+        (80, 80),
+        (84, 80),
+        (85, 90),
+        (86, 90),
         (100, 100),
-        (-40, 0),
-        (200, 100),
+        (137, 140),
+        (200, 200),
+        (0, 80),
+        (250, 200),
     ],
 )
 def test_stored_values_snap_to_the_ladder(raw: int, expected: int) -> None:
     assert snap_zoom(raw) == expected
 
 
-def test_out_of_range_values_are_clamped_then_snapped() -> None:
-    assert snap_zoom(-1000) == 0
-    assert snap_zoom(1000) == 100
-
-
 @pytest.mark.parametrize("zoom", ZOOM_STEPS)
 def test_settings_normalize_zoom_to_a_step(zoom: int) -> None:
     assert ViewSettings(zoom=zoom).normalized(DEFAULT_CAPABILITIES).zoom == zoom
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(0, 80), (70, 80), (85, 90), (250, 200)],
+)
+def test_settings_clamp_zoom_to_the_usable_range(raw: int, expected: int) -> None:
+    assert ViewSettings(zoom=raw).normalized(DEFAULT_CAPABILITIES).zoom == expected

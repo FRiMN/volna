@@ -1,27 +1,24 @@
-"""Content zoom: one size ladder for the cells of «Значки» and «Столбцы».
+"""Content zoom: one percent ladder for the cells of «Значки» and «Столбцы».
 
-The design (design/decisions/view/content-zoom.md) keeps one content size
-control instead of the old binary density: five steps from 80 % to 120 % of the
-cell metrics. «Подробности» keep their standard 24 px rows — a table is read by
-its columns, not by icon size.
+The zoom stores the percentage itself (design/decisions/view/content-zoom-max.md):
+80 % makes the cells smaller than the reference, 100 % is the reference size and
+200 % doubles the icons and the column's name budget. Thirteen fixed 10 % steps
+keep the slider predictable; «Подробности» keep their standard 24 px rows — a
+table is read by its columns, not by icon size.
 
-The stored value keeps the 0..100 range of ``settings.json`` (50 = 100 %), so
-the ladder is data, not a new format: a file written before the control existed
-keeps its value and a legacy ``compact`` flag is migrated by
-:meth:`ViewSettings.from_mapping`.
+Files written before the percentage ladder stored the zoom on a 0..100 scale
+(0 = 80 %, 50 = 100 %, 100 = 120 %); the stores migrate them from schema 1.
 """
 
 from __future__ import annotations
 
 from typing import Final
 
-# Stored values, in the order the slider shows them.
-ZOOM_STEPS: Final = (0, 25, 50, 75, 100)
-DEFAULT_ZOOM: Final = 50
-
-# The ladder spans 80..120 % of the reference cell metrics.
-_MIN_PERCENT: Final = 80.0
-_MAX_PERCENT: Final = 120.0
+# Stored percentages, in the order the slider shows them.
+ZOOM_STEPS: Final = tuple(range(80, 201, 10))
+DEFAULT_ZOOM: Final = 100
+MIN_ZOOM: Final = ZOOM_STEPS[0]
+MAX_ZOOM: Final = ZOOM_STEPS[-1]
 
 # Base-grid metrics at 100 % (design/spec/04-components.md §6.2, §7): the tile
 # icon, the column icon and the name budget that sets the column's width.
@@ -32,25 +29,20 @@ _COLUMN_NAME_CHARS: Final = 28
 
 def snap_zoom(value: int) -> int:
     """Clamp a stored value and snap it to the nearest ladder step."""
-    value = max(0, min(100, value))
+    value = max(MIN_ZOOM, min(MAX_ZOOM, value))
 
-    return min(ZOOM_STEPS, key=lambda step: abs(step - value))
-
-
-def zoom_percent(zoom: int) -> int:
-    """The user-facing size of the content, 80..120 %."""
-    factor = _factor(zoom)
-
-    return int(round(factor * 100))
+    # A tie goes to the larger step: dragging right should not stop on the
+    # lower neighbour of the thumb's position.
+    return min(ZOOM_STEPS, key=lambda step: (abs(step - value), -step))
 
 
 def tile_icon_size(zoom: int) -> int:
-    """Tile icon in base-grid px: 48 at 80 %, 60 at 100 %, 72 at 120 %."""
+    """Tile icon in base-grid px: 48 at 80 %, 60 at 100 %, 120 at 200 %."""
     return _scaled(_TILE_ICON, zoom)
 
 
 def column_icon_size(zoom: int) -> int:
-    """Column row icon in base-grid px: 38 at 80 %, 48 at 100 %, 58 at 120 %."""
+    """Column row icon in base-grid px: 38 at 80 %, 48 at 100 %, 96 at 200 %."""
     return _scaled(_COLUMN_ICON, zoom)
 
 
@@ -64,11 +56,21 @@ def column_name_chars(zoom: int) -> int:
     return _scaled(_COLUMN_NAME_CHARS, zoom)
 
 
+def legacy_zoom_percent(value: int) -> int:
+    """Map the schema-1 0..100 ladder to the current percent ladder.
+
+    The old five steps were 80/90/100/110/120 %, so every stored step has an
+    exact counterpart. Values between the old steps are snapped to a 10 % step.
+    """
+    value = max(0, min(100, value))
+
+    return snap_zoom(round(80 + value * 0.4))
+
+
 def _scaled(base: int, zoom: int) -> int:
     """Round half up: the values are content sizes, not measurements."""
     return max(1, int(base * _factor(zoom) + 0.5))
 
 
 def _factor(zoom: int) -> float:
-    step = snap_zoom(zoom)
-    return (_MIN_PERCENT + (step / 100.0) * (_MAX_PERCENT - _MIN_PERCENT)) / 100.0
+    return snap_zoom(zoom) / 100.0

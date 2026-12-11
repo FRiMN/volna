@@ -275,14 +275,14 @@ def test_new_tab_inherits_the_active_view(gtk_display, tmp_path: Path) -> None:
         _wait_for_names(window, "alpha.txt", "beta.txt")
 
         _control(panel.popover, "Столбцы").set_active(True)
-        _zoom_scale(panel.popover).set_value(100)
+        _zoom_scale(panel.popover).set_value(200)
         _control(panel.popover, "Показывать скрытые файлы").set_active(True)
         assert _pump_until(lambda: window._active_tab.view_settings.show_hidden)
-        assert window._active_tab.view_settings.zoom == 100
+        assert window._active_tab.view_settings.zoom == 200
 
         window._open_tab(second)
         assert window._active_tab.view_settings.show_hidden
-        assert window._active_tab.view_settings.zoom == 100
+        assert window._active_tab.view_settings.zoom == 200
     finally:
         _close(window)
 
@@ -355,9 +355,9 @@ def test_zoom_scales_the_content_cells(gtk_display, tmp_path: Path) -> None:
         _control(panel.popover, "Значки").set_active(True)
         assert _pump_until(lambda: _tile_icon_sizes(window) == {60})
 
-        _zoom_scale(panel.popover).set_value(100)
-        assert _pump_until(lambda: window._active_tab.view_settings.zoom == 100)
-        assert _pump_until(lambda: _tile_icon_sizes(window) == {72}), _tile_icon_sizes(
+        _zoom_scale(panel.popover).set_value(200)
+        assert _pump_until(lambda: window._active_tab.view_settings.zoom == 200)
+        assert _pump_until(lambda: _tile_icon_sizes(window) == {120}), _tile_icon_sizes(
             window
         )
 
@@ -366,7 +366,7 @@ def test_zoom_scales_the_content_cells(gtk_display, tmp_path: Path) -> None:
         assert _pump_until(
             lambda: (
                 {row.get_first_child().get_pixel_size() for row in _column_rows(window)}
-                == {58}
+                == {96}
             )
         ), [row.get_first_child().get_pixel_size() for row in _column_rows(window)]
         labels = [
@@ -374,10 +374,10 @@ def test_zoom_scales_the_content_cells(gtk_display, tmp_path: Path) -> None:
             for row in _column_rows(window)
             for label in _by_class(row, "volna-col-name")
         ]
-        assert {label.get_max_width_chars() for label in labels} == {34}
+        assert {label.get_max_width_chars() for label in labels} == {56}
 
-        _zoom_scale(panel.popover).set_value(0)
-        assert _pump_until(lambda: window._active_tab.view_settings.zoom == 0)
+        _zoom_scale(panel.popover).set_value(80)
+        assert _pump_until(lambda: window._active_tab.view_settings.zoom == 80)
         assert _pump_until(
             lambda: (
                 {row.get_first_child().get_pixel_size() for row in _column_rows(window)}

@@ -33,7 +33,7 @@ from .settings import (
     theme_from_value,
 )
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _LOG = logging.getLogger("volna.display.store")
 
@@ -276,7 +276,7 @@ class JsonViewSettingsStore:
             )
 
         return SettingsDocument(
-            view=ViewSettings.from_mapping(view_raw),
+            view=ViewSettings.from_mapping(view_raw, legacy_zoom=version < 2),
             theme=theme,
             columns=ColumnWidths.from_mapping(raw.get("columns")),
             panels=PanelState.from_mapping(raw.get("panels")),

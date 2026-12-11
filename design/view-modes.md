@@ -9,7 +9,7 @@
 | Вопрос | Решение | Следствие |
 |---|---|---|
 | Группировка по дате | **не входит** в итерацию | режимы плоские; заложен шов «секции», но он всегда один и безымянный |
-| Масштаб (zoom) | **реализован (2026-12-11)** | одна ось 80–120 %, пять ступеней; плотная раскладка удалена |
+| Масштаб (zoom) | **реализован (2026-12-11), расширен 2026-12-12** | одна ось 80–200 %, тринадцать ступеней по 10 %; плотная раскладка удалена |
 | Переключатель режима | **только поповер «Вид»** | один контрол на функцию ([view-popover](decisions/product/view-popover.md)); иконка триггера статична |
 | Режим по умолчанию | **«Подробности»** | поведение при первом запуске не меняется |
 
@@ -26,7 +26,7 @@
 | `ViewMode` (`details`/`columns`/`icons`) | [display/settings.py:17](../src/volna/display/settings.py) | есть, порядок предпочтения задан |
 | `ViewCapabilities.modes`, `preferred_mode()` | [display/settings.py](../src/volna/display/settings.py) | `DEFAULT_CAPABILITIES.modes` = все три режима |
 | `ViewSettings.view_mode` + `normalized()` | [display/settings.py:58](../src/volna/display/settings.py) | есть; недоступный режим → `preferred_mode()` |
-| `view_mode` в JSON | [display/store.py:208](../src/volna/display/store.py) | есть, `schema_version = 1`, миграция не нужна |
+| `view_mode` в JSON | [display/store.py:208](../src/volna/display/store.py) | есть, `schema_version = 2`, миграция `view_mode` не нужна |
 | `Grouping` (`date`/`none`), `zoom` | [display/settings.py:25](../src/volna/display/settings.py) | есть в данных, не применяются |
 | `DirModel.entries()` / `groups()` | [core/model.py:255](../src/volna/core/model.py) | есть; `groups()` UI не использует |
 | Рендереры | [views/](../src/volna/views/) | `base.py` (контракт+`Section`), `item.py` (`ListingItem`), `registry.py` (`MODE_VIEWS`), `details.py`/`icons.py`/`columns.py` |
@@ -462,7 +462,7 @@ class ViewModeSetting(SettingFeature):
 
 ## 6. Хранилище
 
-Схема не меняется: `view_mode` уже в `view` ([display/settings.py:92](../src/volna/display/settings.py)), `schema_version` остаётся 1, `from_mapping` уже умеет откатывать неизвестный enum в дефолт, `normalized()` — приводить недоступный режим к `preferred_mode()`.
+Схема не меняется: `view_mode` уже в `view` ([display/settings.py:92](../src/volna/display/settings.py)), `schema_version` на момент итерации был 1 (сейчас 2), `from_mapping` уже умеет откатывать неизвестный enum в дефолт, `normalized()` — приводить недоступный режим к `preferred_mode()`.
 
 Следствия:
 
@@ -570,7 +570,7 @@ AGENTS R-EXPERIMENT: сначала эксперимент, потом реше�
 ## 12. Следующие итерации (за пределами этой)
 
 1. **Группировка по дате — реализовано (2026-11-17), см. [grouping.md](grouping.md).** Вкладка строит N именованных секций из `model.groups()`; каждый вид рисует заголовок («Сегодня» + счётчик); в панели — секция «Группировка» (радио «По дате изменения» / «Без группировки»), `capabilities.grouping = True`. Ядру менять сортировку не пришлось: глобальная сортировка + раскладка по корзинам уже даёт порядок **внутри** группы ([05-interactions §5](spec/05-interactions.md)), группы идут в порядке корзин.
-2. **Масштаб (zoom) — реализовано (2026-12-11), см. [content-zoom](decisions/view/content-zoom.md).** Слайдер из пяти ступеней в панели; `zoom_modes` — «Значки» и «Столбцы»; иконка плитки, иконка строки и бюджет имени колонки масштабируются одним множителем; плотная раскладка удалена.
+2. **Масштаб (zoom) — реализовано 2026-12-11, расширено до 200 % 2026-12-12, см. [content-zoom-max](decisions/view/content-zoom-max.md).** Слайдер из тринадцати ступеней (80–200 %) в панели; `zoom_modes` — «Значки» и «Столбцы»; иконка плитки, иконка строки и бюджет имени колонки масштабируются одним множителем; плотная раскладка удалена.
 3. **Пресеты.** Схема v2 (`presets`, `active`), применение пресета пишет снимок в активную вкладку — [view-panel.md §10.1](view-panel.md).
 4. **Выделение и инспектор.** Режимы получают общий контракт выделения; «Сведения» в правой панели.
 5. **Четвёртый режим** (например, «Список»): новый модуль `views/<mode>.py` + строка в `MODE_VIEWS` + подпись в `display`. Больше ничего.

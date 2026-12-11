@@ -444,7 +444,7 @@ def test_feature_changes_only_touch_view_settings_fields(panel) -> None:
     harness.widget_by_label("volna-seg-btn", "По возрастанию").set_active(True)
     harness.widget_by_label("volna-check", "Папки перед файлами").set_active(False)
     harness.widget_by_label("volna-check", "Показывать скрытые файлы").set_active(True)
-    harness.zoom_scale.set_value(100)
+    harness.zoom_scale.set_value(150)
     _pump(0.1)
 
     known = {field.name for field in fields(ViewSettings)}
@@ -465,7 +465,7 @@ def test_sync_reflects_the_active_snapshot(panel) -> None:
         reverse=False,
         folders_first=False,
         show_hidden=True,
-        zoom=100,
+        zoom=200,
     )
     harness.sync()
 
@@ -477,8 +477,8 @@ def test_sync_reflects_the_active_snapshot(panel) -> None:
     assert harness.widget_by_label(
         "volna-check", "Показывать скрытые файлы"
     ).get_active()
-    assert harness.zoom_scale.get_value() == 100
-    assert harness.zoom_value.get_text() == "120 %"
+    assert harness.zoom_scale.get_value() == 200
+    assert harness.zoom_value.get_text() == "200 %"
     assert not harness.widget_by_label("volna-radio", "Дата изменения").get_active()
 
 
@@ -542,12 +542,40 @@ def test_checkbox_changes_call_update(panel) -> None:
 
     harness.widget_by_label("volna-check", "Показывать скрытые файлы").set_active(True)
     _pump(0.1)
-    harness.zoom_scale.set_value(75)
+    harness.zoom_scale.set_value(150)
     _pump(0.1)
 
-    assert harness.calls == [{"show_hidden": True}, {"zoom": 75}]
+    assert harness.calls == [{"show_hidden": True}, {"zoom": 150}]
     assert harness.settings.show_hidden is True
-    assert harness.settings.zoom == 75
+    assert harness.settings.zoom == 150
+
+
+def test_zoom_slider_spans_eighty_to_two_hundred_percent(panel) -> None:
+    harness = panel()
+    adjustment = harness.zoom_scale.get_adjustment()
+
+    assert adjustment.get_lower() == 80
+    assert adjustment.get_upper() == 200
+    assert adjustment.get_step_increment() == 10
+
+
+def test_zoom_slider_marks_every_step(panel, monkeypatch) -> None:
+    from gi.repository import Gtk
+
+    from volna.display import ZOOM_STEPS
+
+    marks: list[tuple[int, object, object]] = []
+    original = Gtk.Scale.add_mark
+
+    def record(self, value, position, markup):
+        marks.append((value, position, markup))
+        return original(self, value, position, markup)
+
+    monkeypatch.setattr(Gtk.Scale, "add_mark", record)
+    panel()
+
+    assert [value for value, _position, _markup in marks] == list(ZOOM_STEPS)
+    assert all(position is Gtk.PositionType.BOTTOM for _v, position, _m in marks)
 
 
 def test_zoom_slider_snaps_to_the_fixed_steps(panel) -> None:
@@ -556,12 +584,12 @@ def test_zoom_slider_snaps_to_the_fixed_steps(panel) -> None:
     harness = panel(settings=_settings(view_mode=ViewMode.COLUMNS))
     assert harness.zoom_value.get_text() == "100 %"
 
-    harness.zoom_scale.set_value(37)
+    harness.zoom_scale.set_value(137)
     _pump(0.1)
 
-    assert harness.zoom_scale.get_value() == 25
-    assert harness.zoom_value.get_text() == "90 %"
-    assert harness.calls == [{"zoom": 25}]
+    assert harness.zoom_scale.get_value() == 140
+    assert harness.zoom_value.get_text() == "140 %"
+    assert harness.calls == [{"zoom": 140}]
 
 
 def test_zoom_is_disabled_in_the_details_table(panel) -> None:
@@ -1003,6 +1031,7 @@ def test_theme_stylesheet_has_a_view_panel_block() -> None:
         ".volna-seg button.toggle",
         ".volna-view-footer",
         ".volna-zoom-scale",
+        ".volna-zoom-scale > marks indicator",
     ):
         assert selector in css
 

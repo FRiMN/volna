@@ -279,7 +279,7 @@ def test_applying_a_preset_writes_its_snapshot_into_the_active_tab(
     assert settings.view_mode is ViewMode.ICONS
     assert settings.sort_key is SortKey.NAME
     assert settings.reverse is False
-    assert settings.zoom == 100
+    assert settings.zoom == 120
     assert _label_text(window) == "Крупные значки"
 
 
@@ -304,7 +304,7 @@ def test_a_manual_change_switches_the_label_to_manual(window_factory) -> None:
     assert _label_text(window) == "Крупные значки"
 
     # The user moves the «Масштаб» slider in the panel.
-    window._view_panel._on_change({"zoom": 0})
+    window._view_panel._on_change({"zoom": 80})
     _pump(0.05)
 
     assert _label_text(window) == _unmanaged_label()
@@ -316,9 +316,9 @@ def test_returning_to_the_preset_snapshot_names_it_again(window_factory) -> None
     _open_menu(window)
     _apply(window, "Крупные значки")
 
-    window._view_panel._on_change({"zoom": 0})
+    window._view_panel._on_change({"zoom": 80})
     _pump(0.05)
-    window._view_panel._on_change({"zoom": 100})
+    window._view_panel._on_change({"zoom": 120})
     _pump(0.05)
 
     assert _label_text(window) == "Крупные значки"
@@ -1003,7 +1003,7 @@ def _twelve_presets(window: object) -> list[str]:
     names = []
     for index in range(1, 13):
         name = f"Пресет {index:02d}"
-        window._presets.save(name, ViewSettings(zoom=25))
+        window._presets.save(name, ViewSettings(zoom=80))
         names.append(name)
     window._view_panel.sync()
     return names
@@ -1084,7 +1084,9 @@ def test_a_custom_preset_with_a_builtin_snapshot_is_named_by_itself(
 
 def _many_presets(window: object, count: int = 40) -> None:
     for index in range(1, count + 1):
-        window._presets.save(f"Пресет {index:02d}", ViewSettings(zoom=index % 100))
+        window._presets.save(
+            f"Пресет {index:02d}", ViewSettings(zoom=80 + (index % 13) * 10)
+        )
     window._view_panel.sync()
 
 

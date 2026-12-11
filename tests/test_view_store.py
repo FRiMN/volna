@@ -107,7 +107,7 @@ def test_round_trip_keeps_the_full_snapshot(tmp_path: Path) -> None:
         folders_first=False,
         show_hidden=True,
         show_full_names=True,
-        zoom=85,
+        zoom=140,
     )
     columns = ColumnWidths(size=120, date=200)
     panels = PanelState(left_open=False, left_section="devices", bottom_open=True)
@@ -442,7 +442,7 @@ def test_non_finite_numbers_never_crash_the_load(tmp_path: Path) -> None:
     document = JsonViewSettingsStore(paths).load()
 
     assert document.view is not None
-    assert document.view.zoom == 50
+    assert document.view.zoom == 100
     assert document.view.sort_key is SortKey.NAME
     assert document.columns == ColumnWidths()
 
@@ -560,7 +560,6 @@ def test_broken_field_falls_back_while_others_survive(tmp_path: Path) -> None:
                 "sort_key": "name",
                 "reverse": False,
                 "show_hidden": "yes",
-                "compact": True,
                 "zoom": 999,
             },
         },
@@ -574,17 +573,17 @@ def test_broken_field_falls_back_while_others_survive(tmp_path: Path) -> None:
         sort_key=SortKey.NAME,
         reverse=False,
         show_hidden=False,
-        zoom=25,
+        zoom=200,
     )
 
 
-def test_a_legacy_dense_view_migrates_to_the_zoom_ladder(tmp_path: Path) -> None:
-    """``compact`` was a user choice; the migration keeps its intent as 90 %."""
+def test_a_schema_one_view_migrates_to_percent_zoom(tmp_path: Path) -> None:
+    """The old 0..100 ladder becomes 80..120 %; ``compact`` still wins as 90 %."""
     paths = _paths(tmp_path)
     _write_document(
         paths,
         {
-            "schema_version": SCHEMA_VERSION,
+            "schema_version": 1,
             "view": {"view_mode": "columns", "compact": True, "zoom": 50},
         },
     )
@@ -592,7 +591,38 @@ def test_a_legacy_dense_view_migrates_to_the_zoom_ladder(tmp_path: Path) -> None
     view = JsonViewSettingsStore(paths).load().view
 
     assert view is not None
-    assert view.zoom == 25
+    assert view.zoom == 90
+
+
+def test_a_schema_one_zoom_without_density_keeps_its_percent(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+    _write_document(
+        paths,
+        {
+            "schema_version": 1,
+            "view": {"view_mode": "icons", "compact": False, "zoom": 75},
+        },
+    )
+
+    view = JsonViewSettingsStore(paths).load().view
+
+    assert view is not None
+    assert view.zoom == 110
+
+
+def test_the_store_writes_the_percent_schema(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+
+    assert (
+        JsonViewSettingsStore(paths).save(
+            ViewSettings(), ColumnWidths(), PanelState(), DARK
+        )
+        is True
+    )
+
+    document = json.loads(paths.file.read_text(encoding="utf-8"))
+    assert document["schema_version"] == 2
+    assert document["view"]["zoom"] == 100
 
 
 def test_save_is_atomic_and_leaves_no_temporary_files(tmp_path: Path) -> None:
@@ -638,7 +668,7 @@ def test_save_is_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 @pytest.mark.skipif(RUNNING_AS_ROOT, reason="root ignores directory permissions")
 def test_read_only_directory_saves_nothing_but_still_loads(tmp_path: Path) -> None:
     paths = _paths(tmp_path)
-    settings = ViewSettings(sort_key=SortKey.SIZE, zoom=70)
+    settings = ViewSettings(sort_key=SortKey.SIZE, zoom=130)
     assert (
         JsonViewSettingsStore(paths).save(settings, ColumnWidths(), PanelState(), DARK)
         is True
@@ -677,7 +707,7 @@ def test_memory_store_round_trip() -> None:
     assert store.load().panels == PanelState()
     assert store.load().issues == ("note",)
 
-    replacement = ViewSettings(zoom=10)
+    replacement = ViewSettings(zoom=120)
     panels = PanelState(left_open=False, left_section="history", bottom_open=True)
     assert store.save(replacement, ColumnWidths(), panels, LIGHT) is True
     assert store.load().view == replacement
@@ -705,7 +735,7 @@ def test_create_store_without_paths_returns_memory_store() -> None:
 
 def test_create_store_with_paths_returns_json_store(tmp_path: Path) -> None:
     paths = _paths(tmp_path)
-    settings = ViewSettings(view_mode=ViewMode.ICONS, zoom=85)
+    settings = ViewSettings(view_mode=ViewMode.ICONS, zoom=140)
     store = create_store(paths)
 
     assert isinstance(store, JsonViewSettingsStore)

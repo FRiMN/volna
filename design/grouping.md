@@ -188,7 +188,7 @@ panel radio → update(grouping=...) → DirectoryTab.update_view_settings
 
 ## 6. Хранилище
 
-Схема не меняется: `grouping` уже в `settings.json` (`schema_version = 1`, [display/store.py](../src/volna/display/store.py)), миграция не нужна. Сохранённое `date` на сборке с `grouping=False` нормализуется в `none` (D8).
+Схема не меняется: `grouping` уже в `settings.json` (`schema_version` на момент итерации был 1, сейчас 2 — [display/store.py](../src/volna/display/store.py)); миграция `grouping` не нужна. Сохранённое `date` на сборке с `grouping=False` нормализуется в `none` (D8).
 
 ## 7. Тесты
 

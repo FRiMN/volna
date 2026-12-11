@@ -18,7 +18,13 @@ from typing import Any, TypeVar, cast
 
 from ..core import SortKey
 from .grouping import Grouping
-from .zoom import DEFAULT_ZOOM, ZOOM_STEPS, snap_zoom
+from .zoom import (
+    DEFAULT_ZOOM,
+    MAX_ZOOM,
+    MIN_ZOOM,
+    legacy_zoom_percent,
+    snap_zoom,
+)
 
 _LOG = logging.getLogger("volna.display.theme")
 
@@ -371,8 +377,8 @@ class ViewSettings:
     # glyph is painted first, so a preview that never comes costs a queue slot,
     # not a blank tile.
     show_thumbnails: bool = True
-    # «Масштаб» (design/decisions/view/content-zoom.md): a fixed ladder of
-    # 0..100, where 50 renders the reference size (100 %).
+    # «Масштаб» (design/decisions/view/content-zoom-max.md): the percentage
+    # itself, 80..200 %, where 100 renders the reference size.
     zoom: int = DEFAULT_ZOOM
 
     def normalized(self, capabilities: ViewCapabilities) -> ViewSettings:
@@ -405,8 +411,12 @@ class ViewSettings:
         }
 
     @classmethod
-    def from_mapping(cls, raw: object) -> ViewSettings:
-        """Decode a JSON mapping; never raises on user data."""
+    def from_mapping(cls, raw: object, *, legacy_zoom: bool = False) -> ViewSettings:
+        """Decode a JSON mapping; never raises on user data.
+
+        ``legacy_zoom`` selects the schema-1 zoom scale (0..100, 50 = 100 %);
+        the stores pass it for documents written before schema 2.
+        """
         if not isinstance(raw, Mapping):
             return cls()
 
@@ -421,7 +431,7 @@ class ViewSettings:
             show_hidden=_bool(raw.get("show_hidden"), defaults.show_hidden),
             show_full_names=_bool(raw.get("show_full_names"), defaults.show_full_names),
             show_thumbnails=_bool(raw.get("show_thumbnails"), defaults.show_thumbnails),
-            zoom=_zoom_with_legacy_density(raw, defaults.zoom),
+            zoom=_read_zoom(raw, defaults.zoom, legacy=legacy_zoom),
         )
 
 
@@ -429,26 +439,22 @@ DEFAULT_VIEW_SETTINGS = ViewSettings()
 
 
 def _clamp_zoom(value: int) -> int:
-    return max(0, min(100, value))
+    return max(MIN_ZOOM, min(MAX_ZOOM, value))
 
 
-# The old «Плотная раскладка» flag compressed the cells to 82–88 % of the
-# normal ones; the closest step of the content ladder is 90 %.
-_LEGACY_COMPACT_ZOOM = ZOOM_STEPS[1]
+def _read_zoom(raw: Mapping[object, object], default: int, *, legacy: bool) -> int:
+    """Read ``zoom`` in the current percent scale or in the schema-1 scale."""
+    if not legacy:
+        return _zoom(raw.get("zoom"), default)
 
-
-def _zoom_with_legacy_density(raw: Mapping[object, object], default: int) -> int:
-    """Read ``zoom``, migrating the removed ``compact`` flag on the way.
-
-    A legacy file always carried both keys, but only the density flag was ever
-    applied: a value stored in ``zoom`` before the slider existed is not a
-    user's choice, so the flag wins when it is on.
-    """
-    zoom = _zoom(raw.get("zoom"), default)
+    # Schema 1 always carried both keys, but only the density flag was ever
+    # applied; a zoom stored before the slider existed was not a user choice,
+    # so the flag wins when it is on.
+    old = max(0, min(100, _zoom_number(raw.get("zoom"), 50)))
     if _bool(raw.get("compact"), False):
-        return _LEGACY_COMPACT_ZOOM
+        old = 25
 
-    return zoom
+    return legacy_zoom_percent(old)
 
 
 # Bound is the plain ``Enum``, not ``StrEnum``: ``SortKey`` is a domain enum
@@ -478,6 +484,11 @@ def _bool(raw: object, default: bool) -> bool:
 
 
 def _zoom(raw: object, default: int) -> int:
+    return _clamp_zoom(_zoom_number(raw, default))
+
+
+def _zoom_number(raw: object, default: int) -> int:
+    """A finite, rounded number; junk falls back to ``default``."""
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         return default
 
@@ -486,4 +497,4 @@ def _zoom(raw: object, default: int) -> int:
     if isinstance(raw, float) and not math.isfinite(raw):
         return default
 
-    return _clamp_zoom(round(raw))
+    return round(raw)

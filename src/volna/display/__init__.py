@@ -72,12 +72,14 @@ from .store import (
 )
 from .zoom import (
     DEFAULT_ZOOM,
+    MAX_ZOOM,
+    MIN_ZOOM,
     ZOOM_STEPS,
     column_icon_size,
     column_name_chars,
+    legacy_zoom_percent,
     snap_zoom,
     tile_icon_size,
-    zoom_percent,
 )
 
 __all__ = [
@@ -95,6 +97,8 @@ __all__ = [
     "DEFAULT_THEME",
     "DEFAULT_VIEW_SETTINGS",
     "DEFAULT_ZOOM",
+    "MAX_ZOOM",
+    "MIN_ZOOM",
     "GROUPING_STRATEGIES",
     "SIZE_MAX_WIDTH",
     "SIZE_MIN_WIDTH",
@@ -142,9 +146,9 @@ __all__ = [
     "create_store",
     "file_icons_from_value",
     "folder_icons_from_value",
+    "legacy_zoom_percent",
     "settings_fields",
     "snap_zoom",
     "strategy_for",
     "tile_icon_size",
-    "zoom_percent",
 ]

@@ -1621,6 +1621,26 @@ popover.volna-view-popover > contents > scrolledwindow {
   outline-offset: 2px;
 }
 
+/* One tick per step; GTK places them in the trough's coordinate space, so the
+   marks follow the thumb without a second layout pass. */
+.volna-zoom-scale > marks {
+  color: @volna_text_secondary;
+}
+
+.volna-zoom-scale > marks indicator {
+  min-width: 1px;
+  min-height: 0.2857em;
+  background-color: @volna_text_secondary;
+}
+
+.volna-zoom-scale:disabled > marks {
+  color: @volna_text_muted;
+}
+
+.volna-zoom-scale:disabled > marks indicator {
+  background-color: @volna_text_muted;
+}
+
 .volna-zoom-scale:disabled > trough > highlight {
   background-color: @volna_control_border;
 }

@@ -1,8 +1,9 @@
 """«Масштаб» section: the content size of «Значки» and «Столбцы».
 
-One control, five fixed steps (design/decisions/view/content-zoom.md): 80, 90,
-100, 110 and 120 % of the cell metrics. The table keeps its standard rows, so
-the scale stays visible but insensitive there — the same mode-dependent gate as
+One control, thirteen fixed steps (design/decisions/view/content-zoom-max.md):
+80 % to 200 % in 10 % increments, with a tick mark at every step. The table
+keeps its standard rows, so the scale stays visible but insensitive there — the
+same mode-dependent gate as
 «Показывать имена целиком» and previews: the popover must not jump when the
 mode changes, and the setting must stay findable.
 """
@@ -16,11 +17,13 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
 
 from ...display import (  # noqa: E402
+    MAX_ZOOM,
+    MIN_ZOOM,
+    ZOOM_STEPS,
     ViewCapabilities,
     ViewMode,
     ViewSettings,
     snap_zoom,
-    zoom_percent,
 )
 from ...size import px  # noqa: E402
 from .base import ChangeCallback, SettingFeature, SettingsSection  # noqa: E402
@@ -46,15 +49,22 @@ class ZoomSetting(SettingFeature):
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
         row.add_css_class("volna-zoom-row")
 
-        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 25)
+        scale = Gtk.Scale.new_with_range(
+            Gtk.Orientation.HORIZONTAL, MIN_ZOOM, MAX_ZOOM, 10
+        )
         scale.add_css_class("volna-zoom-scale")
         scale.set_hexpand(True)
         scale.set_draw_value(False)
-        scale.set_increments(25, 25)
+        scale.set_increments(10, 50)
+        # One mark per step: the native scale draws and places them inside its
+        # own trough, so they stay aligned with the thumb on any theme
+        # (design/decisions/view/content-zoom-max.md).
+        for step in ZOOM_STEPS:
+            scale.add_mark(step, Gtk.PositionType.BOTTOM, None)
         # The accessible value speaks the same percentages as the visible
-        # label, not the raw 0..100 ladder.
+        # label.
         scale.set_format_value_func(
-            lambda _scale, value: f"{zoom_percent(snap_zoom(round(value)))} %"
+            lambda _scale, value: f"{snap_zoom(round(value))} %"
         )
         scale.update_property([Gtk.AccessibleProperty.LABEL], ["Масштаб"])
         scale.connect("value-changed", self._on_value_changed)
@@ -111,4 +121,4 @@ class ZoomSetting(SettingFeature):
 
     def _show_percent(self, zoom: int) -> None:
         if self._value is not None:
-            self._value.set_text(f"{zoom_percent(zoom)} %")
+            self._value.set_text(f"{snap_zoom(zoom)} %")

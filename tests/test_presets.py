@@ -93,7 +93,7 @@ def test_long_name_is_cut_to_the_limit() -> None:
 
 def test_save_creates_and_selects_a_custom_preset() -> None:
     book = _book()
-    settings = ViewSettings(view_mode=ViewMode.ICONS, zoom=85)
+    settings = ViewSettings(view_mode=ViewMode.ICONS, zoom=140)
 
     saved = book.save("Фото", settings)
 
@@ -107,18 +107,18 @@ def test_save_creates_and_selects_a_custom_preset() -> None:
 def test_save_with_existing_custom_name_overwrites_it_keeping_the_id() -> None:
     book = _book(_custom("custom-a", "Фото"), selected=None)
 
-    saved = book.save("фото", ViewSettings(zoom=25))
+    saved = book.save("фото", ViewSettings(zoom=80))
 
     assert saved.id == "custom-a"
     assert saved.name == "фото"
-    assert saved.settings.zoom == 25
+    assert saved.settings.zoom == 80
     assert [p.id for p in book.custom] == ["custom-a"]
 
 
 def test_save_with_builtin_name_overrides_the_builtin_in_place() -> None:
     book = _book()
 
-    saved = book.save("Крупные значки", ViewSettings(zoom=25))
+    saved = book.save("Крупные значки", ViewSettings(zoom=80))
 
     names = [p.name for p in book.presets()]
     assert names == BUILTIN_NAMES
@@ -140,7 +140,7 @@ def test_save_rejects_an_empty_name() -> None:
 
 
 def test_rename_changes_only_the_name() -> None:
-    settings = ViewSettings(zoom=85)
+    settings = ViewSettings(zoom=140)
     book = _book(Preset("custom-a", "Старое", settings))
 
     renamed = book.rename("custom-a", "Новое")
@@ -216,7 +216,7 @@ def test_builtin_presets_cannot_be_deleted() -> None:
 
 
 def test_deleting_an_override_brings_the_builtin_back() -> None:
-    book = _book(Preset("custom-a", "Крупные значки", ViewSettings(zoom=25)))
+    book = _book(Preset("custom-a", "Крупные значки", ViewSettings(zoom=80)))
     assert book.presets()[1].id == "custom-a"
 
     book.delete("custom-a")
@@ -244,7 +244,7 @@ def test_applied_matches_the_snapshot_of_the_selected_preset() -> None:
 
 def test_a_changed_snapshot_is_manual() -> None:
     book = PresetBook(selected_id="large-icons")
-    changed = ViewSettings(view_mode=ViewMode.ICONS, zoom=25)
+    changed = ViewSettings(view_mode=ViewMode.ICONS, zoom=80)
 
     assert book.applied(changed, DEFAULT_CAPABILITIES) is None
     assert book.selected_id == "large-icons"
@@ -270,7 +270,7 @@ def test_settings_fields_round_trip_through_the_change_mapping() -> None:
         reverse=False,
         folders_first=False,
         show_hidden=True,
-        zoom=75,
+        zoom=130,
     )
 
     fields = settings_fields(settings)
@@ -305,7 +305,7 @@ def test_store_never_writes_builtin_presets(tmp_path: Path) -> None:
     store.save(BUILTIN_PRESETS)
 
     document = json.loads((tmp_path / "volna" / "presets.json").read_text("utf-8"))
-    assert document == {"schema_version": 1, "presets": []}
+    assert document == {"schema_version": 2, "presets": []}
 
 
 def test_a_legacy_dense_preset_migrates_to_the_zoom_ladder(tmp_path: Path) -> None:
@@ -329,7 +329,7 @@ def test_a_legacy_dense_preset_migrates_to_the_zoom_ladder(tmp_path: Path) -> No
 
     document = JsonPresetStore(paths).load()
 
-    assert document.presets[0].settings.zoom == 25
+    assert document.presets[0].settings.zoom == 90
 
 
 def test_missing_file_loads_no_presets(tmp_path: Path) -> None:

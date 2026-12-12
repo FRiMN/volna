@@ -12,6 +12,12 @@ The list is deliberately wider than our own decoders: a photo already
 thumbnailed by the desktop shows up from the cache even when the build has no
 loader for its format (RAW, for instance). A miss on such a file is cheap —
 the decoder refuses it before any decoding happens.
+
+A name can also say that the file is still being written: recorders and
+converters keep the media extension and add a marker before it
+(``stream.temp.mp4``), unlike ``.part``, which would not be media at all. Such
+a file is not preview media yet — an unfinished MP4 has no ``moov`` atom, so
+the decoder cannot open it — and every write would ask again.
 """
 
 from __future__ import annotations
@@ -81,6 +87,11 @@ VIDEO_EXTENSIONS = frozenset(
 )
 
 
+# The marker sits immediately before the real extension, which is why the
+# extension table alone still sees the file as media.
+_TEMPORARY_MARKERS = frozenset({"temp", "tmp"})
+
+
 class MediaKind(StrEnum):
     """What a preview of the file would show (and which decoder produces it)."""
 
@@ -88,9 +99,24 @@ class MediaKind(StrEnum):
     VIDEO = "video"
 
 
+def _is_temporary(stem: str) -> bool:
+    """Whether ``stem`` ends in a marker of an in-progress copy.
+
+    ``temp.mp4`` is a file called that; ``clip.temp.mp4`` is ``clip.mp4``
+    before its writer renamed it, so it is not a preview source.
+    """
+    _, separator, marker = stem.rpartition(".")
+
+    return bool(separator) and marker.lower() in _TEMPORARY_MARKERS
+
+
 def media_kind(path: str) -> MediaKind | None:
     """The preview kind for ``path`` by extension, or ``None`` for no preview."""
-    extension = os.path.splitext(path)[1].lower().lstrip(".")
+    stem, extension = os.path.splitext(os.path.basename(path))
+    if _is_temporary(stem):
+        return None
+
+    extension = extension.lower().lstrip(".")
 
     if extension in IMAGE_EXTENSIONS:
         return MediaKind.IMAGE

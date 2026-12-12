@@ -171,7 +171,9 @@ def _mounted(
     try:
         file.mount_enclosing_volume_finish(result)
     except GLib.Error as exc:
-        if exc.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED):
+        # ``matches`` wants the error domain as a GQuark: the enum type never
+        # equals it, so cancellation used to read as a mount failure.
+        if exc.matches(Gio.io_error_quark(), Gio.IOErrorEnum.CANCELLED):
             on_done(None, "Подключение отменено")
         else:
             on_done(None, f"Не удалось подключить «{place.label}»: {_message(exc)}")

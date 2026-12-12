@@ -944,10 +944,11 @@ def test_a_folder_preview_keeps_the_tile_size(gtk_display) -> None:
     from volna.views.item import ListingItem
 
     Gtk = _gtk()
-    plain = icons._make_tile()
+    plain = icons._make_tile(px(60))
     icons._fill_tile(
         plain,
         ListingItem("notes.txt", "/tmp/notes.txt", "1 КиБ", "01.01.2026", False),
+        icon_size=px(60),
         full_names=False,
         thumbnails=None,
     )
@@ -956,9 +957,13 @@ def test_a_folder_preview_keeps_the_tile_size(gtk_display) -> None:
 
     fake = _FakeThumbnailer()
     fake.folder_hit = FolderPreview((_square_texture(px(60)),))
-    with_preview = icons._make_tile()
+    with_preview = icons._make_tile(px(60))
     icons._fill_tile(
-        with_preview, _folder_item("/tmp/album"), full_names=False, thumbnails=fake
+        with_preview,
+        _folder_item("/tmp/album"),
+        icon_size=px(60),
+        full_names=False,
+        thumbnails=fake,
     )
 
     assert with_preview.measure(Gtk.Orientation.VERTICAL, -1) == (
@@ -1049,10 +1054,14 @@ def test_the_icon_view_paints_the_preview_into_its_picture(gtk_display) -> None:
     from volna.views import icons
 
     fake = _FakeThumbnailer()
-    tile = icons._make_tile()
+    tile = icons._make_tile(px(60))
 
     icons._fill_tile(
-        tile, _media_item("/tmp/photo.png"), full_names=False, thumbnails=fake
+        tile,
+        _media_item("/tmp/photo.png"),
+        icon_size=px(60),
+        full_names=False,
+        thumbnails=fake,
     )
 
     picture, _name, _size, _date = icons._children(tile)
@@ -1073,19 +1082,24 @@ def test_a_preview_keeps_the_tile_size(gtk_display) -> None:
     from volna.views.item import ListingItem
 
     Gtk = _gtk()
-    plain = icons._make_tile()
+    plain = icons._make_tile(px(60))
     icons._fill_tile(
         plain,
         ListingItem("notes.txt", "/tmp/notes.txt", "1 КиБ", "01.01.2026", False),
+        icon_size=px(60),
         full_names=False,
         thumbnails=None,
     )
 
     fake = _FakeThumbnailer()
     fake.hit = _square_texture(px(60))
-    with_preview = icons._make_tile()
+    with_preview = icons._make_tile(px(60))
     icons._fill_tile(
-        with_preview, _media_item("/tmp/photo.png"), full_names=False, thumbnails=fake
+        with_preview,
+        _media_item("/tmp/photo.png"),
+        icon_size=px(60),
+        full_names=False,
+        thumbnails=fake,
     )
 
     assert with_preview.measure(Gtk.Orientation.VERTICAL, -1) == (

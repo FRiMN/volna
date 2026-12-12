@@ -15,25 +15,22 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk, Pango  # noqa: E402
 
+from ..display import (  # noqa: E402
+    DEFAULT_ZOOM,
+    column_icon_size,
+    column_name_chars,
+)
 from ..size import px  # noqa: E402
 from ..thumbnails import Thumbnailer  # noqa: E402
 from .item import ListingItem  # noqa: E402
 from .name_label import NameLabel  # noqa: E402
 from .preview import show as show_preview  # noqa: E402
 
-# Name budget for the column's natural width: ~28 chars at the wide preset
-# keep the column within the design's 190..300 base px (GTK CSS has no
-# max-width, see theme.css).
-_MAX_NAME_CHARS = 28
-
-# Column icons from the mockup: 48 base px, 40 base px when compact.
-_COLUMN_ICON = px(48)
-_COLUMN_ICON_COMPACT = px(40)
-
-
-def column_icon_size(compact: bool) -> int:
-    """The icon size a column row draws at the current density."""
-    return _COLUMN_ICON_COMPACT if compact else _COLUMN_ICON
+# Name budget for the column's natural width: 28 chars at the reference
+# content size keep the column within the design's 190..300 base px (GTK CSS
+# has no max-width, see theme.css). The content zoom scales this budget, which
+# is also what makes the column wider or narrower.
+_MAX_NAME_CHARS = column_name_chars(DEFAULT_ZOOM)
 
 
 class ColumnRow(Gtk.Box):
@@ -63,6 +60,7 @@ class ColumnRow(Gtk.Box):
         # column gets the budget and the name wraps inside it: two lines in
         # «резать» mode, four in «показывать имена целиком»; anything longer is
         # ellipsized in the middle (design/decisions/view/name-ellipsis.md).
+        # ``bind`` rescales the budget with the content zoom.
         name.set_width_chars(_MAX_NAME_CHARS)
         name.set_max_width_chars(_MAX_NAME_CHARS)
         name.set_wrap(True)
@@ -93,6 +91,7 @@ class ColumnRow(Gtk.Box):
         self.volna_date = date
         self.volna_item: ListingItem | None = None
         self._full_names: bool | None = None
+        self._zoom: int | None = None
         self._on_activate = on_activate
 
         # Rows have no GTK-level activate signal inside a column; a double
@@ -106,7 +105,7 @@ class ColumnRow(Gtk.Box):
         entry: ListingItem,
         thumbnails: Thumbnailer | None,
         *,
-        compact: bool,
+        zoom: int,
         full_names: bool,
     ) -> None:
         """Show ``entry``; the caller reuses this row for another item later."""
@@ -117,8 +116,14 @@ class ColumnRow(Gtk.Box):
             self.volna_picture,
             entry,
             thumbnails,
-            size=column_icon_size(compact),
+            size=px(column_icon_size(zoom)),
         )
+
+        if self._zoom != zoom:
+            self._zoom = zoom
+            budget = column_name_chars(zoom)
+            self.volna_name.set_width_chars(budget)
+            self.volna_name.set_max_width_chars(budget)
 
         self.volna_name.set_name(entry.name)
         if self._full_names != full_names:

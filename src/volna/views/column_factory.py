@@ -75,7 +75,7 @@ class ColumnFactory:
         row.bind(
             entry,
             self._previews(),
-            compact=settings.compact,
+            zoom=settings.zoom,
             full_names=settings.show_full_names,
         )
 

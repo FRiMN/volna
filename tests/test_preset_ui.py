@@ -279,7 +279,7 @@ def test_applying_a_preset_writes_its_snapshot_into_the_active_tab(
     assert settings.view_mode is ViewMode.ICONS
     assert settings.sort_key is SortKey.NAME
     assert settings.reverse is False
-    assert settings.zoom == 85
+    assert settings.zoom == 120
     assert _label_text(window) == "Крупные значки"
 
 
@@ -300,11 +300,11 @@ def test_a_manual_change_switches_the_label_to_manual(window_factory) -> None:
     window = window_factory(Path("/"))
     _open_panel(window)
     _open_menu(window)
-    _apply(window, "Плотный список")
-    assert _label_text(window) == "Плотный список"
+    _apply(window, "Крупные значки")
+    assert _label_text(window) == "Крупные значки"
 
-    # The user unticks «Плотная раскладка» in «Параметры».
-    window._view_panel._on_change({"compact": False})
+    # The user moves the «Масштаб» slider in the panel.
+    window._view_panel._on_change({"zoom": 80})
     _pump(0.05)
 
     assert _label_text(window) == _unmanaged_label()
@@ -314,14 +314,14 @@ def test_returning_to_the_preset_snapshot_names_it_again(window_factory) -> None
     window = window_factory(Path("/"))
     _open_panel(window)
     _open_menu(window)
-    _apply(window, "Плотный список")
+    _apply(window, "Крупные значки")
 
-    window._view_panel._on_change({"compact": False})
+    window._view_panel._on_change({"zoom": 80})
     _pump(0.05)
-    window._view_panel._on_change({"compact": True})
+    window._view_panel._on_change({"zoom": 120})
     _pump(0.05)
 
-    assert _label_text(window) == "Плотный список"
+    assert _label_text(window) == "Крупные значки"
 
 
 # -- saving ------------------------------------------------------------------
@@ -404,7 +404,7 @@ def test_the_dialog_warns_before_overwriting_an_existing_name(window_factory) ->
     window = window_factory(Path("/"))
     _open_panel(window)
     dialog = _open_save(window)
-    _entry(dialog).set_text("плотный СПИСОК")
+    _entry(dialog).set_text("крупные ЗНАЧКИ")
     _pump(0.05)
 
     hint = _by_class(dialog.widget, "volna-preset-hint")[0]
@@ -415,7 +415,7 @@ def test_the_dialog_warns_before_overwriting_an_existing_name(window_factory) ->
 def test_saving_with_a_builtin_name_overrides_it_in_the_list(window_factory) -> None:
     window = window_factory(Path("/"))
     _open_panel(window)
-    _entry(_open_save(window)).set_text("Плотный список")
+    _entry(_open_save(window)).set_text("Крупные значки")
     _dialog_button(window._save_dialog, "Сохранить").emit("clicked")
     _pump(0.03)
 
@@ -424,7 +424,7 @@ def test_saving_with_a_builtin_name_overrides_it_in_the_list(window_factory) -> 
 
     assert _menu_names(window) == BUILTIN_NAMES  # same slot, custom behind it
     assert window._presets.find(DEFAULT_PRESET_ID) is not None
-    assert window._presets.find("dense-list") is None
+    assert window._presets.find("large-icons") is None
 
 
 def test_cancelling_the_dialog_changes_nothing(window_factory) -> None:
@@ -669,12 +669,12 @@ def test_cancelling_delete_keeps_the_preset(window_factory) -> None:
 def test_deleting_an_override_restores_the_builtin(window_factory) -> None:
     window = window_factory(Path("/"))
     _open_panel(window)
-    _entry(_open_save(window)).set_text("Плотный список")
+    _entry(_open_save(window)).set_text("Крупные значки")
     _dialog_button(window._save_dialog, "Сохранить").emit("clicked")
     _pump(0.03)
     _open_panel(window)
     _open_menu(window)
-    assert window._presets.find("dense-list") is None
+    assert window._presets.find("large-icons") is None
 
     item = _by_class(_section(window).widget(), "volna-preset-item")[1]
     _by_class(item, "volna-preset-act")[1].emit("clicked")
@@ -682,8 +682,8 @@ def test_deleting_an_override_restores_the_builtin(window_factory) -> None:
     _dialog_button(window._delete_dialog, "Удалить").emit("clicked")
     _pump(0.03)
 
-    assert window._presets.find("dense-list") is not None
-    assert window._presets.find("dense-list").builtin
+    assert window._presets.find("large-icons") is not None
+    assert window._presets.find("large-icons").builtin
 
 
 # -- persistence --------------------------------------------------------------
@@ -1003,7 +1003,7 @@ def _twelve_presets(window: object) -> list[str]:
     names = []
     for index in range(1, 13):
         name = f"Пресет {index:02d}"
-        window._presets.save(name, ViewSettings(compact=True))
+        window._presets.save(name, ViewSettings(zoom=80))
         names.append(name)
     window._view_panel.sync()
     return names
@@ -1069,8 +1069,8 @@ def test_a_custom_preset_with_a_builtin_snapshot_is_named_by_itself(
     _open_panel(window)
     _open_menu(window)
 
-    # «Плотный список» and a copy of it hold the same snapshot of settings.
-    _apply(window, "Плотный список")
+    # «Крупные значки» and a copy of it hold the same snapshot of settings.
+    _apply(window, "Крупные значки")
     window._presets.save("Моя копия", _settings(window))
     window._view_panel.sync()
     window.apply_preset(window._presets.custom[-1].id)
@@ -1084,7 +1084,9 @@ def test_a_custom_preset_with_a_builtin_snapshot_is_named_by_itself(
 
 def _many_presets(window: object, count: int = 40) -> None:
     for index in range(1, count + 1):
-        window._presets.save(f"Пресет {index:02d}", ViewSettings(zoom=index % 100))
+        window._presets.save(
+            f"Пресет {index:02d}", ViewSettings(zoom=80 + (index % 13) * 10)
+        )
     window._view_panel.sync()
 
 

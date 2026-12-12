@@ -132,7 +132,7 @@ class ColumnsView(ListingView):
         self._rows_per_column = self._capacity()
         self._capacity_attempts = 0
         self._populate()
-        # Rows may have been re-measured (density, full names): check again
+        # Rows may have been re-measured (content zoom, full names): check again
         # once the next frame has laid them out.
         self._schedule_capacity_check(immediate=True)
 

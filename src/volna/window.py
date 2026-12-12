@@ -971,7 +971,6 @@ class MainWindow(Gtk.ApplicationWindow):
 
         applied = tab.update_view_settings(**changes)
         if applied:
-            self._apply_density(tab.view_settings.compact)
             self._forget_selection_if_manual()
         return applied
 
@@ -995,12 +994,6 @@ class MainWindow(Gtk.ApplicationWindow):
             is None
         ):
             self._presets.clear_selection()
-
-    def _apply_density(self, compact: bool) -> None:
-        if compact:
-            self.add_css_class("volna-density-compact")
-        else:
-            self.remove_css_class("volna-density-compact")
 
     def _path_widget(self) -> Gtk.Box:
         wrapper = hbox(0)
@@ -2909,7 +2902,6 @@ class MainWindow(Gtk.ApplicationWindow):
                 widget.remove_css_class("is-active")
         tab.ensure_loaded()
         self._sync_filter_controls(tab)
-        self._apply_density(tab.view_settings.compact)
         self._update_active_status()
         self._update_nav_buttons()
         self._view_panel.sync()

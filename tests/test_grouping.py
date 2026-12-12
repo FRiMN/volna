@@ -548,6 +548,7 @@ def test_view_panel_offers_grouping_between_mode_and_sorting(
             "Группировка",
             "Сортировка",
             "Параметры",
+            "Масштаб",
         ]
 
         radios = [
@@ -709,7 +710,6 @@ def test_a_build_without_grouping_hides_it_and_shows_a_flat_listing(
     capabilities = ViewCapabilities(
         modes=frozenset(MODE_ORDER),
         grouping=False,
-        density=True,
         zoom_modes=frozenset(),
     )
 

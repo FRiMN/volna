@@ -20,7 +20,13 @@ gi.require_version("Graphene", "1.0")
 
 from gi.repository import Gio, GLib, GObject, Graphene, Gsk, Gtk, Pango  # noqa: E402
 
-from ..display import ColumnWidths, GroupAction, ViewMode  # noqa: E402
+from ..display import (  # noqa: E402
+    ColumnWidths,
+    GroupAction,
+    ViewMode,
+    ViewSettings,
+    tile_icon_size,
+)
 from ..size import px  # noqa: E402
 from ..thumbnails import Thumbnailer  # noqa: E402
 from .base import ListingView, Section  # noqa: E402
@@ -28,10 +34,6 @@ from .group_header import GroupHeader  # noqa: E402
 from .item import ListingItem  # noqa: E402
 from .name_label import NameLabel  # noqa: E402
 from .preview import show as show_preview  # noqa: E402
-
-# Tile icon from the mockup at the default zoom: ``--tile-icon`` = 60 base px,
-# scaled by the wide preset (px()).
-_TILE_ICON = px(60)
 
 # ``GtkGridView:max-columns`` is both a layout cap and the multiplier of its
 # row pool (``30 * cap + 2 * cap + 1``). The flat grid therefore keeps the cap
@@ -215,9 +217,14 @@ class IconsView(ListingView):
             thumbnails=thumbnails,
         )
 
+        # Content zoom: the tile icon is the visible size of the grid. The
+        # views are re-rendered on a settings change, so the value is read at
+        # tile build/fill time (design/decisions/view/content-zoom.md).
+        self._tile_icon = px(tile_icon_size(self._settings.zoom))
+
         self._grid_store = Gio.ListStore.new(ListingItem)
         grid_factory = Gtk.SignalListItemFactory()
-        grid_factory.connect("setup", _setup_tile)
+        grid_factory.connect("setup", self._setup_flat_tile)
         grid_factory.connect("bind", self._bind_flat_tile)
 
         self._grid = _IconsGridView(
@@ -264,6 +271,16 @@ class IconsView(ListingView):
     @property
     def widget(self) -> Gtk.Widget:
         return self._scroller
+
+    def _setup_flat_tile(
+        self, _factory: Gtk.SignalListItemFactory, item: Gtk.ListItem
+    ) -> None:
+        item.set_child(_make_tile(self._tile_icon))
+
+    def apply(self, settings: ViewSettings) -> None:
+        """Adopt the content zoom; the tab re-renders the tiles afterwards."""
+        super().apply(settings)
+        self._tile_icon = px(tile_icon_size(settings.zoom))
 
     def hold_reflow(self) -> None:
         self._reflow_held = True
@@ -347,6 +364,7 @@ class IconsView(ListingView):
             item.get_item(),
             full_names=self._show_full_names,
             thumbnails=self._previews,
+            icon_size=self._tile_icon,
         )
 
     # -- bands ----------------------------------------------------------------
@@ -523,7 +541,11 @@ class IconsView(ListingView):
         for tile, entry in zip(band._tiles, row.items, strict=True):
             tile.volna_item = entry
             _fill_tile(
-                tile, entry, full_names=self._show_full_names, thumbnails=self._previews
+                tile,
+                entry,
+                full_names=self._show_full_names,
+                thumbnails=self._previews,
+                icon_size=self._tile_icon,
             )
 
         box.volna_filled = True
@@ -551,7 +573,7 @@ class IconsView(ListingView):
 
     def _new_tile(self) -> Gtk.Widget:
         """A tile with one double-click handler that follows its current item."""
-        tile = _make_tile()
+        tile = _make_tile(self._tile_icon)
         # A row holds several tiles, so the row-level ``activate`` cannot say
         # which one was opened: each tile gets its own handler. A reused tile
         # must open the item it shows now, not the one it was created with, so
@@ -839,17 +861,13 @@ def _clear(box: Gtk.Box) -> None:
         child = following
 
 
-def _setup_tile(_factory: Gtk.SignalListItemFactory, item: Gtk.ListItem) -> None:
-    item.set_child(_make_tile())
-
-
-def _make_tile() -> Gtk.Box:
+def _make_tile(icon_size: int) -> Gtk.Box:
     tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(4))
     tile.add_css_class("volna-icons-tile")
     tile.set_halign(Gtk.Align.FILL)
 
     picture = Gtk.Image()
-    picture.set_pixel_size(_TILE_ICON)
+    picture.set_pixel_size(icon_size)
     picture.set_halign(Gtk.Align.CENTER)
     tile.append(picture)
 
@@ -880,10 +898,11 @@ def _fill_tile(
     entry: ListingItem,
     *,
     full_names: bool,
+    icon_size: int,
     thumbnails: Thumbnailer | None = None,
 ) -> None:
     picture, name, size, date = _children(tile)
-    show_preview(picture, entry, thumbnails, size=_TILE_ICON)
+    show_preview(picture, entry, thumbnails, size=icon_size)
     name.set_lines(4 if full_names else 2)
     name.set_name(entry.name)
     size.set_text(entry.size_text)

@@ -274,13 +274,15 @@ def test_new_tab_inherits_the_active_view(gtk_display, tmp_path: Path) -> None:
         panel = _open_panel(window)
         _wait_for_names(window, "alpha.txt", "beta.txt")
 
+        _control(panel.popover, "Столбцы").set_active(True)
+        _zoom_scale(panel.popover).set_value(200)
         _control(panel.popover, "Показывать скрытые файлы").set_active(True)
-        _control(panel.popover, "Плотная раскладка").set_active(True)
         assert _pump_until(lambda: window._active_tab.view_settings.show_hidden)
+        assert window._active_tab.view_settings.zoom == 200
 
         window._open_tab(second)
         assert window._active_tab.view_settings.show_hidden
-        assert window._active_tab.view_settings.compact
+        assert window._active_tab.view_settings.zoom == 200
     finally:
         _close(window)
 
@@ -319,19 +321,93 @@ def test_hidden_toggle_only_affects_the_active_tab(gtk_display, tmp_path: Path) 
         _close(window)
 
 
-def test_density_toggle_marks_the_window(gtk_display, tmp_path: Path) -> None:
+def _zoom_scale(root: object) -> object:
+    matches = _by_class(root, "volna-zoom-scale")
+    assert matches, "the «Масштаб» control is not rendered"
+    return matches[0]
+
+
+def _active_widget(window: object) -> object:
+    return window._active_tab._active_view.widget
+
+
+def _tile_icon_sizes(window: object) -> set[int]:
+    """Pixel sizes of the tile icons actually built for the active view."""
+    sizes = set()
+    for tile in _by_class(_active_widget(window), "volna-icons-tile"):
+        picture = tile.get_first_child()
+        if picture is not None and hasattr(picture, "get_pixel_size"):
+            sizes.add(picture.get_pixel_size())
+
+    return sizes
+
+
+def _column_rows(window: object) -> list[object]:
+    return _by_class(_active_widget(window), "volna-col-item")
+
+
+def test_zoom_scales_the_content_cells(gtk_display, tmp_path: Path) -> None:
+    """The one size control of the content: tiles and columns, not the table."""
+    _make_listing(tmp_path)
+    window = _window(tmp_path)
+    try:
+        panel = _open_panel(window)
+        _control(panel.popover, "Значки").set_active(True)
+        assert _pump_until(lambda: _tile_icon_sizes(window) == {60})
+
+        _zoom_scale(panel.popover).set_value(200)
+        assert _pump_until(lambda: window._active_tab.view_settings.zoom == 200)
+        assert _pump_until(lambda: _tile_icon_sizes(window) == {120}), _tile_icon_sizes(
+            window
+        )
+
+        _control(panel.popover, "Столбцы").set_active(True)
+        assert _pump_until(lambda: bool(_column_rows(window)))
+        assert _pump_until(
+            lambda: (
+                {row.get_first_child().get_pixel_size() for row in _column_rows(window)}
+                == {96}
+            )
+        ), [row.get_first_child().get_pixel_size() for row in _column_rows(window)]
+        labels = [
+            label
+            for row in _column_rows(window)
+            for label in _by_class(row, "volna-col-name")
+        ]
+        assert {label.get_max_width_chars() for label in labels} == {56}
+
+        _zoom_scale(panel.popover).set_value(50)
+        assert _pump_until(lambda: window._active_tab.view_settings.zoom == 50)
+        assert _pump_until(
+            lambda: (
+                {row.get_first_child().get_pixel_size() for row in _column_rows(window)}
+                == {24}
+            )
+        )
+        labels = [
+            label
+            for row in _column_rows(window)
+            for label in _by_class(row, "volna-col-name")
+        ]
+        assert {label.get_max_width_chars() for label in labels} == {14}
+    finally:
+        _close(window)
+
+
+def test_zoom_is_disabled_in_the_details_table(gtk_display, tmp_path: Path) -> None:
     _make_listing(tmp_path)
     window = _window(tmp_path)
     try:
         panel = _open_panel(window)
         _wait_for_names(window, "alpha.txt", "beta.txt")
+        scale = _zoom_scale(panel.popover)
 
-        assert not window.has_css_class("volna-density-compact")
-        _control(panel.popover, "Плотная раскладка").set_active(True)
-        assert _pump_until(lambda: window.has_css_class("volna-density-compact"))
+        assert not scale.get_sensitive()
+        assert scale.get_tooltip_text() == "Не применяется к таблице"
 
-        _control(panel.popover, "Плотная раскладка").set_active(False)
-        assert _pump_until(lambda: not window.has_css_class("volna-density-compact"))
+        _control(panel.popover, "Значки").set_active(True)
+        assert _pump_until(scale.get_sensitive)
+        assert scale.get_tooltip_text() is None
     finally:
         _close(window)
 

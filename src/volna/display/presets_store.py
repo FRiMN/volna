@@ -18,7 +18,7 @@ from .presets import MAX_NAME_LENGTH, Preset, PresetError, clean_name
 from .settings import ViewSettings
 from .store import SettingsPaths
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 PRESETS_FILE_NAME = "presets.json"
 
 _LOG = logging.getLogger("volna.display.presets_store")
@@ -138,7 +138,7 @@ class JsonPresetStore:
             self._discard_invalid_on_save = True
             return PresetDocument(issues=(_CORRUPT,))
 
-        presets, skipped = _decode_entries(entries)
+        presets, skipped = _decode_entries(entries, legacy_zoom=version < 2)
         if skipped:
             _LOG.warning("skipped %s invalid preset(s) in %s", skipped, self._file)
             self._discard_invalid_on_save = True
@@ -163,14 +163,16 @@ def create_preset_store(paths: SettingsPaths | None) -> PresetStore:
     return JsonPresetStore(paths)
 
 
-def _decode_entries(entries: list[object]) -> tuple[tuple[Preset, ...], int]:
+def _decode_entries(
+    entries: list[object], *, legacy_zoom: bool
+) -> tuple[tuple[Preset, ...], int]:
     presets: list[Preset] = []
     seen_ids: set[str] = set()
     seen_names: set[str] = set()
     skipped = 0
 
     for entry in entries:
-        preset = _decode_entry(entry)
+        preset = _decode_entry(entry, legacy_zoom=legacy_zoom)
         if preset is None or preset.id in seen_ids:
             skipped += 1
             continue
@@ -187,7 +189,7 @@ def _decode_entries(entries: list[object]) -> tuple[tuple[Preset, ...], int]:
     return tuple(presets), skipped
 
 
-def _decode_entry(entry: object) -> Preset | None:
+def _decode_entry(entry: object, *, legacy_zoom: bool) -> Preset | None:
     if not isinstance(entry, Mapping):
         return None
 
@@ -206,7 +208,11 @@ def _decode_entry(entry: object) -> Preset | None:
     except PresetError:
         return None
 
-    return Preset(preset_id, name, ViewSettings.from_mapping(settings))
+    return Preset(
+        preset_id,
+        name,
+        ViewSettings.from_mapping(settings, legacy_zoom=legacy_zoom),
+    )
 
 
 def _encode(presets: Sequence[Preset]) -> str:

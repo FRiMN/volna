@@ -263,7 +263,7 @@ class ListingView(abc.ABC):
         self._any_collapsed = any(section.collapsed for section in sections)
 
     def apply(self, settings: ViewSettings) -> None:
-        """React to display settings (density); the default re-render uses it."""
+        """React to display settings (content zoom); the tab re-renders afterwards."""
         self._settings = settings
 
     # A window panel reveal animates the editor's width over a few frames. A

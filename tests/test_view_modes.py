@@ -236,7 +236,6 @@ def test_mode_section_disappears_with_one_mode(gtk_display) -> None:
     capabilities = ViewCapabilities(
         modes=frozenset({ViewMode.DETAILS}),
         grouping=False,
-        density=True,
         zoom_modes=frozenset(),
     )
     panel = ViewPanel(
@@ -370,7 +369,6 @@ def test_unavailable_modes_are_not_offered(gtk_display, tmp_path: Path) -> None:
     capabilities = ViewCapabilities(
         modes=frozenset({ViewMode.DETAILS}),
         grouping=False,
-        density=True,
         zoom_modes=frozenset(),
     )
     window = _window(tmp_path, capabilities=capabilities)

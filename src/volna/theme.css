@@ -1606,6 +1606,95 @@ popover.volna-view-popover > contents > scrolledwindow {
   outline: none;
 }
 
+/* «Масштаб»: a discrete slider, five positions. The toolkit's own scale
+   paints theme trough/slider nodes; the rule below takes them over so the
+   control follows the palette (R-HOST-CHROME). */
+.volna-zoom-row {
+  padding: 0 0.2857em;
+  min-height: 1.8571em;
+}
+
+.volna-zoom-scale > trough {
+  min-height: 0.2857em;
+  border: none;
+  border-radius: 2px;
+  background-color: @volna_line;
+  background-image: none;
+  box-shadow: none;
+  outline: none;
+}
+
+/* Mint-Y (and its descendants) paints the filled part twice: `fill` under
+   `highlight`. Only the highlight carries the accent here. */
+.volna-zoom-scale > trough > fill {
+  background-color: transparent;
+  background-image: none;
+}
+
+.volna-zoom-scale > trough > highlight {
+  /* GTK derives the highlight's minimum from the trough and reports a
+     negative one without a size of its own (the slider is thinner than the
+     theme's scale padding). A 4 px floor silences the warning and keeps the
+     fill inside the track. */
+  min-width: 0.2857em;
+  min-height: 0.2857em;
+  border: none;
+  border-radius: 2px;
+  background-color: @volna_accent;
+  background-image: none;
+  box-shadow: none;
+}
+
+.volna-zoom-scale > trough > slider {
+  min-width: 0.7143em;
+  min-height: 0.7143em;
+  margin: -0.2em 0;
+  border: none;
+  border-radius: 50%;
+  background-color: @volna_accent;
+  background-image: none;
+  box-shadow: none;
+}
+
+.volna-zoom-scale:focus-visible > trough {
+  outline: 1px solid @volna_accent;
+  outline-offset: 2px;
+}
+
+/* One tick per step; GTK places them in the trough's coordinate space, so the
+   marks follow the thumb without a second layout pass. */
+.volna-zoom-scale > marks {
+  color: @volna_text_secondary;
+}
+
+.volna-zoom-scale > marks indicator {
+  min-width: 1px;
+  min-height: 0.2857em;
+  background-color: @volna_text_secondary;
+}
+
+.volna-zoom-scale:disabled > marks {
+  color: @volna_text_muted;
+}
+
+.volna-zoom-scale:disabled > marks indicator {
+  background-color: @volna_text_muted;
+}
+
+.volna-zoom-scale:disabled > trough > highlight {
+  background-color: @volna_control_border;
+}
+
+.volna-zoom-scale:disabled > trough > slider {
+  background-color: @volna_control_border;
+}
+
+.volna-zoom-value {
+  color: @volna_text_secondary;
+  font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;
+  font-size: 0.9286em;
+}
+
 .volna-seg button.toggle:hover {
   background-color: @volna_bg_chrome;
   color: @volna_text_primary;
@@ -1875,49 +1964,6 @@ window.volna-preset-dialog-window {
   color: @volna_text_on_accent;
 }
 
-/* Compact density (window class set by the tab): details rows and mode cells shrink. */
-.volna-density-compact .volna-dt-name {
-  font-size: 0.8571em;
-}
-
-.volna-density-compact .volna-dt-num {
-  font-size: 0.6857em;
-}
-
-/* …and the mode views: cells shrink like the mockup's compact metrics */
-.volna-density-compact .volna-icons-tile {
-  min-height: 9.4286em;
-  padding: 0.4571em 0.4571em 0.3429em;
-}
-
-.volna-density-compact .volna-icons-name {
-  font-size: 0.8571em;
-  min-height: 2.2857em;
-}
-
-.volna-density-compact .volna-icons-meta {
-  font-size: 0.6857em;
-}
-
-.volna-density-compact .volna-col-item {
-  min-height: 3.8857em;
-  padding: 0.2286em 0.4571em;
-}
-
-.volna-density-compact .volna-col-name {
-  font-size: 0.8571em;
-  /* The same two-line reservation at the compact 12 px root (issue #41). */
-  min-height: 2.8em;
-}
-
-.volna-density-compact .volna-col-name.volna-col-name-full {
-  min-height: 4.5714em;
-}
-
-.volna-density-compact .volna-col-meta {
-  font-size: 0.6857em;
-}
-
 /* ---- date groups (design/grouping.md D9) ---------------------------- */
 /* Caption row above one date group: title left, count right, 28 px. The same
    widget serves «Значки» and «Столбцы»; each mode only adds its own padding
@@ -1985,12 +2031,6 @@ window.volna-preset-dialog-window {
 
 .volna-dt-group-content {
   padding: 0 0.8571em;
-}
-
-/* Compact layout: the design keeps group captions at 28 px, only cell
-   paddings shrink (02 §9). */
-.volna-density-compact .volna-col-head {
-  padding: 0 0.3429em;
 }
 
 /* «Значки», grouped: a band is one ListView row of equal-width tiles. The

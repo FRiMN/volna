@@ -19,21 +19,19 @@ from volna.display import (
 
 ALL_MODES = frozenset({ViewMode.DETAILS, ViewMode.COLUMNS, ViewMode.ICONS})
 ALL_CAPABILITIES = ViewCapabilities(
-    modes=ALL_MODES, grouping=True, density=True, zoom_modes=ALL_MODES
+    modes=ALL_MODES, grouping=True, zoom_modes=ALL_MODES
 )
 UNGROUPED_CAPABILITIES = ViewCapabilities(
-    modes=ALL_MODES, grouping=False, density=True, zoom_modes=ALL_MODES
+    modes=ALL_MODES, grouping=False, zoom_modes=ALL_MODES
 )
 ONLY_ICONS = ViewCapabilities(
     modes=frozenset({ViewMode.ICONS}),
     grouping=False,
-    density=False,
-    zoom_modes=frozenset(),
+    zoom_modes=frozenset({ViewMode.ICONS}),
 )
 DETAILS_ONLY = ViewCapabilities(
     modes=frozenset({ViewMode.DETAILS}),
     grouping=False,
-    density=True,
     zoom_modes=frozenset(),
 )
 
@@ -50,8 +48,7 @@ def test_defaults() -> None:
     assert settings.show_hidden is False
     assert settings.show_full_names is False
     assert settings.show_thumbnails is True
-    assert settings.compact is False
-    assert settings.zoom == 50
+    assert settings.zoom == 100
 
 
 def test_enum_values_match_stored_json() -> None:
@@ -75,7 +72,6 @@ def test_to_mapping_has_the_documented_keys() -> None:
         "show_hidden",
         "show_full_names",
         "show_thumbnails",
-        "compact",
         "zoom",
     }
     # The mapping is the on-disk view object, so it must be JSON-serializable.
@@ -95,11 +91,10 @@ def test_to_mapping_has_the_documented_keys() -> None:
             show_hidden=True,
             show_full_names=True,
             show_thumbnails=False,
-            compact=True,
-            zoom=85,
+            zoom=120,
         ),
-        ViewSettings(sort_key=SortKey.SIZE, zoom=0),
-        ViewSettings(sort_key=SortKey.NAME, zoom=100),
+        ViewSettings(sort_key=SortKey.SIZE, zoom=80),
+        ViewSettings(sort_key=SortKey.NAME, zoom=200),
     ],
 )
 def test_mapping_round_trip(settings: ViewSettings) -> None:
@@ -116,11 +111,11 @@ def test_from_mapping_ignores_unknown_keys_and_junk() -> None:
         "presets": [{"name": "По умолчанию"}],
         "schema_version": 99,
         "nonsense": {"deep": [1, 2, 3]},
-        "zoom": 85,
+        "zoom": 140,
     }
 
     assert ViewSettings.from_mapping(raw) == ViewSettings(
-        view_mode=ViewMode.ICONS, zoom=85
+        view_mode=ViewMode.ICONS, zoom=140
     )
 
 
@@ -132,15 +127,15 @@ def test_from_mapping_accepts_non_mapping_input(raw: object) -> None:
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
-        (150, 100),
+        (200, 200),
+        (150, 150),
         (100, 100),
-        (101, 100),
+        (80, 80),
         (50, 50),
-        (0, 0),
-        (-10, 0),
-        (-0.4, 0),
-        (49.6, 50),
-        (1000, 100),
+        (0, 50),
+        (-10, 50),
+        (79.6, 80),
+        (1000, 200),
     ],
 )
 def test_from_mapping_clamps_and_rounds_zoom(raw: object, expected: int) -> None:
@@ -150,12 +145,46 @@ def test_from_mapping_clamps_and_rounds_zoom(raw: object, expected: int) -> None
 @pytest.mark.parametrize("raw", [True, False])
 def test_from_mapping_rejects_bool_zoom(raw: bool) -> None:
     # JSON booleans are ints in Python; they must not become 1/0 here.
-    assert ViewSettings.from_mapping({"zoom": raw}).zoom == 50
+    assert ViewSettings.from_mapping({"zoom": raw}).zoom == 100
 
 
 @pytest.mark.parametrize("raw", ["80", None, [], {}, "big"])
 def test_from_mapping_rejects_non_numeric_zoom(raw: object) -> None:
-    assert ViewSettings.from_mapping({"zoom": raw}).zoom == 50
+    assert ViewSettings.from_mapping({"zoom": raw}).zoom == 100
+
+
+def test_a_schema_one_zoom_migrates_to_the_percent_ladder() -> None:
+    """The old 0..100 ladder maps exactly onto 80/90/100/110/120 %."""
+    assert ViewSettings.from_mapping({"zoom": 0}, legacy_zoom=True).zoom == 80
+    assert ViewSettings.from_mapping({"zoom": 25}, legacy_zoom=True).zoom == 90
+    assert ViewSettings.from_mapping({"zoom": 50}, legacy_zoom=True).zoom == 100
+    assert ViewSettings.from_mapping({"zoom": 75}, legacy_zoom=True).zoom == 110
+    assert ViewSettings.from_mapping({"zoom": 100}, legacy_zoom=True).zoom == 120
+
+
+def test_compact_is_ignored_in_a_schema_one_document() -> None:
+    """The density flag is removed; no compatibility mapping is kept."""
+    assert ViewSettings.from_mapping({"compact": True}, legacy_zoom=True).zoom == 100
+    assert ViewSettings.from_mapping({"compact": 1}, legacy_zoom=True).zoom == 100
+    assert (
+        ViewSettings.from_mapping({"compact": True, "zoom": 85}, legacy_zoom=True).zoom
+        == 110
+    )
+
+
+def test_a_legacy_zoom_between_the_old_steps_snaps_to_the_new_ladder() -> None:
+    # Old 85 was 114 %; the nearest percent step is 110.
+    assert ViewSettings.from_mapping({"zoom": 85}, legacy_zoom=True).zoom == 110
+
+
+def test_compact_is_not_written_back() -> None:
+    assert "compact" not in ViewSettings().to_mapping()
+    assert (
+        "compact"
+        not in ViewSettings.from_mapping(
+            {"compact": True}, legacy_zoom=True
+        ).to_mapping()
+    )
 
 
 @pytest.mark.parametrize(
@@ -197,7 +226,6 @@ def test_bool_fields_accept_json_booleans_and_int_flags() -> None:
             "show_hidden": True,
             "show_full_names": 1,
             "show_thumbnails": 0,
-            "compact": 0,
         }
     )
 
@@ -206,7 +234,6 @@ def test_bool_fields_accept_json_booleans_and_int_flags() -> None:
     assert settings.show_hidden is True
     assert settings.show_full_names is True
     assert settings.show_thumbnails is False
-    assert settings.compact is False
 
 
 def test_old_configuration_without_show_thumbnails_reads_as_on() -> None:
@@ -262,7 +289,6 @@ def test_bool_fields_fall_back_on_junk(raw: object, expected: bool) -> None:
             ViewCapabilities(
                 modes=frozenset({ViewMode.COLUMNS, ViewMode.ICONS}),
                 grouping=True,
-                density=True,
                 zoom_modes=frozenset(),
             ),
             ViewMode.DETAILS,
@@ -304,7 +330,10 @@ def test_normalized_keeps_grouping_when_available() -> None:
     assert settings.normalized(ALL_CAPABILITIES).grouping is Grouping.DATE
 
 
-@pytest.mark.parametrize(("raw", "expected"), [(150, 100), (-5, 0), (0, 0), (100, 100)])
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(250, 200), (137, 140), (-5, 50), (0, 50), (100, 100), (200, 200)],
+)
 def test_normalized_clamps_zoom(raw: int, expected: int) -> None:
     settings = ViewSettings(zoom=raw)
 
@@ -320,8 +349,7 @@ def test_normalized_preserves_fields_it_does_not_own() -> None:
         folders_first=False,
         show_hidden=True,
         show_full_names=True,
-        compact=True,
-        zoom=70,
+        zoom=130,
     )
 
     normalized = settings.normalized(UNGROUPED_CAPABILITIES)
@@ -331,10 +359,9 @@ def test_normalized_preserves_fields_it_does_not_own() -> None:
     assert normalized.folders_first is False
     assert normalized.show_hidden is True
     assert normalized.show_full_names is True
-    assert normalized.compact is True
     assert normalized.view_mode is ViewMode.COLUMNS
     assert normalized.grouping is Grouping.NONE
-    assert normalized.zoom == 70
+    assert normalized.zoom == 130
 
 
 def test_merged_applies_changes_and_normalizes() -> None:
@@ -347,7 +374,6 @@ def test_merged_applies_changes_and_normalizes() -> None:
         sort_key=SortKey.NAME,
         reverse=False,
         show_hidden=True,
-        compact=True,
         zoom=140,
     )
 
@@ -357,8 +383,7 @@ def test_merged_applies_changes_and_normalizes() -> None:
         sort_key=SortKey.NAME,
         reverse=False,
         show_hidden=True,
-        compact=True,
-        zoom=100,
+        zoom=140,
     )
     assert base == ViewSettings()
 

@@ -18,6 +18,13 @@ from typing import Any, TypeVar, cast
 
 from ..core import SortKey
 from .grouping import Grouping
+from .zoom import (
+    DEFAULT_ZOOM,
+    MAX_ZOOM,
+    MIN_ZOOM,
+    legacy_zoom_percent,
+    snap_zoom,
+)
 
 _LOG = logging.getLogger("volna.display.theme")
 
@@ -330,7 +337,6 @@ class ViewCapabilities:
 
     modes: frozenset[ViewMode]
     grouping: bool
-    density: bool
     zoom_modes: frozenset[ViewMode]
 
     def preferred_mode(self) -> ViewMode:
@@ -343,8 +349,7 @@ class ViewCapabilities:
 DEFAULT_CAPABILITIES = ViewCapabilities(
     modes=frozenset(MODE_ORDER),
     grouping=True,
-    density=True,
-    zoom_modes=frozenset(),
+    zoom_modes=frozenset({ViewMode.ICONS, ViewMode.COLUMNS}),
 )
 
 
@@ -372,8 +377,9 @@ class ViewSettings:
     # glyph is painted first, so a preview that never comes costs a queue slot,
     # not a blank tile.
     show_thumbnails: bool = True
-    compact: bool = False
-    zoom: int = 50  # 0..100; 50 renders as "100 %"
+    # «Масштаб» (design/decisions/view/content-zoom-max.md): the percentage
+    # itself, 50..200 %, where 100 renders the reference size.
+    zoom: int = DEFAULT_ZOOM
 
     def normalized(self, capabilities: ViewCapabilities) -> ViewSettings:
         """Clamp a stored snapshot to what this build can render."""
@@ -383,7 +389,7 @@ class ViewSettings:
             else capabilities.preferred_mode()
         )
         grouping = self.grouping if capabilities.grouping else Grouping.NONE
-        zoom = _clamp_zoom(self.zoom)
+        zoom = snap_zoom(self.zoom)
 
         return replace(self, view_mode=mode, grouping=grouping, zoom=zoom)
 
@@ -401,13 +407,16 @@ class ViewSettings:
             "show_hidden": self.show_hidden,
             "show_full_names": self.show_full_names,
             "show_thumbnails": self.show_thumbnails,
-            "compact": self.compact,
             "zoom": self.zoom,
         }
 
     @classmethod
-    def from_mapping(cls, raw: object) -> ViewSettings:
-        """Decode a JSON mapping; never raises on user data."""
+    def from_mapping(cls, raw: object, *, legacy_zoom: bool = False) -> ViewSettings:
+        """Decode a JSON mapping; never raises on user data.
+
+        ``legacy_zoom`` selects the schema-1 zoom scale (0..100, 50 = 100 %);
+        the stores pass it for documents written before schema 2.
+        """
         if not isinstance(raw, Mapping):
             return cls()
 
@@ -422,8 +431,7 @@ class ViewSettings:
             show_hidden=_bool(raw.get("show_hidden"), defaults.show_hidden),
             show_full_names=_bool(raw.get("show_full_names"), defaults.show_full_names),
             show_thumbnails=_bool(raw.get("show_thumbnails"), defaults.show_thumbnails),
-            compact=_bool(raw.get("compact"), defaults.compact),
-            zoom=_zoom(raw.get("zoom"), defaults.zoom),
+            zoom=_read_zoom(raw, defaults.zoom, legacy=legacy_zoom),
         )
 
 
@@ -431,7 +439,19 @@ DEFAULT_VIEW_SETTINGS = ViewSettings()
 
 
 def _clamp_zoom(value: int) -> int:
-    return max(0, min(100, value))
+    return max(MIN_ZOOM, min(MAX_ZOOM, value))
+
+
+def _read_zoom(raw: Mapping[object, object], default: int, *, legacy: bool) -> int:
+    """Read ``zoom`` in the current percent scale or in the schema-1 scale."""
+    if not legacy:
+        return _zoom(raw.get("zoom"), default)
+
+    # Only the zoom scale changed. The removed ``compact`` flag is not
+    # migrated: the dense layout is gone and its preference has no successor.
+    old = max(0, min(100, _zoom_number(raw.get("zoom"), 50)))
+
+    return legacy_zoom_percent(old)
 
 
 # Bound is the plain ``Enum``, not ``StrEnum``: ``SortKey`` is a domain enum
@@ -461,6 +481,11 @@ def _bool(raw: object, default: bool) -> bool:
 
 
 def _zoom(raw: object, default: int) -> int:
+    return _clamp_zoom(_zoom_number(raw, default))
+
+
+def _zoom_number(raw: object, default: int) -> int:
+    """A finite, rounded number; junk falls back to ``default``."""
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         return default
 
@@ -469,4 +494,4 @@ def _zoom(raw: object, default: int) -> int:
     if isinstance(raw, float) and not math.isfinite(raw):
         return default
 
-    return _clamp_zoom(round(raw))
+    return round(raw)

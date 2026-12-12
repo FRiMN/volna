@@ -82,7 +82,7 @@ def _install_fs(
 def _read_devices():
     from volna.devices import read_devices
 
-    return read_devices()
+    return read_devices().entries
 
 
 def _names(entries: list) -> list[Path]:
@@ -166,6 +166,32 @@ def test_read_devices_skips_an_unreadable_mount(
     entries = _read_devices()
 
     assert _names(entries) == [Path("/")]
+
+
+def test_read_devices_reports_an_unreadable_mount_table(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import volna.devices as devices
+
+    monkeypatch.setattr(devices, "_mounts", lambda: None)
+
+    found = devices.read_devices()
+
+    assert found.entries == ()
+    assert "Не удалось прочитать" in found.error
+
+
+def test_read_devices_keeps_an_empty_table_without_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import volna.devices as devices
+
+    monkeypatch.setattr(devices, "_mounts", lambda: [])
+
+    found = devices.read_devices()
+
+    assert found.entries == ()
+    assert found.error == ""
 
 
 def test_read_devices_real_root_is_present() -> None:
@@ -268,6 +294,26 @@ def test_network_mounts_lists_the_remote_filesystems(
     assert [mount.readonly for mount in mounts] == [False, True, False]
 
 
+def test_network_mounts_are_empty_without_a_mount_table(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import volna.devices as devices
+
+    monkeypatch.setattr(devices, "_mounts", lambda: None)
+
+    assert devices.network_mounts() == []
+
+
+def test_mount_for_returns_none_without_a_mount_table(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import volna.devices as devices
+
+    monkeypatch.setattr(devices, "_mounts", lambda: None)
+
+    assert devices.mount_for(Path("/")) is None
+
+
 def test_mount_for_picks_the_longest_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
     from volna.devices import mount_for
 
@@ -363,10 +409,10 @@ def _by_class(root: object, name: str) -> list[object]:
     return [widget for widget in _walk(root) if widget.has_css_class(name)]
 
 
-def _panel(on_select, **kwargs) -> object:
+def _panel(on_select, on_mount=None, on_unmount=None, on_stop=None, **kwargs) -> object:
     from volna.devices_panel import DevicesPanel
 
-    return DevicesPanel(on_select, **kwargs)
+    return DevicesPanel(on_select, on_mount, on_unmount, on_stop, **kwargs)
 
 
 def test_devices_panel_renders_a_row_per_device(gtk_display) -> None:
@@ -500,3 +546,74 @@ def test_devices_panel_update_rebuilds_the_rows(gtk_display) -> None:
         label.get_text() for label in _by_class(panel.widget, "volna-device-name")
     ]
     assert labels == ["var"]
+
+
+# -- panel: attached but unmounted volumes -----------------------------------
+
+
+def _volumes() -> list:
+    from volna.volumes import RemovableVolume
+
+    return [
+        RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1"),
+        RemovableVolume("u-2", "backup", "Seagate", "/dev/sdc1"),
+    ]
+
+
+def test_devices_panel_renders_unmounted_volumes_after_mounted_rows(
+    gtk_display,
+) -> None:
+    panel = _panel(lambda _path: None, lambda _id: None)
+    panel.show(_entries(), _volumes())
+
+    labels = [
+        label.get_text() for label in _by_class(panel.widget, "volna-device-name")
+    ]
+    assert labels == ["/", "home", "usb", "stick", "backup"]
+
+
+def test_an_unmounted_volume_has_no_usage_bar(gtk_display) -> None:
+    panel = _panel(lambda _path: None, lambda _id: None)
+    panel.show([], _volumes())
+
+    volume_rows = [
+        row
+        for row in _by_class(panel.widget, "volna-device-row")
+        if row.has_css_class("is-unmounted")
+    ]
+    assert len(volume_rows) == 2
+    assert all(not _by_class(row, "volna-device-bar") for row in volume_rows)
+
+
+def test_a_mounted_row_has_no_unmounted_mark(gtk_display) -> None:
+    panel = _panel(lambda _path: None, lambda _id: None)
+    panel.show(_entries(), _volumes())
+
+    mounted = _by_class(panel.widget, "volna-device-row")[0]
+    assert not mounted.has_css_class("is-unmounted")
+
+
+def test_an_unmounted_volume_tooltip_names_the_drive_and_the_node(
+    gtk_display,
+) -> None:
+    panel = _panel(lambda _path: None, lambda _id: None)
+    panel.show([], _volumes())
+
+    tooltip = _by_class(panel.widget, "volna-device-row")[0].get_tooltip_markup()
+    assert "<b>stick</b>" in tooltip
+    assert "Не смонтирован" in tooltip
+    assert "Диск USB disk" in tooltip
+    assert "Устройство /dev/sdb1" in tooltip
+
+
+def test_clicking_an_unmounted_volume_asks_to_mount_it(gtk_display) -> None:
+    mounted: list[Path] = []
+    volumes: list[str] = []
+    panel = _panel(mounted.append, volumes.append)
+    panel.show(_entries(), _volumes())
+
+    rows = _by_class(panel.widget, "volna-device-row")
+    rows[3].emit("clicked")  # the first unmounted row
+
+    assert volumes == ["u-1"]
+    assert mounted == []

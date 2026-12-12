@@ -1185,6 +1185,32 @@ def test_a_missing_video_generator_is_explained(gtk_display, tmp_path: Path) -> 
     assert "ffmpegthumbnailer" in journal.events[0][3]
 
 
+def test_an_in_progress_video_is_not_requested(gtk_display, tmp_path: Path) -> None:
+    """A recorder's ``.temp.mp4`` is not media until it is renamed.
+
+    Asking would start a decoder that cannot open the unfinished file, then
+    write a journal record on every write event.
+    """
+    from volna.thumbnails import Thumbnailer
+
+    clip = tmp_path / "stream.temp.mp4"
+    clip.write_bytes(b"\x00" * 64)
+    journal = _FakeJournal()
+    thumbnailer = Thumbnailer(_cache(tmp_path), journal=journal)  # type: ignore[arg-type]
+    delivered: list[object] = []
+    try:
+        ticket = thumbnailer.request(
+            str(clip), clip.stat().st_mtime, 60, delivered.append
+        )
+        _pump(0.3)
+    finally:
+        thumbnailer.close()
+
+    assert ticket.cancelled
+    assert delivered == []
+    assert journal.events == []
+
+
 def test_each_file_is_reported_once(gtk_display, tmp_path: Path) -> None:
     from volna.thumbnails import Thumbnailer
 

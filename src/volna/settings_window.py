@@ -43,8 +43,8 @@ from .size import px  # noqa: E402
 from .widgets import dismiss_on_outside_click  # noqa: E402
 
 
-class _IconMode(Protocol):
-    """The names a selectable icon mode has to provide."""
+class _LabeledChoice(Protocol):
+    """The names a selectable choice has to provide."""
 
     @property
     def label(self) -> str: ...
@@ -53,26 +53,26 @@ class _IconMode(Protocol):
     def hint(self) -> str: ...
 
 
-_ModeT = TypeVar("_ModeT", bound=_IconMode)
+_ChoiceT = TypeVar("_ChoiceT", bound=_LabeledChoice)
 
 
-class _ModeSelect(Generic[_ModeT]):
-    """A select field over icon modes whose hint follows the current choice.
+class _LabeledSelect(Generic[_ChoiceT]):
+    """A select field whose hint follows the current choice.
 
-    One widget for «Иконки файлов» and «Иконки папок»: the two settings differ
-    only in their modes, and a second copy of the popover plumbing would drift
-    apart. The palette picker keeps its own widget: its list is grouped and
-    carries the source attribution.
+    One widget serves «Иконки файлов», «Иконки папок» и «Порог свободного
+    места»: they differ only in their choices, and a second copy of the popover
+    plumbing would drift apart. The palette picker keeps its own widget: its
+    list is grouped and carries the source attribution.
     """
 
     def __init__(
         self,
         *,
         title: str,
-        items: Sequence[_ModeT],
-        current: _ModeT,
+        items: Sequence[_ChoiceT],
+        current: _ChoiceT,
         marker: str,
-        on_change: Callable[[_ModeT], None],
+        on_change: Callable[[_ChoiceT], None],
     ) -> None:
         self._title = title
         self._items = tuple(items)
@@ -112,7 +112,7 @@ class _ModeSelect(Generic[_ModeT]):
         self.popover.set_child(self.list)
         dismiss_on_outside_click(self.popover)
         self.menu.set_popover(self.popover)
-        self.rows: dict[Gtk.ListBoxRow, _ModeT] = {}
+        self.rows: dict[Gtk.ListBoxRow, _ChoiceT] = {}
 
         self.hint = Gtk.Label()
         self.hint.set_halign(Gtk.Align.START)
@@ -125,7 +125,7 @@ class _ModeSelect(Generic[_ModeT]):
 
         self.sync(current)
 
-    def sync(self, mode: _ModeT) -> None:
+    def sync(self, mode: _ChoiceT) -> None:
         """Show ``mode`` in the field, the hint, the list and accessibility."""
         self.current = mode
         self.value.set_text(mode.label)
@@ -221,7 +221,7 @@ class SettingsWindow(Gtk.Window):
         self._on_file_icons_change = on_file_icons_change
         self._folder_icons = folder_icons
         self._on_folder_icons_change = on_folder_icons_change
-        self._low_space = LowSpaceThreshold(low_space_gib)
+        self._low_space = LowSpaceThreshold.from_value(low_space_gib)
         self._on_low_space_change = on_low_space_change
         self._places = tuple(places)
         self._places_state = places_state if places_state is not None else PlacesState()
@@ -331,7 +331,7 @@ class SettingsWindow(Gtk.Window):
         chosen variant, so the row itself can stay a short name.
         """
         section = self._section("Иконки файлов")
-        self._file_icons_select = _ModeSelect(
+        self._file_icons_select = _LabeledSelect(
             title="Иконки файлов",
             items=list(FileIcons),
             current=self._file_icons,
@@ -344,7 +344,7 @@ class SettingsWindow(Gtk.Window):
     def _folder_icons_section(self) -> Gtk.Widget:
         """«Иконки папок»: the folder's source, independent of the file mode."""
         section = self._section("Иконки папок")
-        self._folder_icons_select = _ModeSelect(
+        self._folder_icons_select = _LabeledSelect(
             title="Иконки папок",
             items=list(FolderIcons),
             current=self._folder_icons,
@@ -357,7 +357,7 @@ class SettingsWindow(Gtk.Window):
     def _low_space_section(self) -> Gtk.Widget:
         """«Порог свободного места»: when the device number turns red."""
         section = self._section("Порог свободного места")
-        self._low_space_select = _ModeSelect(
+        self._low_space_select = _LabeledSelect(
             title="Порог свободного места",
             items=LOW_SPACE_THRESHOLDS,
             current=self._low_space,
@@ -677,7 +677,7 @@ class SettingsWindow(Gtk.Window):
             self._folder_icons_select.sync(folder_icons)
 
         if low_space_gib is not None and low_space_gib != int(self._low_space.value):
-            self._low_space = LowSpaceThreshold(low_space_gib)
+            self._low_space = LowSpaceThreshold.from_value(low_space_gib)
             self._low_space_select.sync(self._low_space)
 
         if places is not None:

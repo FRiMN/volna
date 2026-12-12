@@ -47,7 +47,7 @@ from .places_rows import (  # noqa: E402
 )
 from .tab import DirectoryTab  # noqa: E402
 from .tree import has_hidden_component  # noqa: E402
-from .volumes import read_volumes  # noqa: E402
+from .volumes import read_mounted_volumes, read_volumes  # noqa: E402
 
 _LOG = logging.getLogger("volna.sections")
 
@@ -350,16 +350,25 @@ class DevicesSection(LeftSection):
         on_select: Callable[[Path], None],
         *,
         on_mount: Callable[[str], None] | None = None,
+        on_unmount: Callable[[Path], None] | None = None,
         on_error: Callable[[str], None] | None = None,
     ) -> None:
-        self.panel = DevicesPanel(on_select, on_mount)
+        self.panel = DevicesPanel(on_select, on_mount, on_unmount)
         self._on_error = on_error
         self._reported_error = ""
         super().__init__("devices", self.panel.widget)
 
+    def close(self) -> None:
+        self.panel.close()
+
     def refresh(self, _tab: DirectoryTab | None) -> None:
         found = read_devices()
-        self.panel.show(found.entries, read_volumes())
+        mounted = read_mounted_volumes()
+        self.panel.show(
+            found.entries,
+            read_volumes(),
+            unmountable={volume.path for volume in mounted},
+        )
         if found.error and found.error != self._reported_error:
             self._reported_error = found.error
             if self._on_error is not None:

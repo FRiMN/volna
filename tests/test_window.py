@@ -106,6 +106,29 @@ def _place_row_named(window: object, name: str):
     raise AssertionError(f"no «Места» group row named {name!r}")
 
 
+def _patch_unmount(monkeypatch, mounted=()) -> list[tuple[object, ...]]:
+    """Record unmounts instead of calling udisks from a widget test."""
+    import volna.window as window_module
+
+    calls: list[tuple[object, ...]] = []
+
+    def find(path: Path):
+        return next((volume for volume in mounted if volume.path == path), None)
+
+    def unmount(
+        volume_id: str,
+        operation: object,
+        on_done: object,
+        *,
+        cancellable: object = None,
+    ) -> None:
+        calls.append((volume_id, operation, on_done, cancellable))
+
+    monkeypatch.setattr(window_module, "find_mounted_volume", find)
+    monkeypatch.setattr(window_module, "unmount_volume", unmount)
+    return calls
+
+
 def _patch_mount(monkeypatch, volumes=()) -> list[tuple[object, ...]]:
     """Record volume mounts instead of calling udisks from a widget test."""
     import volna.window as window_module
@@ -1536,7 +1559,7 @@ def test_a_cancelled_volume_mount_is_a_note_not_an_error(
         operation = window._operations.operations()[-1]
         assert operation.state.value == "cancelled"
         assert operation.status == "Отменено"
-        assert window._volume_mount is None
+        assert window._volume_job is None
         assert not [
             event
             for event in window._journal.events()
@@ -1636,6 +1659,159 @@ def test_the_mount_operation_cancels_the_gio_mount(
         assert cancellable.is_cancelled()
         assert operation.status == "Отмена…"
         assert _status_text(window) == "Подключение: stick…"
+    finally:
+        _close(window)
+
+
+def _unmount_rig(monkeypatch, tmp_path: Path):
+    """A mounted USB-like volume plus a window-independent mount record."""
+    from volna import sections as sections_mod
+    from volna.devices import DeviceEntry, DeviceList
+    from volna.volumes import MountedVolume
+
+    usb = tmp_path / "usb"
+    usb.mkdir()
+    entry = DeviceEntry(usb, "usb", 42.0, 42, 58, 100)
+    mounted = MountedVolume(usb, "u-1", "usb", "USB disk", "/dev/sdb1")
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList((entry,)))
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
+    monkeypatch.setattr(sections_mod, "read_mounted_volumes", lambda: [mounted])
+    calls = _patch_unmount(monkeypatch, [mounted])
+    return usb, mounted, calls
+
+
+def _open_unmount_menu(window, path: Path) -> list[object]:
+    panel = window._sections["devices"].panel
+    rows = _by_class(window, "volna-device-row")
+    panel._open_menu(rows[0], path)
+    _pump_seconds(0.05)
+    assert panel._menu is not None
+    return _by_class(panel._menu.get_child(), "volna-menu-item")
+
+
+def test_a_mounted_volume_menu_starts_an_unmount(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    usb, _mounted, calls = _unmount_rig(monkeypatch, tmp_path)
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        items = _open_unmount_menu(window, usb)
+        assert len(items) == 1
+        labels = _by_class(items[0], "volna-menu-label")
+        assert [label.get_text() for label in labels] == ["Отмонтировать"]
+
+        items[0].emit("clicked")
+
+        assert [call[0] for call in calls] == ["u-1"]
+        operation = window._operations.operations()[-1]
+        assert operation.title == "Отмонтирование: usb"
+        assert operation.state.value == "running"
+        assert operation.cancel is not None
+        assert _status_text(window) == "Отмонтирование: usb…"
+    finally:
+        _close(window)
+
+
+def test_a_row_without_a_volume_has_no_unmount_menu(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    _usb, _mounted, _calls = _unmount_rig(monkeypatch, tmp_path)
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        panel = window._sections["devices"].panel
+        row = _by_class(window, "volna-device-row")[0]
+
+        panel._open_menu(row, tmp_path / "not-mounted")
+
+        assert panel._menu is None
+    finally:
+        _close(window)
+
+
+def test_an_unmount_moves_the_tab_out_of_the_mount(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    usb, _mounted, calls = _unmount_rig(monkeypatch, tmp_path)
+
+    window = _main_window(tmp_path)
+    try:
+        window._navigate_active_tab(usb)
+        _pump_seconds(0.1)
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        items = _open_unmount_menu(window, usb)
+        items[0].emit("clicked")
+
+        calls[0][2]("")
+
+        assert window._active_tab.path == tmp_path
+        operation = window._operations.operations()[-1]
+        assert operation.state.value == "done"
+        assert operation.status == "Отмонтировано"
+        assert operation.detail == str(usb)
+        assert window._volume_job is None
+        assert window._volume_unmount_path is None
+    finally:
+        _close(window)
+
+
+def test_a_cancelled_unmount_is_not_an_error(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna.volumes import UNMOUNT_CANCELLED
+
+    usb, _mounted, calls = _unmount_rig(monkeypatch, tmp_path)
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        _open_unmount_menu(window, usb)[0].emit("clicked")
+
+        calls[0][2](UNMOUNT_CANCELLED)
+
+        operation = window._operations.operations()[-1]
+        assert operation.state.value == "cancelled"
+        assert operation.status == "Отменено"
+        assert _status_text(window) == UNMOUNT_CANCELLED
+        assert not [
+            event
+            for event in window._journal.events()
+            if event.source == "devices" and event.message == UNMOUNT_CANCELLED
+        ]
+    finally:
+        _close(window)
+
+
+def test_a_failed_unmount_reaches_the_journal(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    usb, _mounted, calls = _unmount_rig(monkeypatch, tmp_path)
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        _open_unmount_menu(window, usb)[0].emit("clicked")
+
+        calls[0][2]("Не удалось отмонтировать «usb»: target is busy")
+
+        operation = window._operations.operations()[-1]
+        assert operation.state.value == "failed"
+        assert operation.status == "Не удалось"
+        assert "target is busy" in operation.detail
+        events = [
+            event
+            for event in window._journal.events()
+            if event.source == "devices" and "target is busy" in event.message
+        ]
+        assert len(events) == 1
     finally:
         _close(window)
 

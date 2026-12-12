@@ -33,6 +33,9 @@ _LOG = logging.getLogger("volna.volumes")
 #: What the user sees when the credential dialog was closed without mounting.
 MOUNT_CANCELLED = "Подключение отменено"
 
+#: What the user sees when an unmount was stopped before udisks finished.
+UNMOUNT_CANCELLED = "Отмонтирование отменено"
+
 #: The volume monitor signals that can add, remove or change a row. Mount
 #: events are not here: the mount table has its own monitor (devices_watch).
 VOLUME_SIGNALS = (
@@ -42,6 +45,23 @@ VOLUME_SIGNALS = (
     "drive-connected",
     "drive-disconnected",
 )
+
+
+@dataclass(frozen=True, slots=True)
+class MountedVolume:
+    """A mounted volume the user may unmount.
+
+    ``path`` is the mount point (what the «Устройства» row navigates to) and
+    ``id`` matches :class:`RemovableVolume`: UUID, else the device node, else
+    the name. System mounts (the root and the filesystem holding the home
+    directory) are not rows here.
+    """
+
+    path: Path
+    id: str
+    label: str
+    drive: str = ""
+    device: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +99,104 @@ def read_volumes(monitor: Gio.VolumeMonitor | None = None) -> list[RemovableVolu
 
     found.sort(key=lambda entry: (entry.label.casefold(), entry.device))
     return found
+
+
+def read_mounted_volumes(
+    monitor: Gio.VolumeMonitor | None = None,
+) -> list[MountedVolume]:
+    """Mounted volumes that may be unmounted, sorted by mount point.
+
+    Everything the volume monitor has a mount for is eligible except the
+    system mounts: the root and any mount that holds the home directory are
+    not offered, or the session would lose its own storage. A failing monitor
+    degrades to an empty list (R-DEGRADE).
+    """
+    volumes = _volumes(monitor)
+    if volumes is None:
+        return []
+
+    home = Path.home()
+    found: list[MountedVolume] = []
+    for volume in volumes:
+        mount = volume.get_mount()
+        root = mount.get_root() if mount is not None else None
+        path_text = root.get_path() if root is not None else None
+        if not path_text:
+            continue
+
+        path = Path(path_text)
+        if path == Path("/") or path == home or path in home.parents:
+            continue
+
+        entry = _mounted_entry(volume, path)
+        if entry is not None:
+            found.append(entry)
+
+    found.sort(key=lambda entry: (entry.path, entry.label.casefold()))
+    return found
+
+
+def find_mounted_volume(
+    path: Path, monitor: Gio.VolumeMonitor | None = None
+) -> MountedVolume | None:
+    """The unmountable volume mounted at ``path``, if it is still mounted."""
+    for volume in read_mounted_volumes(monitor):
+        if volume.path == path:
+            return volume
+
+    return None
+
+
+def unmount_volume(
+    volume_id: str,
+    operation: Gio.MountOperation,
+    on_done: Callable[[str], None],
+    *,
+    cancellable: Gio.Cancellable | None = None,
+    monitor: Gio.VolumeMonitor | None = None,
+) -> None:
+    """Unmount ``volume_id`` and report ``""`` or a ready-to-show reason.
+
+    The mount, not the volume, is unmounted: an eject would also cut power to
+    a removable drive. A busy mount may show the operation's dialog and then
+    fail with its reason; cancellation reports :data:`UNMOUNT_CANCELLED`.
+    """
+    volume = _find_mounted(volume_id, monitor)
+    if volume is None:
+        on_done("Том уже отключён")
+        return
+
+    mount = volume.get_mount()
+    if mount is None:
+        on_done("Том уже отключён")
+        return
+
+    mount.unmount_with_operation(
+        Gio.MountUnmountFlags.NONE,
+        operation,
+        cancellable,
+        _unmounted,
+        volume,
+        on_done,
+    )
+
+
+def _unmounted(
+    mount: Gio.Mount,
+    result: Gio.AsyncResult,
+    volume: Gio.Volume,
+    on_done: Callable[[str], None],
+) -> None:
+    try:
+        mount.unmount_with_operation_finish(result)
+    except GLib.Error as exc:
+        if exc.matches(Gio.io_error_quark(), Gio.IOErrorEnum.CANCELLED):
+            on_done(UNMOUNT_CANCELLED)
+        else:
+            on_done(f"Не удалось отмонтировать «{volume.get_name()}»: {_message(exc)}")
+        return
+
+    on_done("")
 
 
 def find_volume(
@@ -164,6 +282,44 @@ def _find(volume_id: str, monitor: Gio.VolumeMonitor | None) -> Gio.Volume | Non
             return volume
 
     return None
+
+
+def _find_mounted(
+    volume_id: str, monitor: Gio.VolumeMonitor | None
+) -> Gio.Volume | None:
+    for volume in _volumes(monitor) or ():
+        path = _mount_path(volume)
+        if path is None:
+            continue
+        entry = _mounted_entry(volume, path)
+        if entry is not None and entry.id == volume_id:
+            return volume
+
+    return None
+
+
+def _mounted_entry(volume: Gio.Volume, path: Path) -> MountedVolume | None:
+    device = volume.get_identifier(Gio.VOLUME_IDENTIFIER_KIND_UNIX_DEVICE) or ""
+    label = volume.get_name() or (Path(device).name if device else "")
+    volume_id = _volume_id(volume, device)
+    if not volume_id or not label:
+        return None
+
+    drive = volume.get_drive()
+    return MountedVolume(
+        path=path,
+        id=volume_id,
+        label=label,
+        drive=drive.get_name() if drive is not None else "",
+        device=device,
+    )
+
+
+def _mount_path(volume: Gio.Volume) -> Path | None:
+    mount = volume.get_mount()
+    root = mount.get_root() if mount is not None else None
+    path = root.get_path() if root is not None else None
+    return Path(path) if path else None
 
 
 def _volume_entry(volume: Gio.Volume) -> RemovableVolume | None:

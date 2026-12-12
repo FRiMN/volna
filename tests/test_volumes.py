@@ -17,10 +17,14 @@ from gi.repository import Gio, GLib  # noqa: E402
 
 from volna.volumes import (  # noqa: E402
     MOUNT_CANCELLED,
+    UNMOUNT_CANCELLED,
     RemovableVolume,
+    find_mounted_volume,
     find_volume,
     mount_volume,
+    read_mounted_volumes,
     read_volumes,
+    unmount_volume,
 )
 
 _GIO = Gio.io_error_quark()
@@ -52,6 +56,38 @@ class _Mount:
 
     def get_root(self) -> _Root:
         return _Root(self._path)
+
+
+class _UnmountingMount(_Mount):
+    """A mount that records the unmount request so the test can finish it."""
+
+    def __init__(self, path: Path | None) -> None:
+        super().__init__(path)
+        self.completion: tuple[object, object, object] | None = None
+        self.error: GLib.Error | None = None
+        self.cancellable: object = None
+
+    def unmount_with_operation(
+        self,
+        _flags: object,
+        _operation: object,
+        cancellable: object,
+        callback: object,
+        volume: object,
+        on_done: object,
+    ) -> None:
+        self.cancellable = cancellable
+        self.completion = (callback, volume, on_done)
+
+    def unmount_with_operation_finish(self, _result: object) -> bool:
+        if self.error is not None:
+            raise self.error
+        return True
+
+    def complete(self) -> None:
+        assert self.completion is not None
+        callback, volume, on_done = self.completion
+        callback(self, None, volume, on_done)  # type: ignore[operator]
 
 
 _NO_DRIVE = object()
@@ -288,6 +324,104 @@ def test_find_volume_names_an_attached_unmounted_volume() -> None:
 
 def test_find_volume_returns_none_when_it_is_gone() -> None:
     assert find_volume("u-1", _Monitor([])) is None
+
+
+def test_an_unmountable_volume_is_reported_with_its_mount_point() -> None:
+    mount = _UnmountingMount(Path("/media/frimn/archive6"))
+    volume = _Volume("archive6", mount=mount, uuid="a-6", device="/dev/sda1")
+
+    rows = read_mounted_volumes(_Monitor([volume]))
+
+    assert [(row.path, row.id, row.label) for row in rows] == [
+        (Path("/media/frimn/archive6"), "a-6", "archive6")
+    ]
+
+
+def test_system_mounts_are_not_offered_for_unmount() -> None:
+    root = _Volume("root", mount=_Mount(Path("/")), uuid="r")
+    home = _Volume("home", mount=_Mount(Path("/home")), uuid="h")
+    home_dir = Path.home()
+
+    rows = read_mounted_volumes(_Monitor([root, home]))
+
+    assert all(row.path != Path("/") for row in rows)
+    assert all(row.path not in home_dir.parents for row in rows)
+
+
+def test_find_mounted_volume_matches_the_mount_point() -> None:
+    volume = _Volume(
+        "archive6",
+        mount=_Mount(Path("/media/frimn/archive6")),
+        uuid="a-6",
+    )
+    monitor = _Monitor([volume])
+
+    assert find_mounted_volume(Path("/media/frimn/archive6"), monitor) is not None
+    assert find_mounted_volume(Path("/media/frimn/other"), monitor) is None
+
+
+def test_unmount_reports_success() -> None:
+    mount = _UnmountingMount(Path("/media/frimn/archive6"))
+    volume = _Volume("archive6", mount=mount, uuid="a-6")
+    done: list[str] = []
+
+    unmount_volume(
+        "a-6",
+        object(),  # type: ignore[arg-type]
+        done.append,
+        monitor=_Monitor([volume]),
+    )
+    mount.complete()
+
+    assert done == [""]
+
+
+def test_a_cancelled_unmount_is_not_an_error() -> None:
+    mount = _UnmountingMount(Path("/media/frimn/archive6"))
+    mount.error = _gio_error(Gio.IOErrorEnum.CANCELLED, "cancelled")
+    volume = _Volume("archive6", mount=mount, uuid="a-6")
+    done: list[str] = []
+
+    unmount_volume(
+        "a-6",
+        object(),  # type: ignore[arg-type]
+        done.append,
+        monitor=_Monitor([volume]),
+    )
+    mount.complete()
+
+    assert done == [UNMOUNT_CANCELLED]
+
+
+def test_a_failed_unmount_names_the_volume_and_the_reason() -> None:
+    mount = _UnmountingMount(Path("/media/frimn/archive6"))
+    mount.error = _gio_error(Gio.IOErrorEnum.BUSY, "target is busy")
+    volume = _Volume("archive6", mount=mount, uuid="a-6")
+    done: list[str] = []
+
+    unmount_volume(
+        "a-6",
+        object(),  # type: ignore[arg-type]
+        done.append,
+        monitor=_Monitor([volume]),
+    )
+    mount.complete()
+
+    assert done and "Не удалось отмонтировать «archive6»" in done[0]
+    assert "target is busy" in done[0]
+
+
+def test_unmounting_a_volume_that_is_gone_is_reported() -> None:
+    done: list[str] = []
+
+    unmount_volume(
+        "gone",
+        object(),  # type: ignore[arg-type]
+        done.append,
+        monitor=_Monitor([]),
+    )
+
+    assert done == ["Том уже отключён"]
 
 
 def test_mount_hands_the_cancellable_to_gio() -> None:

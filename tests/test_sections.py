@@ -107,6 +107,57 @@ def test_only_files_exposes_the_locate_action(gtk_display) -> None:
         _close(sections, parent)
 
 
+def test_revealing_under_a_hidden_directory_lifts_the_filter(
+    gtk_display, tmp_path: Path
+) -> None:
+    child = tmp_path / ".hidden" / "child"
+    child.mkdir(parents=True)
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    sections, parent = _sections()
+    files = sections[1]
+    try:
+        files.panel.set_show_hidden(False)
+        assert files.reveal(child, focus=False) is True
+
+        assert files.panel.show_hidden() is True
+        assert files.panel.selected_path() == child
+    finally:
+        _close(sections, parent)
+
+
+def test_revealing_a_visible_directory_keeps_the_filter(
+    gtk_display, tmp_path: Path
+) -> None:
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    sections, parent = _sections()
+    files = sections[1]
+    try:
+        files.panel.set_show_hidden(False)
+        assert files.reveal(plain, focus=False) is True
+
+        assert files.panel.show_hidden() is False
+    finally:
+        _close(sections, parent)
+
+
+def test_the_files_hidden_toggle_reports_its_state(gtk_display) -> None:
+    sections, parent = _sections()
+    files = sections[1]
+    try:
+        action = next(
+            action for action in files.actions if action.id == "toggle-hidden"
+        )
+        assert action.state() == ("eye", "Скрыть скрытые каталоги")
+
+        action.activate()
+
+        assert action.state() == ("eye-off", "Показывать скрытые каталоги")
+    finally:
+        _close(sections, parent)
+
+
 def test_network_section_starts_discovery_once_while_loading(
     gtk_display, monkeypatch
 ) -> None:

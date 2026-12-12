@@ -41,18 +41,25 @@ from .places import Place  # noqa: E402
 from .places_panel import PlacesPanel  # noqa: E402
 from .places_rows import bookmark_rows, device_rows, network_rows  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
+from .tree import has_hidden_component  # noqa: E402
 
 _LOG = logging.getLogger("volna.sections")
 
 
 @dataclass(frozen=True)
 class LeftAction:
-    """A header button a section offers; clicking it calls ``activate``."""
+    """A header button a section offers; clicking it calls ``activate``.
+
+    ``state`` is for a toggle: it returns the glyph and tooltip that describe
+    the current state, and the window re-applies them after every activation.
+    The section owns the state; the window never switches on an action id.
+    """
 
     id: str
     glyph: str
     tooltip: str
     activate: Callable[[], None]
+    state: Callable[[], tuple[str, str]] | None = None
 
 
 class LeftSection:
@@ -150,12 +157,35 @@ class FilesSection(LeftSection):
         # action is for. It only touches the tree, never the tab listing.
         self.actions = (
             LeftAction(
+                "toggle-hidden",
+                "eye",
+                "Скрыть скрытые каталоги",
+                self.toggle_hidden,
+                self.hidden_state,
+            ),
+            LeftAction(
                 "refresh",
                 "refresh",
                 "Обновить дерево",
                 self.panel.reload_loaded,
             ),
         )
+
+    def toggle_hidden(self) -> None:
+        """Toggle dot-directories in the tree and refresh the loaded tree."""
+        self.panel.set_show_hidden(not self.panel.show_hidden())
+
+    def hidden_state(self) -> tuple[str, str]:
+        """Glyph and tooltip for the current dot-directory filter.
+
+        The glyph names the state, the tooltip names the click: an open eye
+        means the dot-directories are on screen, a crossed eye means they are
+        filtered out (R-STATE-CONTRAST: the state reads without colour).
+        """
+        if self.panel.show_hidden():
+            return "eye", "Скрыть скрытые каталоги"
+
+        return "eye-off", "Показывать скрытые каталоги"
 
     def set_active(self, tab: DirectoryTab | None) -> None:
         """Mark the active tab's directory without moving the tree."""
@@ -164,9 +194,20 @@ class FilesSection(LeftSection):
     def refresh(self, tab: DirectoryTab | None) -> None:
         self.set_active(tab)
         if tab is not None:
-            self.panel.reveal(tab.path, focus=False)
+            self.reveal(tab.path, focus=False)
 
     def reveal(self, path: Path, *, focus: bool = True) -> bool:
+        """Reveal ``path``, lifting the dot-directory filter when it hides it.
+
+        While the filter is on, a hidden ancestor has no row, so the reveal
+        would stop before the target and look like a no-op. The explicit
+        request wins: the filter is turned off first, and the header toggle
+        shows the new state. The tab listing is not touched.
+        """
+        if not self.panel.show_hidden() and has_hidden_component(path):
+            self.panel.set_show_hidden(True)
+            _LOG.info("файлы: скрытые каталоги показаны, чтобы найти %s", path)
+
         return self.panel.reveal(path, focus=focus)
 
 

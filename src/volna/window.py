@@ -2424,6 +2424,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._set_left_section(section)
         self._set_left_open(True)
         self._sections[section].on_open(self._active_tab)
+        self._sync_left_action_states()
 
     def _build_left_actions(self) -> None:
         """Create one header button per section action, hidden until its section.
@@ -2447,9 +2448,32 @@ class MainWindow(Gtk.ApplicationWindow):
                 )
                 self._left_buttons[action.id] = button
                 self._left_button_sections[action.id] = section.id
+                self._apply_action_state(action, button)
 
     def _on_left_action(self, action: LeftAction) -> None:
         action.activate()
+        self._sync_left_action_states()
+
+    def _sync_left_action_states(self) -> None:
+        """Re-apply every section action's state to its header button."""
+        for section in self._sections.values():
+            for action in section.actions:
+                button = self._left_buttons.get(action.id)
+                if button is not None:
+                    self._apply_action_state(action, button)
+
+    def _apply_action_state(self, action: LeftAction, button: Gtk.Button) -> None:
+        """Show a stateful action's current state on its header button."""
+        if action.state is None:
+            return
+
+        glyph, tooltip = action.state()
+        if getattr(button, "_volna_glyph", None) != glyph:
+            button._volna_glyph = glyph
+            button.set_child(icon(glyph, px(16)))
+        if button.get_tooltip_text() != tooltip:
+            button.set_tooltip_text(tooltip)
+            button.update_property([Gtk.AccessibleProperty.LABEL], [tooltip])
 
     def _on_left_section_changed(self, section: str) -> None:
         """Show the actions of ``section`` and only those."""
@@ -2497,6 +2521,7 @@ class MainWindow(Gtk.ApplicationWindow):
             return
 
         self._files_section.reveal(tab.path, focus=focus)
+        self._sync_left_action_states()
 
     def _on_file_select(self, path: Path) -> None:
         """A tree row: browse that directory in the active tab."""
@@ -2914,6 +2939,7 @@ class MainWindow(Gtk.ApplicationWindow):
         section = self._sections[self._left_section]
         if initial or section.follows_tab:
             section.refresh(tab)
+            self._sync_left_action_states()
         self._reveal_tab(tab)
 
     def _reveal_tab(self, tab: DirectoryTab) -> None:

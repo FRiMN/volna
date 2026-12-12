@@ -818,11 +818,18 @@ def test_the_left_header_shows_only_the_actions_the_section_owns(
         _pump_seconds(0.2)
 
         assert "bookmark-add" not in window._left_buttons
+        hidden = window._left_buttons["toggle-hidden"]
         refresh = window._left_buttons["refresh"]
+        assert hidden.get_visible()
+        assert hidden.get_tooltip_text() == "Скрыть скрытые каталоги"
         assert refresh.get_visible()
         assert refresh.get_tooltip_text() == "Обновить дерево"
+        assert hidden is header_children[-3]
         assert refresh is header_children[-2]
         assert window._left_hide_button is header_children[-1]
+
+        hidden.emit("clicked")
+        assert hidden.get_tooltip_text() == "Показывать скрытые каталоги"
 
         window._bookmarks_rail_button.emit("clicked")
         _pump_seconds(0.2)
@@ -1576,6 +1583,39 @@ def test_files_tree_does_not_follow_tab_switches(gtk_display, tmp_path: Path) ->
         window._files_focus_button.emit("clicked")
         _pump_seconds(0.3)
         assert window._files_section.panel.selected_path() == first
+    finally:
+        _close(window)
+
+
+def test_the_focus_button_shows_hidden_directories_when_it_needs_them(
+    gtk_display, tmp_path: Path
+) -> None:
+    child = tmp_path / ".hidden" / "child"
+    child.mkdir(parents=True)
+
+    window = _main_window(child)
+    try:
+        window._files_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+        panel = window._files_section.panel
+        # Opening the section reveals the active directory, so it lifts the
+        # filter instead of stopping at the hidden component.
+        assert panel.show_hidden() is True
+        assert panel.selected_path() == child
+
+        window._left_buttons["toggle-hidden"].emit("clicked")
+        _pump_seconds(0.2)
+        assert panel.show_hidden() is False
+        assert panel.selected_path() is None
+
+        window._files_focus_button.emit("clicked")
+        _pump_seconds(0.3)
+
+        assert panel.show_hidden() is True
+        assert panel.selected_path() == child
+        assert window._left_buttons["toggle-hidden"].get_tooltip_text() == (
+            "Скрыть скрытые каталоги"
+        )
     finally:
         _close(window)
 

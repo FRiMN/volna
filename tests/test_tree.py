@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from volna.tree import has_subdirectories, subdirectories
+from volna.tree import has_hidden_component, has_subdirectories, subdirectories
 
 
 def test_lists_only_directories_sorted_by_name(tmp_path: Path) -> None:
@@ -23,7 +23,7 @@ def test_lists_only_directories_sorted_by_name(tmp_path: Path) -> None:
     ]
 
 
-def test_includes_hidden_directories(tmp_path: Path) -> None:
+def test_includes_hidden_directories_by_default(tmp_path: Path) -> None:
     (tmp_path / ".config").mkdir()
     (tmp_path / "visible").mkdir()
 
@@ -31,6 +31,34 @@ def test_includes_hidden_directories(tmp_path: Path) -> None:
         ".config",
         "visible",
     ]
+
+
+def test_can_hide_hidden_directories(tmp_path: Path) -> None:
+    (tmp_path / ".config").mkdir()
+    (tmp_path / "visible").mkdir()
+
+    assert [path.name for path in subdirectories(tmp_path, show_hidden=False)] == [
+        "visible",
+    ]
+
+
+def test_hidden_directories_do_not_count_as_children_when_hidden(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / ".config").mkdir()
+
+    assert has_subdirectories(tmp_path, show_hidden=False) is False
+
+
+def test_an_absolute_path_reports_a_hidden_component() -> None:
+    assert has_hidden_component(Path("/home/user/.config/app")) is True
+    assert has_hidden_component(Path("/home/user")) is False
+    assert has_hidden_component(Path("/")) is False
+
+
+def test_relative_and_dotdot_paths_have_no_filesystem_component() -> None:
+    assert has_hidden_component(Path(".config/app")) is False
+    assert has_hidden_component(Path("/home/user/../.config")) is True
 
 
 def test_follows_a_symlink_to_a_directory(tmp_path: Path) -> None:

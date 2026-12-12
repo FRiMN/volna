@@ -55,13 +55,28 @@ def _runs(indices: list[int]) -> list[tuple[int, int]]:
 class DirectoryNode(GObject.Object):
     """One directory row: its path and the children read on demand."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, show_hidden: bool = True) -> None:
         super().__init__()
         self.path = path
+        self.show_hidden = show_hidden
         self.children = Gio.ListStore(item_type=DirectoryNode)
         self.loaded = False
         self.error: str | None = None
         self._has_subdirectories: bool | None = None
+
+    def set_show_hidden(self, show_hidden: bool) -> None:
+        """Apply the dot-directory filter to this subtree.
+
+        The cached twisty answer was computed under the old filter, so it is
+        forgotten here: a row bound under one filter would otherwise keep a
+        dead or unearned arrow after the filter flips
+        (R-STATE-CONTRAST, R-PREDICT).
+        """
+        self.show_hidden = show_hidden
+        self._has_subdirectories = None
+        for child in self.children:
+            if isinstance(child, DirectoryNode):
+                child.set_show_hidden(show_hidden)
 
     def has_subdirectories(self) -> bool:
         """Whether the row gets a twisty; reads one entry, then caches.
@@ -74,7 +89,9 @@ class DirectoryNode(GObject.Object):
             return self.children.get_n_items() > 0
 
         if self._has_subdirectories is None:
-            self._has_subdirectories = has_subdirectories(self.path)
+            self._has_subdirectories = has_subdirectories(
+                self.path, show_hidden=self.show_hidden
+            )
 
         return self._has_subdirectories
 
@@ -103,7 +120,7 @@ class DirectoryNode(GObject.Object):
             return
 
         try:
-            paths = subdirectories(self.path)
+            paths = subdirectories(self.path, show_hidden=self.show_hidden)
         except OSError as exc:
             self.error = str(exc)
             self._has_subdirectories = False
@@ -137,7 +154,7 @@ class DirectoryNode(GObject.Object):
                 position += 1
                 continue
 
-            run.append(DirectoryNode(path))
+            run.append(DirectoryNode(path, show_hidden=self.show_hidden))
 
         if run:
             self.children.splice(position, 0, run)
@@ -154,7 +171,7 @@ class DirectoryNode(GObject.Object):
         self.loaded = True
         self.error = None
         try:
-            paths = subdirectories(self.path)
+            paths = subdirectories(self.path, show_hidden=self.show_hidden)
         except OSError as exc:
             self.error = str(exc)
             self._has_subdirectories = False
@@ -167,7 +184,7 @@ class DirectoryNode(GObject.Object):
         # a home directory with a few hundred subdirectories turned that into a
         # freeze; one batch keeps the bind count proportional to what is shown
         # (R-GTK-FACTORY).
-        children = [DirectoryNode(path) for path in paths]
+        children = [DirectoryNode(path, show_hidden=self.show_hidden) for path in paths]
         self.children.splice(0, self.children.get_n_items(), children)
 
 
@@ -214,6 +231,18 @@ class FilesPanel:
         self.widget.connect("map", lambda *_args: self._schedule_scroll())
 
     # -- public ---------------------------------------------------------
+
+    def set_show_hidden(self, show_hidden: bool) -> None:
+        """Switch visibility of dot-directories and refresh the loaded tree."""
+        if show_hidden == self._root.show_hidden:
+            return
+
+        self._root.set_show_hidden(show_hidden)
+        self.reload_loaded()
+
+    def show_hidden(self) -> bool:
+        """Whether dot-directories are included in the tree."""
+        return self._root.show_hidden
 
     def set_active_path(self, path: Path | None) -> None:
         """Mark ``path`` as the active tab's directory; ``None`` clears it.
@@ -318,8 +347,23 @@ class FilesPanel:
             return
 
         self._refresh_tree(self._root)
+        self._sync_bound_twisties()
 
     # -- model and rows -------------------------------------------------
+
+    def _sync_bound_twisties(self) -> None:
+        """Re-ask the twisty of every visible row after the tree changed.
+
+        ``reload_loaded`` only refreshes levels that were read; a row whose
+        children are all filtered out was never loaded, so only the bound row
+        can notice that its arrow no longer leads anywhere. Bound rows are the
+        visible ones, so this costs a read per visible node, not a tree walk.
+        """
+        for node_row in self._bound_rows:
+            twisty = getattr(node_row, "_volna_twisty", None)
+            row = getattr(twisty, "_volna_row", None)
+            if isinstance(row, Gtk.TreeListRow):
+                self._sync_twisty(node_row, row)
 
     def _refresh_tree(self, node: DirectoryNode) -> None:
         children = [

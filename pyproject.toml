@@ -29,6 +29,7 @@ dev = [
     "invoke~=3.0.3",
     "mypy~=2.4",
     "pytest-xdist~=3.8.0",
+    "pytest-timeout~=2.4.0",
 ]
 
 [build-system]
@@ -50,7 +51,15 @@ exclude = ["/design", "/reference", "/uv.lock"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-m 'not slow' -n 4 --dist loadscope"
+addopts = "-m 'not slow' -n 4 --dist loadscope --max-worker-restart=0"
+# A hung test must fail instead of blocking the run. The thread method is the
+# only one that interrupts a call blocked inside C (X11, GLib), where SIGALRM
+# cannot raise; it kills the xdist worker, so a crash is reported as that
+# test's failure and the restart limit keeps it from repeating. Run the test
+# with `-n0` to see the stack dump. A deliberately long test opts out with
+# @pytest.mark.timeout(0).
+timeout = 120
+timeout_method = "thread"
 markers = [
     "slow: long-running and non-functional (timing/memory) tests",
 ]

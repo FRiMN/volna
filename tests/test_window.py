@@ -1620,6 +1620,73 @@ def test_statusbar_shows_the_active_filesystem(gtk_display, tmp_path: Path) -> N
         _close(window)
 
 
+def _bounds(widget: object, root: object):
+    found, rect = widget.compute_bounds(root)
+    assert found, f"widget is not allocated: {widget}"
+    return rect
+
+
+def _assert_bottom_junction(window: object) -> None:
+    """The bottom window spans the centre and meets the left panel (issue #61)."""
+    rail = _bounds(_by_class(window, "volna-rail")[0], window)
+    left = _bounds(_by_class(window, "volna-panel-left")[0], window)
+    editor = _bounds(_by_class(window, "volna-editor")[0], window)
+    splitter = _bounds(_by_class(window, "volna-splitter-y")[0], window)
+    bottom = _bounds(_by_class(window, "volna-bottom")[0], window)
+
+    # Full width between the rails: the panel is not shifted to the editor.
+    assert bottom.origin.x == rail.origin.x + rail.size.width
+    # The left panel reaches the bottom window: no empty band at the junction.
+    assert bottom.origin.y == left.origin.y + left.size.height
+    # The grip is only over the editor, where its divider is drawn.
+    assert splitter.origin.x == editor.origin.x
+    assert splitter.size.width == editor.size.width
+    assert splitter.origin.y + splitter.size.height == bottom.origin.y
+
+
+def test_bottom_panel_meets_the_left_panel_without_a_gap(
+    gtk_display, tmp_path: Path
+) -> None:
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        _pump_seconds(0.3)
+        _assert_bottom_junction(window)
+
+        # The junction follows a live resize, both ways.
+        before = window.get_width()
+        window.set_default_size(1000, 700)
+        _pump_seconds(0.3)
+        assert window.get_width() != before
+        _assert_bottom_junction(window)
+
+        window.set_default_size(before, 900)
+        _pump_seconds(0.3)
+        assert window.get_width() == before
+        _assert_bottom_junction(window)
+
+        # A collapsed bottom panel keeps the same junction.
+        window._bottom_toggle.emit("clicked")
+        _pump_seconds(0.3)
+        _assert_bottom_junction(window)
+        window._bottom_toggle.emit("clicked")
+        _pump_seconds(0.3)
+        _assert_bottom_junction(window)
+
+        # A hidden left panel leaves the bottom window at the rail edge.
+        window._places_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+        rail = _bounds(_by_class(window, "volna-rail")[0], window)
+        bottom = _bounds(_by_class(window, "volna-bottom")[0], window)
+        assert bottom.origin.x == rail.origin.x + rail.size.width
+
+        window._places_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+        _assert_bottom_junction(window)
+    finally:
+        _close(window)
+
+
 def test_bottom_panel_collapses_to_its_header(gtk_display, tmp_path: Path) -> None:
     window = _main_window(tmp_path)
     try:

@@ -413,6 +413,10 @@ popover.volna-menu > contents {
   /* The window sets the current width; the splitter bounds it
      (design/decisions/panels/panel-sizes.md). */
   min-width: 0;
+  /* The bottom window spans the full width under the panel (spec 03 §3), so
+     the panel meets it directly. The 5 px grip stays over the editor; this
+     hairline keeps the band 3.4 divider at the junction (issue #61). */
+  border-bottom: 1px solid @volna_line_gap;
 }
 
 .volna-panel-right {

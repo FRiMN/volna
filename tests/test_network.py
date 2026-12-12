@@ -304,6 +304,60 @@ def test_mounted_explains_a_missing_gvfs_fuse(monkeypatch: pytest.MonkeyPatch) -
     assert "gvfs-fuse" in done[0][1]
 
 
+def _gio_error(code: object, message: str):
+    from gi.repository import Gio, GLib
+
+    return GLib.Error.new_literal(Gio.io_error_quark(), message, int(code))
+
+
+def test_a_cancelled_credential_dialog_is_not_an_error() -> None:
+    from gi.repository import Gio
+
+    from volna.network import _mounted
+
+    error = _gio_error(Gio.IOErrorEnum.CANCELLED, "cancelled")
+
+    def finish(_result: object) -> None:
+        raise error
+
+    file = SimpleNamespace(mount_enclosing_volume_finish=finish)
+    done: list[tuple[Path | None, str]] = []
+
+    _mounted(
+        file,
+        None,
+        _place("smb://nas/share", "share"),
+        lambda path, reason: done.append((path, reason)),
+    )  # type: ignore[arg-type]
+
+    assert done == [(None, "Подключение отменено")]
+
+
+def test_a_failed_mount_names_the_server_and_the_reason() -> None:
+    from gi.repository import Gio
+
+    from volna.network import _mounted
+
+    error = _gio_error(Gio.IOErrorEnum.FAILED, "no route to host")
+
+    def finish(_result: object) -> None:
+        raise error
+
+    file = SimpleNamespace(mount_enclosing_volume_finish=finish)
+    done: list[tuple[Path | None, str]] = []
+
+    _mounted(
+        file,
+        None,
+        _place("smb://nas/share", "share"),
+        lambda path, reason: done.append((path, reason)),
+    )  # type: ignore[arg-type]
+
+    assert done[0][0] is None
+    assert "Не удалось подключить «share»" in done[0][1]
+    assert "no route to host" in done[0][1]
+
+
 # -- panel: the renderer -----------------------------------------------------
 
 

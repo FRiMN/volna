@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+
+import pytest
 
 from volna.display import (
     DEFAULT_FILE_ICONS,
@@ -56,6 +59,18 @@ def test_startup_path_falls_back_when_the_remembered_dir_is_gone(
     assert startup_path(StartupDirectory.LAST, None, home=home) == home
 
 
+def test_a_filesystem_error_on_the_remembered_path_falls_back_to_home(
+    tmp_path: Path,
+) -> None:
+    """``is_dir()`` swallows ENOENT but raises the rest; startup must survive."""
+    home = tmp_path / "home"
+    home.mkdir()
+    # ENAMETOOLONG on every Linux file system: the check itself raises.
+    too_long = "/" + "a" * 5000
+
+    assert startup_path(StartupDirectory.LAST, too_long, home=home) == home
+
+
 def test_store_round_trips_startup_choice_and_path(tmp_path: Path) -> None:
     paths = SettingsPaths(
         directory=tmp_path / "config", file=tmp_path / "config" / "settings.json"
@@ -68,9 +83,8 @@ def test_store_round_trips_startup_choice_and_path(tmp_path: Path) -> None:
         DEFAULT_THEME,
         DEFAULT_FILE_ICONS,
         DEFAULT_FOLDER_ICONS,
-        None,
-        StartupDirectory.LAST,
-        "/home/nik/project",
+        startup_directory=StartupDirectory.LAST,
+        last_directory="/home/nik/project",
     )
 
     document = JsonViewSettingsStore(paths).load()
@@ -100,9 +114,8 @@ def test_memory_store_keeps_startup_choice() -> None:
         DEFAULT_THEME,
         DEFAULT_FILE_ICONS,
         DEFAULT_FOLDER_ICONS,
-        None,
-        StartupDirectory.LAST,
-        "/tmp/keep",
+        startup_directory=StartupDirectory.LAST,
+        last_directory="/tmp/keep",
     )
     assert store.load().startup_directory is StartupDirectory.LAST
     assert store.load().last_directory == "/tmp/keep"
@@ -121,3 +134,35 @@ def test_last_directory_must_be_a_string(tmp_path: Path) -> None:
     document = JsonViewSettingsStore(paths).load()
     assert document.startup_directory is StartupDirectory.LAST
     assert document.last_directory is None
+
+
+def test_a_directory_name_that_is_not_utf8_does_not_break_saving(
+    tmp_path: Path,
+) -> None:
+    """A raw byte name survives as a lone surrogate; it must not cost the file."""
+    raw = os.fsencode(tmp_path) + b"/bad\xff"
+    try:
+        os.mkdir(raw)
+    except OSError:  # pragma: no cover - a file system without raw names
+        pytest.skip("this file system cannot hold a non-UTF-8 name")
+
+    paths = SettingsPaths(
+        directory=tmp_path / "config", file=tmp_path / "config" / "settings.json"
+    )
+    store = JsonViewSettingsStore(paths)
+    assert store.save(
+        DEFAULT_VIEW_SETTINGS,
+        store.load().columns,
+        store.load().panels,
+        DEFAULT_THEME,
+        DEFAULT_FILE_ICONS,
+        DEFAULT_FOLDER_ICONS,
+        startup_directory=StartupDirectory.LAST,
+        last_directory=os.fsdecode(raw),
+    )
+
+    # The rest of the document is written; only the unencodable path is dropped.
+    document = JsonViewSettingsStore(paths).load()
+    assert document.startup_directory is StartupDirectory.LAST
+    assert document.last_directory is None
+    assert document.issues == ()

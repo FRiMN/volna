@@ -114,8 +114,11 @@ def models(c, session=None):
 
 @task
 def deps(c):
-    """Установить системные GIR-типелибы GTK4 (нужен sudo)"""
-    c.run("sudo apt-get install -y gir1.2-gtk-4.0 gir1.2-graphene-1.0")
+    """Установить системные зависимости: GIR-типелибы GTK4 и Xvfb для виджет-тестов (нужен sudo)"""
+    # Без Xvfb `tests/conftest.py` пропускает виджетные тесты локально и падает
+    # в CI; без libXtst пропускаются тесты, которым нужен синтетический
+    # указатель (R-GTK-TESTS). Остальное приходит зависимостями пакетов.
+    c.run("sudo apt-get install -y gir1.2-gtk-4.0 gir1.2-graphene-1.0 xvfb libxtst6")
 
 
 @task

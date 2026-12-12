@@ -87,6 +87,25 @@ class Place:
     summary: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class VolumePlace:
+    """A removable volume with no mount point: the row mounts it on click.
+
+    Unlike :class:`Place` it has no path yet, so the panel reports
+    ``volume_id`` to its mount callback instead of navigating.
+    """
+
+    id: str
+    label: str
+    volume_id: str
+    summary: str
+    icon: str = "drive"
+
+
+PlaceRow = Place | VolumePlace
+"""A row of «Места»: a location to open, or a volume that mounts first."""
+
+
 def read_places(
     home: Path | None = None,
     environ: Mapping[str, str] | None = None,

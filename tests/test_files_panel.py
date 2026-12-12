@@ -153,6 +153,78 @@ def test_a_directory_row_uses_the_neutral_folder_of_the_places_panel(
         window.destroy()
 
 
+def test_hidden_directories_can_be_hidden_from_the_tree(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / ".hidden").mkdir()
+    (tmp_path / "visible").mkdir()
+    panel = _panel()
+    window = _present(panel)
+    try:
+        assert panel.reveal(tmp_path / "visible") is True
+        _pump()
+        assert _node_row_for(panel, tmp_path / ".hidden")
+
+        panel.set_show_hidden(False)
+        _pump()
+
+        assert panel.show_hidden() is False
+        paths = {
+            twisty._volna_row.get_item().path for twisty in _twisties(panel.widget)
+        }
+        assert tmp_path / ".hidden" not in paths
+        assert tmp_path / "visible" in paths
+    finally:
+        window.destroy()
+
+
+def _twisties_by_path(panel: object) -> dict[Path, object]:
+    return {
+        twisty._volna_row.get_item().path: twisty for twisty in _twisties(panel.widget)
+    }
+
+
+def test_a_folder_with_only_hidden_children_loses_its_twisty_when_they_hide(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "only_hidden" / ".git").mkdir(parents=True)
+    (tmp_path / "plain").mkdir()
+    panel = _panel()
+    window = _present(panel)
+    try:
+        assert panel.reveal(tmp_path / "plain") is True
+        _pump()
+        assert _twisties_by_path(panel)[tmp_path / "only_hidden"].get_sensitive()
+
+        panel.set_show_hidden(False)
+        _pump()
+
+        assert not _twisties_by_path(panel)[tmp_path / "only_hidden"].get_sensitive()
+    finally:
+        window.destroy()
+
+
+def test_the_twisty_returns_when_hidden_children_come_back(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "only_hidden" / ".git").mkdir(parents=True)
+    (tmp_path / "plain").mkdir()
+    panel = _panel()
+    window = _present(panel)
+    try:
+        panel.set_show_hidden(False)
+        assert panel.reveal(tmp_path / "plain") is True
+        _pump()
+        assert not _twisties_by_path(panel)[tmp_path / "only_hidden"].get_sensitive()
+
+        panel.set_show_hidden(True)
+        _pump()
+
+        assert _twisties_by_path(panel)[tmp_path / "only_hidden"].get_sensitive()
+    finally:
+        window.destroy()
+
+
 def test_only_directories_with_children_get_a_visible_twisty(
     gtk_display, tmp_path: Path
 ) -> None:

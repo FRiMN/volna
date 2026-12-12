@@ -11,12 +11,15 @@ Network filesystems are not local storage: they belong to «Сеть»
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
+
+_LOG = logging.getLogger("volna.devices")
 
 # Mount points a user navigates to: the root and user storage roots. Everything
 # else (block devices, /dev, /proc, /sys, /run, /tmp) is a pseudo mount, not a
@@ -68,7 +71,7 @@ _PSEUDO_PREFIXES = (
 class DeviceEntry:
     """A mounted volume and how full it is.
 
-    ``usage`` is the used share as a percent (0..100) and drives the bar;
+    ``usage`` is the used share as a percent (0..100) for the tooltip;
     ``used``/``free``/``total`` are bytes for the tooltip. ``device`` is the
     backing node (``/dev/nvme0n1p5``) and ``fstype`` its filesystem type; both
     are empty when ``/proc/mounts`` had nothing usable. ``readonly`` is the
@@ -84,6 +87,18 @@ class DeviceEntry:
     device: str = ""
     fstype: str = ""
     readonly: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class DeviceList:
+    """The mounted volumes, or why the mount table could not be read.
+
+    ``error`` is a ready-to-show line for the journal; an empty ``entries``
+    with an empty ``error`` is a real «no volumes» state, not a failure.
+    """
+
+    entries: tuple[DeviceEntry, ...] = ()
+    error: str = ""
 
 
 class Mount(NamedTuple):
@@ -115,18 +130,22 @@ def is_network_fs(fstype: str) -> bool:
 
 def network_mounts() -> list[Mount]:
     """Mounted network filesystems, sorted by mount point."""
-    return [mount for mount in _mounts() if is_network_fs(mount.fstype)]
+    return [mount for mount in _mounts() or () if is_network_fs(mount.fstype)]
 
 
-def read_devices() -> list[DeviceEntry]:
+def read_devices() -> DeviceList:
     """Mounted volumes on this machine: one entry per device number.
 
     Reads ``/proc/mounts`` and keeps the mounts a user navigates to (the root
     and the user storage roots). Nested bind mounts and pseudo filesystems are
     dropped, and a device that appears under several mount points is reported
-    once, under its shortest path. Returns an empty list when nothing matches.
+    once, under its shortest path. An unreadable mount table is reported as
+    ``error``, not raised: the section stays empty and says why (R-DEGRADE).
     """
     mounts = _mounts()
+    if mounts is None:
+        return DeviceList(error="Не удалось прочитать список томов")
+
     points = [mount.point for mount in mounts]
     entries: list[DeviceEntry] = []
     seen_devices: set[int] = set()
@@ -169,7 +188,7 @@ def read_devices() -> list[DeviceEntry]:
             )
         )
 
-    return entries
+    return DeviceList(entries=tuple(entries))
 
 
 def mount_for(path: Path) -> Mount | None:
@@ -179,7 +198,7 @@ def mount_for(path: Path) -> Mount | None:
     status bar asks about whatever filesystem the active directory lives on.
     """
     best: Mount | None = None
-    for mount in _mounts():
+    for mount in _mounts() or ():
         point = Path(mount.point)
         if path != point and point not in path.parents:
             continue
@@ -196,11 +215,13 @@ def free_space(path: Path) -> int | None:
         return None
 
 
-def _mounts() -> list[Mount]:
+def _mounts() -> list[Mount] | None:
+    """The mount table, or ``None`` when ``/proc/mounts`` cannot be read."""
     try:
         text = Path("/proc/mounts").read_text()
-    except OSError:
-        return []
+    except OSError as exc:
+        _LOG.warning("cannot read /proc/mounts: %s", exc)
+        return None
 
     table: dict[str, Mount] = {}
     for line in text.splitlines():

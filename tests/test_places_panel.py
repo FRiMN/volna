@@ -15,7 +15,7 @@ import pytest
 pytest.importorskip("gi")
 
 from volna.display import PlacesState  # noqa: E402
-from volna.places import Place  # noqa: E402
+from volna.places import Place, VolumePlace  # noqa: E402
 
 HOME = Path("/home/frimm")
 
@@ -39,10 +39,14 @@ def _places() -> tuple[Place, ...]:
     )
 
 
-def _panel(selected: list[Path]) -> object:
+def _panel(selected: list[Path], mounted: list[str] | None = None) -> object:
     from volna.places_panel import PlacesPanel
 
-    return PlacesPanel(_places(), selected.append)
+    return PlacesPanel(
+        _places(),
+        selected.append,
+        on_mount=mounted.append if mounted is not None else None,
+    )
 
 
 def _names(panel: object) -> list[str]:
@@ -204,3 +208,39 @@ def test_groups_keep_the_panel_from_looking_empty(gtk_display) -> None:
     assert _names(panel) == ["Проект", "/", "share"]
     assert _group_titles(panel) == ["Закладки", "Устройства", "Сеть"]
     assert not _by_class(panel.widget, "volna-places-empty")
+
+
+# -- attached but unmounted volumes ------------------------------------------
+
+
+def _volume_row() -> VolumePlace:
+    return VolumePlace(
+        id="volume:u-1",
+        label="usb",
+        volume_id="u-1",
+        summary="usb · не смонтирован · USB disk · /dev/sdb1",
+    )
+
+
+def test_a_volume_row_renders_inside_its_group(gtk_display) -> None:
+    panel = _panel([])
+    groups = {"devices": (_volume_row(),)}
+
+    panel.show(PlacesState(), groups)
+
+    assert _group_row_names(panel) == ["usb"]
+    row = _by_class(panel.widget, "volna-places-group-row")[0]
+    assert row.has_css_class("is-unmounted")
+    assert row.get_tooltip_text() == "usb · не смонтирован · USB disk · /dev/sdb1"
+
+
+def test_clicking_a_volume_row_mounts_instead_of_navigating(gtk_display) -> None:
+    selected: list[Path] = []
+    mounted: list[str] = []
+    panel = _panel(selected, mounted)
+    panel.show(PlacesState(), {"devices": (_volume_row(),)})
+
+    _by_class(panel.widget, "volna-places-group-row")[0].emit("clicked")
+
+    assert mounted == ["u-1"]
+    assert selected == []

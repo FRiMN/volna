@@ -19,10 +19,12 @@ from volna.display import (  # noqa: E402
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
     DEFAULT_THEME,
+    LOW_SPACE_THRESHOLDS,
     THEMES,
     THEMES_BY_ID,
     FileIcons,
     FolderIcons,
+    LowSpaceThreshold,
     PlacesState,
 )
 from volna.places import Place  # noqa: E402
@@ -88,6 +90,68 @@ def _device_rows(window: object) -> list[object]:
 
 def _device_names(window: object) -> list[str]:
     return [label.get_text() for label in _by_class(window, "volna-device-name")]
+
+
+def _unmounted_device_rows(window: object) -> list[object]:
+    return [
+        row
+        for row in _by_class(window, "volna-device-row")
+        if row.has_css_class("is-unmounted")
+    ]
+
+
+def _place_row_named(window: object, name: str):
+    for row in _place_group_rows(window):
+        labels = _by_class(row, "volna-places-name")
+        if labels and labels[0].get_text() == name:
+            return row
+    raise AssertionError(f"no «Места» group row named {name!r}")
+
+
+def _patch_unmount(monkeypatch, mounted=()) -> list[tuple[object, ...]]:
+    """Record unmounts instead of calling udisks from a widget test."""
+    import volna.window as window_module
+
+    calls: list[tuple[object, ...]] = []
+
+    def find(path: Path):
+        return next((volume for volume in mounted if volume.path == path), None)
+
+    def unmount(
+        volume_id: str,
+        operation: object,
+        on_done: object,
+        *,
+        cancellable: object = None,
+    ) -> None:
+        calls.append((volume_id, operation, on_done, cancellable))
+
+    monkeypatch.setattr(window_module, "find_mounted_volume", find)
+    monkeypatch.setattr(window_module, "unmount_volume", unmount)
+    return calls
+
+
+def _patch_mount(monkeypatch, volumes=()) -> list[tuple[object, ...]]:
+    """Record volume mounts instead of calling udisks from a widget test."""
+    import volna.window as window_module
+
+    calls: list[tuple[object, ...]] = []
+
+    def find(volume_id: str):
+        return next((volume for volume in volumes if volume.id == volume_id), None)
+
+    def mount(
+        volume_id: str,
+        operation: object,
+        on_done: object,
+        *,
+        cancellable: object = None,
+    ) -> None:
+        calls.append((volume_id, operation, on_done, cancellable))
+
+    monkeypatch.setattr(window_module, "find_volume", find)
+    monkeypatch.setattr(window_module, "mount_volume", mount)
+    return calls
 
 
 def _places_rows(window: object) -> list[object]:
@@ -214,6 +278,28 @@ def _close(window: object) -> None:
         window._settings_window.close()
     window._on_close_request()
     window.destroy()
+
+
+class _FakeMountMonitor:
+    """The mount-table monitor the window subscribes to, fired by the test."""
+
+    def __init__(self) -> None:
+        self.handlers: dict[int, object] = {}
+        self.disconnected: list[int] = []
+        self._next = 0
+
+    def connect(self, _signal: str, handler: object) -> int:
+        self._next += 1
+        self.handlers[self._next] = handler
+        return self._next
+
+    def disconnect(self, handler_id: int) -> None:
+        self.disconnected.append(handler_id)
+        self.handlers.pop(handler_id, None)
+
+    def emit(self, item: object = None) -> None:
+        for handler in list(self.handlers.values()):
+            handler(self, item)  # type: ignore[operator]
 
 
 def _status_text(window: object) -> str:
@@ -818,11 +904,18 @@ def test_the_left_header_shows_only_the_actions_the_section_owns(
         _pump_seconds(0.2)
 
         assert "bookmark-add" not in window._left_buttons
+        hidden = window._left_buttons["toggle-hidden"]
         refresh = window._left_buttons["refresh"]
+        assert hidden.get_visible()
+        assert hidden.get_tooltip_text() == "Скрыть скрытые каталоги"
         assert refresh.get_visible()
         assert refresh.get_tooltip_text() == "Обновить дерево"
+        assert hidden is header_children[-3]
         assert refresh is header_children[-2]
         assert window._left_hide_button is header_children[-1]
+
+        hidden.emit("clicked")
+        assert hidden.get_tooltip_text() == "Показывать скрытые каталоги"
 
         window._bookmarks_rail_button.emit("clicked")
         _pump_seconds(0.2)
@@ -1292,13 +1385,14 @@ def test_devices_section_lists_the_mounted_volumes(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
     from volna import sections as sections_mod
-    from volna.devices import DeviceEntry
+    from volna.devices import DeviceEntry, DeviceList
 
     home = DeviceEntry(Path("/home"), "home", 85.0, 85, 15, 100)
     target = tmp_path / "devtarget"
     target.mkdir()
     usb = DeviceEntry(target, "devtarget", 42.0, 42, 58, 100)
-    monkeypatch.setattr(sections_mod, "read_devices", lambda: [home, usb])
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList((home, usb)))
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
 
     window = _main_window(tmp_path)
     try:
@@ -1316,15 +1410,16 @@ def test_devices_row_click_navigates_the_active_tab(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
     from volna import sections as sections_mod
-    from volna.devices import DeviceEntry
+    from volna.devices import DeviceEntry, DeviceList
 
     target = tmp_path / "devtarget"
     target.mkdir()
     monkeypatch.setattr(
         sections_mod,
         "read_devices",
-        lambda: [DeviceEntry(target, "devtarget", 42.0, 42, 58, 100)],
+        lambda: DeviceList((DeviceEntry(target, "devtarget", 42.0, 42, 58, 100),)),
     )
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
 
     window = _main_window(tmp_path)
     try:
@@ -1334,6 +1429,608 @@ def test_devices_row_click_navigates_the_active_tab(
         _device_rows(window)[0].emit("clicked")
 
         assert window._active_tab.path == target
+    finally:
+        _close(window)
+
+
+def test_a_mount_event_updates_the_devices_section_and_the_places_group(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import devices_watch as watch_module
+    from volna import places_rows as rows_module
+    from volna import sections as sections_mod
+    from volna.devices import DeviceEntry, DeviceList
+
+    monitor = _FakeMountMonitor()
+    monkeypatch.setattr(watch_module, "_platform_monitor", lambda: monitor)
+
+    home = DeviceEntry(Path("/home"), "home", 85.0, 85, 15, 100)
+    usb = DeviceEntry(tmp_path / "usb", "usb", 42.0, 42, 58, 100)
+    volumes = [home]
+    monkeypatch.setattr(
+        sections_mod, "read_devices", lambda: DeviceList(tuple(volumes))
+    )
+    monkeypatch.setattr(rows_module, "read_devices", lambda: DeviceList(tuple(volumes)))
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        assert _device_names(window) == ["home"]
+        assert "home" in _place_group_names(window)
+
+        volumes.append(usb)
+        monitor.emit()
+        assert _pump_until(lambda: _device_names(window) == ["home", "usb"])
+        assert "usb" in _place_group_names(window)
+
+        volumes.remove(usb)
+        monitor.emit()
+        assert _pump_until(lambda: _device_names(window) == ["home"])
+        assert "usb" not in _place_group_names(window)
+    finally:
+        _close(window)
+
+    assert monitor.disconnected
+
+
+def test_an_unmounted_volume_mounts_and_opens_from_the_devices_section(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import sections as sections_mod
+    from volna.devices import DeviceList
+    from volna.volumes import RemovableVolume
+
+    volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    calls = _patch_mount(monkeypatch, [volume])
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+
+        rows = _unmounted_device_rows(window)
+        assert len(rows) == 1
+        rows[0].emit("clicked")
+        assert [call[0] for call in calls] == ["u-1"]
+
+        target = tmp_path / "mounted"
+        target.mkdir()
+        calls[0][2](target, "")
+
+        assert window._active_tab.path == target
+        assert window._volume_operation is None
+        operation = window._operations.operations()[-1]
+        assert operation.state.value == "done"
+        assert operation.status == "Подключено"
+        assert operation.detail == str(target)
+    finally:
+        _close(window)
+
+
+def test_an_unmounted_volume_mounts_and_opens_from_the_places_group(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import sections as sections_mod
+    from volna.devices import DeviceList
+    from volna.volumes import RemovableVolume
+
+    volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    calls = _patch_mount(monkeypatch, [volume])
+
+    window = _main_window(tmp_path)
+    try:
+        assert "stick" in _place_group_names(window)
+
+        _place_row_named(window, "stick").emit("clicked")
+        assert [call[0] for call in calls] == ["u-1"]
+
+        target = tmp_path / "mounted"
+        target.mkdir()
+        calls[0][2](target, "")
+
+        assert window._active_tab.path == target
+    finally:
+        _close(window)
+
+
+def test_a_cancelled_volume_mount_is_a_note_not_an_error(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import sections as sections_mod
+    from volna.devices import DeviceList
+    from volna.volumes import MOUNT_CANCELLED, RemovableVolume
+
+    volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    calls = _patch_mount(monkeypatch, [volume])
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _unmounted_device_rows(window)[0].emit("clicked")
+        calls[0][2](None, MOUNT_CANCELLED)
+
+        assert _status_text(window) == MOUNT_CANCELLED
+        operation = window._operations.operations()[-1]
+        assert operation.state.value == "cancelled"
+        assert operation.status == "Отменено"
+        assert window._volume_job is None
+        assert not [
+            event
+            for event in window._journal.events()
+            if event.source == "devices" and event.message == MOUNT_CANCELLED
+        ]
+    finally:
+        _close(window)
+
+
+def test_a_failed_volume_mount_reaches_the_journal(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import sections as sections_mod
+    from volna.devices import DeviceList
+    from volna.volumes import RemovableVolume
+
+    volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    calls = _patch_mount(monkeypatch, [volume])
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _unmounted_device_rows(window)[0].emit("clicked")
+        calls[0][2](None, "Не удалось подключить «stick»: нет прав")
+
+        assert "нет прав" in _status_text(window)
+        events = [
+            event
+            for event in window._journal.events()
+            if event.source == "devices" and "нет прав" in event.message
+        ]
+        assert len(events) == 1
+        assert events[0].level.value == "error"
+        operation = window._operations.operations()[-1]
+        assert operation.state.value == "failed"
+        assert operation.status == "Не удалось"
+        assert "нет прав" in operation.detail
+    finally:
+        _close(window)
+
+
+def test_mounting_a_volume_is_a_running_operation(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import sections as sections_mod
+    from volna.devices import DeviceList
+    from volna.volumes import RemovableVolume
+
+    volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    _patch_mount(monkeypatch, [volume])
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _unmounted_device_rows(window)[0].emit("clicked")
+
+        operation = window._operations.operations()[-1]
+        assert operation.title == "Подключение: stick"
+        assert operation.state.value == "running"
+        assert operation.status == "Ожидание ответа"
+        assert operation.total == 0
+        assert operation.percent_text == "—"
+        assert operation.cancel is not None
+        assert _status_text(window) == "Подключение: stick…"
+    finally:
+        _close(window)
+
+
+def test_the_mount_operation_cancels_the_gio_mount(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import sections as sections_mod
+    from volna.devices import DeviceList
+    from volna.volumes import RemovableVolume
+
+    volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    calls = _patch_mount(monkeypatch, [volume])
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _unmounted_device_rows(window)[0].emit("clicked")
+
+        operation = window._operations.operations()[-1]
+        cancellable = calls[0][3]
+        assert cancellable is not None
+        assert not cancellable.is_cancelled()
+
+        operation.cancel()
+
+        assert cancellable.is_cancelled()
+        assert operation.status == "Отмена…"
+        assert _status_text(window) == "Подключение: stick…"
+    finally:
+        _close(window)
+
+
+def _unmount_rig(monkeypatch, tmp_path: Path, *, can_stop: bool = False):
+    """A mounted USB-like volume plus a window-independent mount record."""
+    from volna import sections as sections_mod
+    from volna.devices import DeviceEntry, DeviceList
+    from volna.volumes import MountedVolume
+
+    usb = tmp_path / "usb"
+    usb.mkdir()
+    entry = DeviceEntry(usb, "usb", 42.0, 42, 58, 100)
+    mounted = MountedVolume(
+        usb, "u-1", "usb", "USB disk", "/dev/sdb1", can_stop=can_stop
+    )
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList((entry,)))
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
+    monkeypatch.setattr(sections_mod, "read_mounted_volumes", lambda: [mounted])
+    calls = _patch_unmount(monkeypatch, [mounted])
+    return usb, mounted, calls
+
+
+def _patch_stop(monkeypatch, drive_name: str, paths) -> list[tuple[object, ...]]:
+    """Record drive stops instead of powering off a device in a widget test."""
+    import volna.window as window_module
+
+    calls: list[tuple[object, ...]] = []
+    monkeypatch.setattr(
+        window_module,
+        "stoppable_drive_mounts",
+        lambda _path: (drive_name, tuple(paths)),
+    )
+
+    def stop(
+        path: Path,
+        operation: object,
+        on_done: object,
+        *,
+        cancellable: object = None,
+    ) -> None:
+        calls.append((path, operation, on_done, cancellable))
+
+    monkeypatch.setattr(window_module, "stop_drive", stop)
+    return calls
+
+
+def _open_unmount_menu(window, path: Path) -> list[object]:
+    panel = window._sections["devices"].panel
+    rows = _by_class(window, "volna-device-row")
+    panel._open_menu(rows[0], path)
+    _pump_seconds(0.05)
+    assert panel._menu is not None
+    return _by_class(panel._menu.get_child(), "volna-menu-item")
+
+
+def test_a_mounted_volume_menu_starts_an_unmount(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    usb, _mounted, calls = _unmount_rig(monkeypatch, tmp_path)
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        items = _open_unmount_menu(window, usb)
+        assert len(items) == 1
+        labels = _by_class(items[0], "volna-menu-label")
+        assert [label.get_text() for label in labels] == ["Отмонтировать"]
+
+        items[0].emit("clicked")
+
+        assert [call[0] for call in calls] == ["u-1"]
+        operation = window._operations.operations()[-1]
+        assert operation.title == "Отмонтирование: usb"
+        assert operation.state.value == "running"
+        assert operation.cancel is not None
+        assert _status_text(window) == "Отмонтирование: usb…"
+    finally:
+        _close(window)
+
+
+def test_a_row_without_a_volume_has_no_unmount_menu(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    _usb, _mounted, _calls = _unmount_rig(monkeypatch, tmp_path)
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        panel = window._sections["devices"].panel
+        row = _by_class(window, "volna-device-row")[0]
+
+        panel._open_menu(row, tmp_path / "not-mounted")
+
+        assert panel._menu is None
+    finally:
+        _close(window)
+
+
+def test_the_safe_remove_item_stops_the_drive(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    usb, _mounted, _ = _unmount_rig(monkeypatch, tmp_path, can_stop=True)
+    stop_calls = _patch_stop(monkeypatch, "USB disk", [usb])
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        row = _by_class(window, "volna-device-row")[0]
+        assert "безопасно извлечь" in row.get_tooltip_markup()
+
+        items = _open_unmount_menu(window, usb)
+        texts = [_by_class(item, "volna-menu-label")[0].get_text() for item in items]
+        assert texts == ["Отмонтировать", "Безопасно извлечь"]
+        assert "останется подключённым" in items[0].get_tooltip_text()
+        assert "снять питание" in items[1].get_tooltip_text()
+
+        items[1].emit("clicked")
+
+        assert [call[0] for call in stop_calls] == [usb]
+        operation = window._operations.operations()[-1]
+        assert operation.title == "Извлечение: USB disk"
+        assert operation.state.value == "running"
+        assert operation.cancel is not None
+        assert _status_text(window) == "Извлечение: USB disk…"
+    finally:
+        _close(window)
+
+
+def test_a_stopped_drive_moves_the_tab_out_of_any_of_its_mounts(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    second = tmp_path / "usb2"
+    second.mkdir()
+    usb, _mounted, _ = _unmount_rig(monkeypatch, tmp_path, can_stop=True)
+    stop_calls = _patch_stop(monkeypatch, "USB disk", [usb, second])
+
+    window = _main_window(tmp_path)
+    try:
+        window._navigate_active_tab(second)
+        _pump_seconds(0.1)
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        _open_unmount_menu(window, usb)[1].emit("clicked")
+
+        stop_calls[0][2]("")
+
+        assert window._active_tab.path == tmp_path
+        operation = window._operations.operations()[-1]
+        assert operation.state.value == "done"
+        assert operation.status == "Извлечено"
+        assert str(usb) in operation.detail
+        assert str(second) in operation.detail
+    finally:
+        _close(window)
+
+
+def test_a_failed_drive_stop_reaches_the_journal(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    usb, _mounted, _ = _unmount_rig(monkeypatch, tmp_path, can_stop=True)
+    stop_calls = _patch_stop(monkeypatch, "USB disk", [usb])
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        _open_unmount_menu(window, usb)[1].emit("clicked")
+
+        stop_calls[0][2]("Не удалось извлечь «USB disk»: device is busy")
+
+        operation = window._operations.operations()[-1]
+        assert operation.state.value == "failed"
+        assert operation.status == "Не удалось"
+        assert "device is busy" in operation.detail
+        events = [
+            event
+            for event in window._journal.events()
+            if event.source == "devices" and "device is busy" in event.message
+        ]
+        assert len(events) == 1
+    finally:
+        _close(window)
+
+
+def test_an_unmount_moves_the_tab_out_of_the_mount(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    usb, _mounted, calls = _unmount_rig(monkeypatch, tmp_path)
+
+    window = _main_window(tmp_path)
+    try:
+        window._navigate_active_tab(usb)
+        _pump_seconds(0.1)
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        items = _open_unmount_menu(window, usb)
+        items[0].emit("clicked")
+
+        calls[0][2]("")
+
+        assert window._active_tab.path == tmp_path
+        operation = window._operations.operations()[-1]
+        assert operation.state.value == "done"
+        assert operation.status == "Отмонтировано"
+        assert operation.detail == str(usb)
+        assert window._volume_job is None
+        assert window._volume_unmount_path is None
+    finally:
+        _close(window)
+
+
+def test_a_cancelled_unmount_is_not_an_error(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna.volumes import UNMOUNT_CANCELLED
+
+    usb, _mounted, calls = _unmount_rig(monkeypatch, tmp_path)
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        _open_unmount_menu(window, usb)[0].emit("clicked")
+
+        calls[0][2](UNMOUNT_CANCELLED)
+
+        operation = window._operations.operations()[-1]
+        assert operation.state.value == "cancelled"
+        assert operation.status == "Отменено"
+        assert _status_text(window) == UNMOUNT_CANCELLED
+        assert not [
+            event
+            for event in window._journal.events()
+            if event.source == "devices" and event.message == UNMOUNT_CANCELLED
+        ]
+    finally:
+        _close(window)
+
+
+def test_a_failed_unmount_reaches_the_journal(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    usb, _mounted, calls = _unmount_rig(monkeypatch, tmp_path)
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        _open_unmount_menu(window, usb)[0].emit("clicked")
+
+        calls[0][2]("Не удалось отмонтировать «usb»: target is busy")
+
+        operation = window._operations.operations()[-1]
+        assert operation.state.value == "failed"
+        assert operation.status == "Не удалось"
+        assert "target is busy" in operation.detail
+        events = [
+            event
+            for event in window._journal.events()
+            if event.source == "devices" and "target is busy" in event.message
+        ]
+        assert len(events) == 1
+    finally:
+        _close(window)
+
+
+def test_a_volume_event_updates_the_unmounted_rows(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import devices_watch as watch_module
+    from volna import sections as sections_mod
+    from volna.devices import DeviceList
+    from volna.volumes import RemovableVolume
+
+    monitor = _FakeMountMonitor()
+    monkeypatch.setattr(watch_module, "_platform_volume_monitor", lambda: monitor)
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    volumes: list[RemovableVolume] = []
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: list(volumes))
+    monkeypatch.setattr("volna.window.mount_volume", lambda *_args: None)
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        assert _unmounted_device_rows(window) == []
+
+        volumes.append(RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1"))
+        monitor.emit(object())
+        assert _pump_until(lambda: len(_unmounted_device_rows(window)) == 1)
+        assert "stick" in _place_group_names(window)
+
+        volumes.clear()
+        monitor.emit(object())
+        assert _pump_until(lambda: _unmounted_device_rows(window) == [])
+        assert "stick" not in _place_group_names(window)
+    finally:
+        _close(window)
+
+
+def test_a_missing_volume_monitor_reaches_the_journal(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import devices_watch as watch_module
+
+    monkeypatch.setattr(watch_module, "_platform_volume_monitor", lambda: None)
+
+    window = _main_window(tmp_path)
+    try:
+        events = [
+            event
+            for event in window._journal.events()
+            if event.source == "devices" and "несмонтированных" in event.message
+        ]
+        assert len(events) == 1
+        assert events[0].detail
+    finally:
+        _close(window)
+
+
+def test_an_unreadable_mount_table_reaches_the_journal_once(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import sections as sections_mod
+    from volna.devices import DeviceList
+
+    monkeypatch.setattr(
+        sections_mod,
+        "read_devices",
+        lambda: DeviceList(error="Не удалось прочитать список томов"),
+    )
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        window._sections["devices"].refresh(None)
+        window._sections["devices"].refresh(None)
+
+        assert _device_rows(window) == []
+        events = [
+            event for event in window._journal.events() if event.source == "devices"
+        ]
+        assert len(events) == 1
+        assert "Не удалось прочитать" in events[0].message
+        assert "/proc/mounts" in events[0].detail
+        assert events[0].level.value == "warning"
+    finally:
+        _close(window)
+
+
+def test_a_missing_mount_monitor_reaches_the_journal(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import devices_watch as watch_module
+
+    monkeypatch.setattr(watch_module, "_platform_monitor", lambda: None)
+
+    window = _main_window(tmp_path)
+    try:
+        events = [
+            event for event in window._journal.events() if event.source == "devices"
+        ]
+        assert len(events) == 1
+        assert "обновление" in events[0].message
+        assert events[0].detail
     finally:
         _close(window)
 
@@ -1580,6 +2277,39 @@ def test_files_tree_does_not_follow_tab_switches(gtk_display, tmp_path: Path) ->
         _close(window)
 
 
+def test_the_focus_button_shows_hidden_directories_when_it_needs_them(
+    gtk_display, tmp_path: Path
+) -> None:
+    child = tmp_path / ".hidden" / "child"
+    child.mkdir(parents=True)
+
+    window = _main_window(child)
+    try:
+        window._files_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+        panel = window._files_section.panel
+        # Opening the section reveals the active directory, so it lifts the
+        # filter instead of stopping at the hidden component.
+        assert panel.show_hidden() is True
+        assert panel.selected_path() == child
+
+        window._left_buttons["toggle-hidden"].emit("clicked")
+        _pump_seconds(0.2)
+        assert panel.show_hidden() is False
+        assert panel.selected_path() is None
+
+        window._files_focus_button.emit("clicked")
+        _pump_seconds(0.3)
+
+        assert panel.show_hidden() is True
+        assert panel.selected_path() == child
+        assert window._left_buttons["toggle-hidden"].get_tooltip_text() == (
+            "Скрыть скрытые каталоги"
+        )
+    finally:
+        _close(window)
+
+
 def test_files_row_activation_navigates_the_active_tab(
     gtk_display, tmp_path: Path
 ) -> None:
@@ -1616,6 +2346,73 @@ def test_statusbar_shows_the_active_filesystem(gtk_display, tmp_path: Path) -> N
         assert window._status_device.get_text() == mount.short_name
         assert window._status_free.get_visible()
         assert window._status_device.get_visible()
+    finally:
+        _close(window)
+
+
+def _bounds(widget: object, root: object):
+    found, rect = widget.compute_bounds(root)
+    assert found, f"widget is not allocated: {widget}"
+    return rect
+
+
+def _assert_bottom_junction(window: object) -> None:
+    """The bottom window spans the centre and meets the left panel (issue #61)."""
+    rail = _bounds(_by_class(window, "volna-rail")[0], window)
+    left = _bounds(_by_class(window, "volna-panel-left")[0], window)
+    editor = _bounds(_by_class(window, "volna-editor")[0], window)
+    splitter = _bounds(_by_class(window, "volna-splitter-y")[0], window)
+    bottom = _bounds(_by_class(window, "volna-bottom")[0], window)
+
+    # Full width between the rails: the panel is not shifted to the editor.
+    assert bottom.origin.x == rail.origin.x + rail.size.width
+    # The left panel reaches the bottom window: no empty band at the junction.
+    assert bottom.origin.y == left.origin.y + left.size.height
+    # The grip is only over the editor, where its divider is drawn.
+    assert splitter.origin.x == editor.origin.x
+    assert splitter.size.width == editor.size.width
+    assert splitter.origin.y + splitter.size.height == bottom.origin.y
+
+
+def test_bottom_panel_meets_the_left_panel_without_a_gap(
+    gtk_display, tmp_path: Path
+) -> None:
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        _pump_seconds(0.3)
+        _assert_bottom_junction(window)
+
+        # The junction follows a live resize, both ways.
+        before = window.get_width()
+        window.set_default_size(1000, 700)
+        _pump_seconds(0.3)
+        assert window.get_width() != before
+        _assert_bottom_junction(window)
+
+        window.set_default_size(before, 900)
+        _pump_seconds(0.3)
+        assert window.get_width() == before
+        _assert_bottom_junction(window)
+
+        # A collapsed bottom panel keeps the same junction.
+        window._bottom_toggle.emit("clicked")
+        _pump_seconds(0.3)
+        _assert_bottom_junction(window)
+        window._bottom_toggle.emit("clicked")
+        _pump_seconds(0.3)
+        _assert_bottom_junction(window)
+
+        # A hidden left panel leaves the bottom window at the rail edge.
+        window._places_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+        rail = _bounds(_by_class(window, "volna-rail")[0], window)
+        bottom = _bounds(_by_class(window, "volna-bottom")[0], window)
+        assert bottom.origin.x == rail.origin.x + rail.size.width
+
+        window._places_rail_button.emit("clicked")
+        _pump_seconds(0.3)
+        _assert_bottom_junction(window)
     finally:
         _close(window)
 
@@ -2867,10 +3664,66 @@ def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) ->
         _close(window)
 
 
-def test_settings_window_has_appearance_and_places_tabs(
+def test_low_space_threshold_is_configurable_and_reaches_the_device_list(
+    gtk_display, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The settings choice persists and repaints the device rows immediately."""
+    from volna import sections as sections_module
+    from volna.devices import DeviceEntry, DeviceList
+    from volna.display import MemoryViewSettingsStore
+
+    gib = 1024**3
+    device = DeviceEntry(Path("/mnt/card"), "card", 85.0, 85 * gib, 15 * gib, 100 * gib)
+    monkeypatch.setattr(sections_module, "read_devices", lambda: DeviceList((device,)))
+    monkeypatch.setattr(sections_module, "read_mounted_volumes", lambda: ())
+    monkeypatch.setattr(sections_module, "read_volumes", lambda: ())
+
+    store = MemoryViewSettingsStore()
+    window = _main_window(tmp_path, settings_store=store)
+    try:
+        window.present()
+        _pump_seconds(0.1)
+
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+        settings = window._settings_window
+        assert settings is not None
+        select = settings._low_space_select
+        assert [
+            label.get_text()
+            for label in _by_class(select.list, "volna-select-item-name")
+        ] == [threshold.label for threshold in LOW_SPACE_THRESHOLDS]
+        assert select.value.get_text() == LowSpaceThreshold.TEN.label
+
+        _choose_mode(select, LowSpaceThreshold.FIFTY)
+        _pump_seconds(0.1)
+
+        # The choice rebuilds the rows: 15 GiB free is low at a 50 GiB
+        # threshold, and the hint states the new rule.
+        labels = _by_class(
+            window._sections["devices"].panel.widget, "volna-device-free-space"
+        )
+        assert [label.get_text() for label in labels] == ["15,0 ГиБ"]
+        assert [label.has_css_class("is-low") for label in labels] == [True]
+        assert "не больше 50 ГиБ" in select.hint.get_text()
+        assert store.load().low_space_gib == 50
+        assert select.value.get_text() == LowSpaceThreshold.FIFTY.label
+
+        # Reopening the settings window shows the stored choice.
+        window._settings_window.close()
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+        assert window._settings_window._low_space_select.value.get_text() == (
+            LowSpaceThreshold.FIFTY.label
+        )
+    finally:
+        _close(window)
+
+
+def test_settings_window_has_appearance_behavior_and_places_tabs(
     gtk_display, tmp_path: Path
 ) -> None:
-    """The long «Места» list lives on its own tab, not under the theme."""
+    """Each scope has its own tab: appearance, startup and the long «Места»."""
     window = _main_window(tmp_path)
     try:
         window.present()
@@ -4427,6 +5280,8 @@ def _patch_place_groups(monkeypatch, tmp_path: Path) -> tuple[Place, Place]:
     network = Place("network:/share", "share", tmp_path / "share", "network")
     monkeypatch.setattr(sections_mod, "device_rows", lambda: (device,))
     monkeypatch.setattr(sections_mod, "network_rows", lambda: (network,))
+    # This machine's real sticks are not part of the fixture.
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
     return device, network
 
 
@@ -4854,3 +5709,36 @@ def test_active_directory_is_saved_and_reopened(gtk_display, tmp_path: Path) -> 
         assert second._active_tab.path == nested
     finally:
         _close(second)
+
+
+def test_closing_in_the_trash_keeps_the_last_real_directory(
+    gtk_display, tmp_path: Path
+) -> None:
+    """The virtual trash is not a directory: it must not erase the memory."""
+    from volna.display import JsonViewSettingsStore, SettingsPaths
+    from volna.trash import is_trash_location
+
+    paths = SettingsPaths(
+        directory=tmp_path / "config", file=tmp_path / "config" / "settings.json"
+    )
+    work = tmp_path / "work"
+    work.mkdir()
+    trash = tmp_path / "trash"
+    trash.mkdir()
+
+    window = _main_window(
+        work,
+        trash_uri=trash.as_uri(),
+        settings_store=JsonViewSettingsStore(paths),
+    )
+    try:
+        window.present()
+        _pump_seconds(0.1)
+        window._trash_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        assert is_trash_location(window._active_tab.path)
+    finally:
+        _close(window)
+
+    document = JsonViewSettingsStore(paths).load()
+    assert document.last_directory == str(work)

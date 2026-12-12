@@ -93,6 +93,31 @@ def test_media_kind_ignores_the_directory_extension() -> None:
     assert media_kind("/tmp/photos.jpg/main.c") is None
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "stream.temp.mp4",
+        "stream.TEMP.MKV",
+        "scan.tmp.jpg",
+    ],
+)
+def test_media_kind_skips_an_in_progress_name(name: str) -> None:
+    """A recorder writes under a temporary name and renames it when done.
+
+    A decoder cannot open such a file yet, and every write would ask again
+    (design/decisions/view/thumbnails.md).
+    """
+    assert media_kind(f"/tmp/{name}") is None
+
+
+def test_media_kind_previews_a_file_whose_name_is_only_temp() -> None:
+    assert media_kind("/tmp/temp.mp4") is MediaKind.VIDEO
+
+
+def test_media_kind_does_not_mistake_a_title_word_for_a_marker() -> None:
+    assert media_kind("/tmp/concert.part.mp4") is MediaKind.VIDEO
+
+
 # -- cache location ----------------------------------------------------------
 
 

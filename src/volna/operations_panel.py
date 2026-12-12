@@ -31,6 +31,7 @@ _STATE_CLASS = {
     OperationState.DONE: "is-done",
     OperationState.PARTIAL: "is-partial",
     OperationState.FAILED: "is-failed",
+    OperationState.CANCELLED: "is-cancelled",
 }
 _ALL_STATE_CLASSES = frozenset(_STATE_CLASS.values())
 
@@ -78,6 +79,21 @@ class OperationRow:
         self._status.set_size_request(px(92), -1)
         self.widget.append(self._status)
 
+        # Only an operation with its own stop hook (a mount) gets the ✕: a
+        # trash move has no point where it could be interrupted.
+        self._cancel = Gtk.Button()
+        self._cancel.add_css_class("volna-icon")
+        self._cancel.add_css_class("volna-op-cancel")
+        self._cancel.set_child(icon("close", px(12)))
+        self._cancel.set_size_request(px(20), px(20))
+        self._cancel.set_valign(Gtk.Align.CENTER)
+        self._cancel.set_tooltip_text("Отменить операцию")
+        self._cancel.update_property(
+            [Gtk.AccessibleProperty.LABEL], ["Отменить операцию"]
+        )
+        self._cancel.connect("clicked", self._on_cancel)
+        self.widget.append(self._cancel)
+
         self.update(operation)
 
     def update(self, operation: Operation) -> None:
@@ -87,6 +103,10 @@ class OperationRow:
         self._percent.set_text(operation.percent_text)
         self._rate.set_text(operation.rate or "—")
         self._status.set_text(operation.status)
+        self._cancel.set_visible(
+            operation.cancel is not None and not operation.finished
+        )
+        self._cancel.set_sensitive(not operation.finished)
 
         for css_class in _ALL_STATE_CLASSES:
             self.widget.remove_css_class(css_class)
@@ -100,6 +120,13 @@ class OperationRow:
             [Gtk.AccessibleProperty.LABEL],
             [f"{operation.title}: {operation.status}"],
         )
+
+    def _on_cancel(self, _button: Gtk.Button) -> None:
+        # The row stays «running» until the operation's own callback reports
+        # the cancellation; a second click is refused meanwhile.
+        self._cancel.set_sensitive(False)
+        if self.operation.cancel is not None:
+            self.operation.cancel()
 
 
 class OperationsPanel:

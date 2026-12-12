@@ -12,7 +12,7 @@ import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from enum import Enum, StrEnum
+from enum import Enum, IntEnum, StrEnum
 from importlib import resources
 from typing import Any, TypeVar, cast
 
@@ -263,9 +263,10 @@ DEFAULT_STARTUP_DIRECTORY = StartupDirectory.HOME
 def startup_directory_from_value(raw: object) -> StartupDirectory:
     """Decode a stored value; unknown data falls back to the default."""
     if isinstance(raw, str):
-        for directory in StartupDirectory:
-            if directory.value == raw:
-                return directory
+        try:
+            return StartupDirectory(raw)
+        except ValueError:
+            return DEFAULT_STARTUP_DIRECTORY
 
     return DEFAULT_STARTUP_DIRECTORY
 
@@ -307,6 +308,75 @@ _FOLDER_ICONS_HINTS: dict[FolderIcons, str] = {
 }
 
 DEFAULT_FOLDER_ICONS = FolderIcons.OWN
+
+
+# Free space below this many bytes turns the number red in the devices panel.
+# A volume smaller than the threshold compares against 10 % of its capacity
+# instead, so a small card is not permanently red (panels/device-free-space).
+class LowSpaceThreshold(IntEnum):
+    """Presets for the free-space number's red threshold, in GiB.
+
+    Stored in ``settings.json`` as GiB: a small integer a user can edit, not a
+    byte count that only code can read. Enum order is the settings-window order.
+    """
+
+    ONE = 1
+    FIVE = 5
+    TEN = 10
+    TWENTY = 20
+    FIFTY = 50
+    HUNDRED = 100
+
+    @property
+    def label(self) -> str:
+        """Display name of the choice, e.g. «10 ГиБ»."""
+        return f"{self.value} ГиБ"
+
+    @property
+    def hint(self) -> str:
+        """Explanation of what the choice means for the device list."""
+        return (
+            "Число свободного места в списке «Устройства» краснеет, когда "
+            f"свободно не больше {self.value} ГиБ. Том ёмкостью не больше "
+            "порога сравнивается с 10 % своей ёмкости."
+        )
+
+    @classmethod
+    def from_value(cls, raw: object) -> LowSpaceThreshold:
+        """Decode a stored GiB value; junk falls back to 10 GiB."""
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            return cls.TEN
+        if isinstance(raw, float) and not math.isfinite(raw):
+            return cls.TEN
+        try:
+            return cls(round(raw))
+        except ValueError:
+            return cls.TEN
+
+
+DEFAULT_LOW_SPACE_THRESHOLD = LowSpaceThreshold.TEN
+LOW_SPACE_THRESHOLDS = tuple(LowSpaceThreshold)
+# A volume no larger than the threshold compares against this share of
+# capacity, so a small card is not permanently red (panels/device-free-space).
+_SMALL_VOLUME_SHARE = 0.10
+
+
+# Free space at or below the threshold turns the number red in the devices panel.
+def low_space_threshold_from_value(raw: object) -> LowSpaceThreshold:
+    """Decode the stored threshold, keeping the settings module's naming."""
+    return LowSpaceThreshold.from_value(raw)
+
+
+def is_low_space(free: int, total: int, gib: int) -> bool:
+    """Whether free space is low against a threshold given in GiB.
+
+    A volume whose capacity does not exceed the threshold compares against 10 %
+    of its capacity. Without that branch a volume exactly at the threshold would
+    count its whole capacity as low, so it could never leave the red state.
+    """
+    threshold = gib * 1024**3
+    effective = int(total * _SMALL_VOLUME_SHARE) if total <= threshold else threshold
+    return free <= effective
 
 
 def folder_icons_from_value(raw: object) -> FolderIcons:

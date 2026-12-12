@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 
 
-def subdirectories(path: Path) -> list[Path]:
+def subdirectories(path: Path, *, show_hidden: bool = True) -> list[Path]:
     """Immediate subdirectories of ``path``, sorted by name.
 
     Raises ``OSError`` when the directory cannot be read. A symlink that cannot
@@ -21,6 +21,9 @@ def subdirectories(path: Path) -> list[Path]:
     children: list[Path] = []
     with os.scandir(path) as entries:
         for entry in entries:
+            if not show_hidden and entry.name.startswith("."):
+                continue
+
             try:
                 is_dir = entry.is_dir(follow_symlinks=True)
             except OSError:
@@ -33,7 +36,22 @@ def subdirectories(path: Path) -> list[Path]:
     return children
 
 
-def has_subdirectories(path: Path) -> bool:
+def has_hidden_component(path: Path) -> bool:
+    """Whether an absolute path has a dot-named directory below ``/``.
+
+    The tree hides dot-directories; a reveal can reach a path only when every
+    ancestor is on screen. Relative and virtual paths (``trash:``) have no
+    filesystem components to inspect.
+    """
+    if not path.is_absolute():
+        return False
+
+    return any(
+        part.startswith(".") for part in path.parts[1:] if part not in (".", "..")
+    )
+
+
+def has_subdirectories(path: Path, *, show_hidden: bool = True) -> bool:
     """Whether ``path`` has at least one immediate subdirectory.
 
     Stops at the first one, so a large directory answers fast. An unreadable
@@ -42,6 +60,9 @@ def has_subdirectories(path: Path) -> bool:
     try:
         with os.scandir(path) as entries:
             for entry in entries:
+                if not show_hidden and entry.name.startswith("."):
+                    continue
+
                 try:
                     if entry.is_dir(follow_symlinks=True):
                         return True

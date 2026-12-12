@@ -23,6 +23,7 @@ from .places import PlacesState
 from .settings import (
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
+    DEFAULT_LOW_SPACE_THRESHOLD,
     DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
     FileIcons,
@@ -32,6 +33,7 @@ from .settings import (
     ViewSettings,
     file_icons_from_value,
     folder_icons_from_value,
+    low_space_threshold_from_value,
     startup_directory_from_value,
     theme_from_value,
 )
@@ -90,6 +92,9 @@ class SettingsDocument:
     # «Иконки папок»: our blue folder or the desktop's (folder-icons decision).
     # Independent of the file mode: the folder is the listing's landmark.
     folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS
+    # «Свободно<N>»: the GiB threshold at which a device row's free space
+    # turns red, chosen in the settings window (panels/device-free-space).
+    low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value
     # Which directory a new window opens in. Separate from the view snapshot:
     # a preset must not change where the application starts. Absent or unknown
     # values read as HOME (product/startup-directory.md).
@@ -111,13 +116,14 @@ class ViewSettingsStore(Protocol):
         theme: Theme,
         file_icons: FileIcons = DEFAULT_FILE_ICONS,
         folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
+        low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
         places: PlacesState | None = None,
         startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
         last_directory: str | None = None,
     ) -> bool:
         """Persist the last view, the column widths, the panel layout, the
-        theme, the file-icon switches, the hidden places and the startup
-        choice; ``False`` means the caller stays in memory."""
+        theme, both icon modes, the device threshold, the hidden places and
+        the startup choice; ``False`` means the caller stays in memory."""
         ...
 
 
@@ -133,6 +139,7 @@ class MemoryViewSettingsStore:
         theme: Theme = DEFAULT_THEME,
         file_icons: FileIcons = DEFAULT_FILE_ICONS,
         folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
+        low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
         places: PlacesState | None = None,
         issues: tuple[str, ...] = (),
         startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
@@ -144,6 +151,7 @@ class MemoryViewSettingsStore:
         self._theme = theme
         self._file_icons = file_icons
         self._folder_icons = folder_icons
+        self._low_space_gib = low_space_gib
         self._places = places if places is not None else PlacesState()
         self._issues = issues
         self._startup_directory = startup_directory
@@ -157,6 +165,7 @@ class MemoryViewSettingsStore:
             theme=self._theme,
             file_icons=self._file_icons,
             folder_icons=self._folder_icons,
+            low_space_gib=self._low_space_gib,
             places=self._places,
             startup_directory=self._startup_directory,
             last_directory=self._last_directory,
@@ -171,6 +180,7 @@ class MemoryViewSettingsStore:
         theme: Theme,
         file_icons: FileIcons = DEFAULT_FILE_ICONS,
         folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
+        low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
         places: PlacesState | None = None,
         startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
         last_directory: str | None = None,
@@ -181,6 +191,7 @@ class MemoryViewSettingsStore:
         self._theme = theme
         self._file_icons = file_icons
         self._folder_icons = folder_icons
+        self._low_space_gib = low_space_gib
         self._places = places if places is not None else PlacesState()
         self._startup_directory = startup_directory
         self._last_directory = last_directory
@@ -226,6 +237,7 @@ class JsonViewSettingsStore:
         theme: Theme,
         file_icons: FileIcons = DEFAULT_FILE_ICONS,
         folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
+        low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
         places: PlacesState | None = None,
         startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
         last_directory: str | None = None,
@@ -241,6 +253,7 @@ class JsonViewSettingsStore:
             theme,
             file_icons,
             folder_icons,
+            low_space_gib,
             places if places is not None else PlacesState(),
             startup_directory,
             last_directory,
@@ -257,7 +270,10 @@ class JsonViewSettingsStore:
         try:
             self._preserve_invalid()
             self._write_atomically(payload)
-        except OSError as exc:
+        except (OSError, UnicodeError) as exc:
+            # A lone surrogate in a user string survives json.dumps with
+            # ensure_ascii=False and fails on the file write; one bad value
+            # must not cost the rest of the document (see _encode).
             _LOG.warning("cannot write %s: %s", self._paths.file, exc)
             return False
 
@@ -289,6 +305,7 @@ class JsonViewSettingsStore:
         theme = theme_from_value(raw.get("theme"))
         file_icons = file_icons_from_value(raw.get("file_icons"))
         folder_icons = folder_icons_from_value(raw.get("folder_icons"))
+        low_space_gib = low_space_threshold_from_value(raw.get("low_space_gib")).value
         places = PlacesState.from_mapping(raw.get("places"))
         startup_directory = startup_directory_from_value(raw.get("startup_directory"))
         last_directory = raw.get("last_directory")
@@ -303,6 +320,7 @@ class JsonViewSettingsStore:
                 places=places,
                 file_icons=file_icons,
                 folder_icons=folder_icons,
+                low_space_gib=low_space_gib,
                 startup_directory=startup_directory,
                 last_directory=last_directory,
             )
@@ -315,6 +333,7 @@ class JsonViewSettingsStore:
             places=places,
             file_icons=file_icons,
             folder_icons=folder_icons,
+            low_space_gib=low_space_gib,
             startup_directory=startup_directory,
             last_directory=last_directory,
         )
@@ -348,15 +367,29 @@ def _encode(
     theme: Theme,
     file_icons: FileIcons,
     folder_icons: FolderIcons,
+    low_space_gib: int,
     places: PlacesState,
     startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
     last_directory: str | None = None,
 ) -> str:
+    if last_directory is not None:
+        try:
+            last_directory.encode("utf-8")
+        except UnicodeEncodeError:
+            # The config is UTF-8; a directory name that is not (only possible
+            # on a file system that allows raw bytes) must not break the whole
+            # write, so the path is dropped and the rest of the document stays.
+            _LOG.warning(
+                "last directory is not UTF-8; not saving it: %r", last_directory
+            )
+            last_directory = None
+
     document = {
         "schema_version": SCHEMA_VERSION,
         "theme": theme.id,
         "file_icons": file_icons.value,
         "folder_icons": folder_icons.value,
+        "low_space_gib": low_space_gib,
         "view": view.to_mapping(),
         "columns": columns.to_mapping(),
         "panels": panels.to_mapping(),

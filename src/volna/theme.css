@@ -413,6 +413,10 @@ popover.volna-menu > contents {
   /* The window sets the current width; the splitter bounds it
      (design/decisions/panels/panel-sizes.md). */
   min-width: 0;
+  /* The bottom window spans the full width under the panel (spec 03 §3), so
+     the panel meets it directly. The 5 px grip stays over the editor; this
+     hairline keeps the band 3.4 divider at the junction (issue #61). */
+  border-bottom: 1px solid @volna_line_gap;
 }
 
 .volna-panel-right {
@@ -526,6 +530,10 @@ popover.volna-menu > contents {
   font-size: 1em;
 }
 
+.volna-places-row.is-unmounted .volna-places-name {
+  color: @volna_text_secondary;
+}
+
 .volna-places-group {
   color: @volna_text_secondary;
   font-size: 0.9286em;
@@ -614,7 +622,7 @@ popover.volna-menu > contents {
 }
 
 /* ---- left panel section «Устройства»: one row per mounted volume (spec 04
-    §5). The row carries a drive glyph, the label and a 3 px usage bar. */
+    §5). The row carries a drive glyph, the label and the free space number. */
 .volna-device-rows {
   padding: 0.1429em 0 0.7143em;
 }
@@ -646,19 +654,20 @@ popover.volna-menu > contents {
   font-size: 1em;
 }
 
-/* The 3 px usage bar: a dark track with a salmon fill up to the used share. */
-.volna-device-bar {
-  min-width: 5.1429em;
-  min-height: 0.2143em;
-  border-radius: 2px;
-  background-color: @volna_bar_track;
+/* Free space is the primary number in a device row; red marks the low threshold. */
+.volna-device-free-space {
+  color: inherit;
+  font-size: 1em;
 }
 
-.volna-device-bar-fill {
-  min-height: 0.2143em;
-  background-color: @volna_error;
-  background-image: none;
-  border: none;
+/* A removable volume with no mount point: same row, no number, muted until it
+   is mounted (design/decisions/panels/devices-unmounted.md). */
+.volna-device-row.is-unmounted .volna-device-name {
+  color: @volna_text_secondary;
+}
+
+.volna-device-free-space.is-low {
+  color: @volna_error;
 }
 
 /* ---- left panel section «Сеть»: a row per mounted share or discovered
@@ -1179,6 +1188,16 @@ popover.volna-menu > contents {
   color: @volna_error;
 }
 
+.volna-op-row.is-cancelled .volna-op-status {
+  color: @volna_text_muted;
+}
+
+/* The per-row stop button of an operation that has one (a mount). */
+.volna-op-cancel:focus-visible {
+  outline: 1px solid @volna_accent;
+  outline-offset: -1px;
+}
+
 /* GtkProgressBar brings its own trough; keep only the design's 4 px track
    and colour the fill by the row's state. */
 .volna-op-bar,
@@ -1193,10 +1212,12 @@ popover.volna-menu > contents {
 
 .volna-op-bar trough {
   background-color: @volna_bar_track;
+  background-image: none;
 }
 
 .volna-op-bar progress {
   background-color: @volna_accent;
+  background-image: none;
 }
 
 .volna-op-row.is-queued .volna-op-bar progress {
@@ -1213,6 +1234,10 @@ popover.volna-menu > contents {
 
 .volna-op-row.is-failed .volna-op-bar progress {
   background-color: @volna_error;
+}
+
+.volna-op-row.is-cancelled .volna-op-bar progress {
+  background-color: @volna_text_muted;
 }
 
 /* ---- journal (bottom panel, tab «Журнал») ---------------------------- */

@@ -49,6 +49,7 @@ from .bookmarks import BookmarkBook  # noqa: E402
 from .bookmarks_store import BookmarkStore, MemoryBookmarkStore  # noqa: E402
 from .core import Event, ScanState  # noqa: E402
 from .devices import Mount, free_space, mount_for  # noqa: E402
+from .devices_watch import DeviceWatcher  # noqa: E402
 from .display import (  # noqa: E402
     BOTTOM_MAX_HEIGHT,
     BOTTOM_MIN_HEIGHT,
@@ -56,6 +57,7 @@ from .display import (  # noqa: E402
     DEFAULT_CAPABILITIES,
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
+    DEFAULT_LOW_SPACE_THRESHOLD,
     DEFAULT_PRESET_ID,
     DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
@@ -135,6 +137,17 @@ from .view_panel.preset_dialogs import (  # noqa: E402
 from .view_panel.presets import PresetsSection  # noqa: E402
 from .views.format import format_counters, format_size  # noqa: E402
 from .views.item import ListingItem  # noqa: E402
+from .volumes import (  # noqa: E402
+    MOUNT_CANCELLED,
+    STOP_CANCELLED,
+    UNMOUNT_CANCELLED,
+    find_mounted_volume,
+    find_volume,
+    mount_volume,
+    stop_drive,
+    stoppable_drive_mounts,
+    unmount_volume,
+)
 from .watching import WatchFactory  # noqa: E402
 from .widgets import (  # noqa: E402
     dismiss_on_outside_click,
@@ -437,6 +450,7 @@ class MainWindow(Gtk.ApplicationWindow):
         initial_theme: Theme = DEFAULT_THEME,
         initial_file_icons: FileIcons = DEFAULT_FILE_ICONS,
         initial_folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
+        initial_low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
         initial_startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
         theme_manager: ThemeManager | None = None,
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
@@ -532,10 +546,15 @@ class MainWindow(Gtk.ApplicationWindow):
         # «Иконки папок»: independent of the file mode, because the folder is
         # the listing's landmark (design/decisions/view/folder-icons.md).
         self._folder_icons = initial_folder_icons
+        self._low_space_gib = initial_low_space_gib
         # «Папка при запуске» is application-wide: the settings window flips
         # it and the choice is persisted with the window state
         # (product/startup-directory.md).
         self._startup_directory = initial_startup_directory
+        # «Последняя папка» remembers the last real directory; the virtual
+        # trash is not one, so closing there keeps the previous path instead of
+        # erasing it (product/startup-directory.md).
+        self._last_directory: str | None = None
         self._theme_manager = theme_manager
         self._startup_issues = startup_issues
         self._launcher = launcher or launch_entry
@@ -563,6 +582,16 @@ class MainWindow(Gtk.ApplicationWindow):
         self._trash_monitor: Gio.FileMonitor | None = None
         self._trash_refresh_timeout: int | None = None
         self._closing = False
+        # The operation owns the credential dialog of a volume being mounted;
+        # keep the Python wrapper alive until its callback has run. The mount
+        # itself is one row of «Операции», and its cancellable is its stop hook
+        # (design/decisions/panels/operations-mount.md).
+        self._volume_operation: Gtk.MountOperation | None = None
+        self._volume_job: Operation | None = None
+        self._volume_cancellable: Gio.Cancellable | None = None
+        self._volume_reply_status = ""
+        self._volume_unmount_path: Path | None = None
+        self._volume_stop_paths: tuple[Path, ...] = ()
         self._trash_note: str | None = None
         self._journal = journal or Journal(MemoryJournalStore())
         self._preset_store = preset_store or MemoryPresetStore()
@@ -827,6 +856,8 @@ class MainWindow(Gtk.ApplicationWindow):
                 on_file_icons_change=self._apply_file_icons,
                 folder_icons=self._folder_icons,
                 on_folder_icons_change=self._apply_folder_icons,
+                low_space_gib=self._low_space_gib,
+                on_low_space_change=self._apply_low_space,
                 startup_directory=self._startup_directory,
                 on_startup_directory_change=self._apply_startup_directory,
                 places=self._places,
@@ -840,7 +871,8 @@ class MainWindow(Gtk.ApplicationWindow):
                 self._file_icons,
                 self._folder_icons,
                 self._places_state,
-                self._startup_directory,
+                low_space_gib=self._low_space_gib,
+                startup_directory=self._startup_directory,
             )
         self._settings_window.open()
 
@@ -877,6 +909,20 @@ class MainWindow(Gtk.ApplicationWindow):
         _LOG.info("folder icons: %s", mode.value)
         for tab in self._tabs:
             tab.apply_folder_icons(mode)
+        if self._active_tab is not None:
+            self._save_settings()
+
+    def _apply_low_space(self, gib: int) -> None:
+        """Apply a new red threshold to the device list and persist the choice."""
+        if gib == self._low_space_gib:
+            return
+
+        self._low_space_gib = gib
+        _LOG.info("device free-space threshold: %s GiB", gib)
+        section = self._sections.get("devices")
+        if isinstance(section, DevicesSection):
+            section.panel.set_low_space_threshold(gib)
+            section.refresh(self._active_tab)
         if self._active_tab is not None:
             self._save_settings()
 
@@ -1463,10 +1509,313 @@ class MainWindow(Gtk.ApplicationWindow):
         )
         self._show_status_note(text)
 
+    def _on_volumes_changed(self) -> None:
+        """The mount table changed: rebuild the rows that show volumes."""
+        self._places_section.refresh_devices()
+        self._sections["devices"].refresh(self._active_tab)
+
+    def _device_error(self, message: str) -> None:
+        """The mount table is unreadable: the page is empty, the journal says why."""
+        self._journal.record(
+            Level.WARNING, "devices", message, "/proc/mounts недоступен для чтения"
+        )
+
+    def _mount_volume(self, volume_id: str) -> None:
+        """Start mounting a volume as one row of «Операции», not a silent click.
+
+        ``GVolume.mount`` is asynchronous, but a slow udisks response used to
+        look like a dead click: the row now says what the mount waits for and
+        its ✕ cancels it through a ``Gio.Cancellable``. The click already chose
+        the volume, so an encrypted one only asks for its password in the
+        operation dialog. One mount or unmount runs at a time.
+        """
+        if self._volume_job_busy():
+            return
+
+        volume = find_volume(volume_id)
+        if volume is None:
+            self._show_status_note("Том больше не подключён")
+            return
+
+        detail = " · ".join(part for part in (volume.drive, volume.device) if part)
+        self._start_volume_job(
+            f"Подключение: {volume.label}", detail, reply_status="Монтирование…"
+        )
+        mount_volume(
+            volume_id,
+            self._volume_operation,
+            self._on_volume_mounted,
+            cancellable=self._volume_cancellable,
+        )
+        self._update_active_status()
+
+    def _unmount_volume(self, path: Path) -> None:
+        """Unmount the volume at ``path`` as a cancellable operation.
+
+        The context menu chose the row; a busy mount may still refuse or show
+        the operation's own dialog. The tab that sat inside the mount is moved
+        to the nearest existing parent afterwards, so it does not point into a
+        directory that no longer exists.
+        """
+        if self._volume_job_busy():
+            return
+
+        volume = find_mounted_volume(path)
+        if volume is None:
+            self._show_status_note("Том уже отключён")
+            return
+
+        detail = " · ".join(part for part in (volume.drive, volume.device) if part)
+        self._volume_unmount_path = volume.path
+        self._start_volume_job(
+            f"Отмонтирование: {volume.label}",
+            detail,
+            reply_status="Отмонтирование…",
+        )
+        unmount_volume(
+            volume.id,
+            self._volume_operation,
+            self._on_volume_unmounted,
+            cancellable=self._volume_cancellable,
+        )
+        self._update_active_status()
+
+    def _stop_drive(self, path: Path) -> None:
+        """Unmount every volume of the drive at ``path`` and cut its power.
+
+        This is what a USB drive needs before the cable is pulled; ``stop``
+        also fails on a busy drive, and there is no force. The operation row
+        and the status bar work exactly like the mount and unmount ones.
+        """
+        if self._volume_job_busy():
+            return
+
+        target = stoppable_drive_mounts(path)
+        if target is None:
+            self._show_status_note("Диск не поддерживает безопасное извлечение")
+            return
+
+        drive_name, mount_paths = target
+        self._start_volume_job(
+            f"Извлечение: {drive_name or Path(path).name}",
+            "Все тома привода",
+            reply_status="Извлечение…",
+        )
+        self._volume_stop_paths = mount_paths
+        stop_drive(
+            path,
+            self._volume_operation,
+            self._on_drive_stopped,
+            cancellable=self._volume_cancellable,
+        )
+        self._update_active_status()
+
+    def _volume_job_busy(self) -> bool:
+        if self._volume_job is None:
+            return False
+
+        self._show_status_note("Дождитесь завершения операции с томом")
+        return True
+
+    def _start_volume_job(self, title: str, detail: str, *, reply_status: str) -> None:
+        operation = self._operations.add(
+            "drive",
+            title,
+            total=0,
+            detail=detail,
+            cancel=self._cancel_volume_job,
+        )
+        self._operations.start(operation.id)
+        self._operations.status(operation.id, "Ожидание ответа")
+        self._volume_job = operation
+        self._volume_reply_status = reply_status
+        self._volume_stop_paths = ()
+        self._volume_cancellable = Gio.Cancellable()
+        self._volume_operation = Gtk.MountOperation(parent=self)
+        self._volume_operation.connect("reply", self._on_mount_reply)
+
+    def _on_mount_reply(
+        self, _operation: Gtk.MountOperation, reply: Gio.MountOperationResult
+    ) -> None:
+        """The credential dialog was answered: the volume work itself starts."""
+        if self._volume_job is None or reply != Gio.MountOperationResult.HANDLED:
+            return
+
+        self._operations.status(self._volume_job.id, self._volume_reply_status)
+        self._update_active_status()
+
+    def _cancel_volume_job(self) -> None:
+        """Stop a mount or unmount that waits too long; the callback says so."""
+        if self._volume_job is None:
+            return
+
+        self._operations.status(self._volume_job.id, "Отмена…")
+        if self._volume_cancellable is not None:
+            self._volume_cancellable.cancel()
+        self._update_active_status()
+
+    def _on_volume_mounted(self, path: Path | None, error: str) -> None:
+        operation = self._volume_job
+        self._volume_job = None
+        self._volume_cancellable = None
+        self._volume_operation = None
+        if self._closing:
+            return
+
+        if operation is not None:
+            self._finish_mount_operation(operation, path, error)
+
+        if error:
+            self._show_status_note(error)
+            if error != MOUNT_CANCELLED:
+                self._journal.record(Level.ERROR, "devices", error)
+            return
+
+        if path is None or not path.is_dir():
+            self._journal.record(Level.ERROR, "devices", "Подключённый том недоступен")
+            self._show_status_note("Подключённый том недоступен")
+            return
+
+        self._navigate_active_tab(path)
+        self._on_volumes_changed()
+
+    def _on_drive_stopped(self, error: str) -> None:
+        operation = self._volume_job
+        mount_paths = self._volume_stop_paths
+        self._volume_job = None
+        self._volume_cancellable = None
+        self._volume_operation = None
+        self._volume_stop_paths = ()
+        if self._closing:
+            return
+
+        if operation is not None:
+            if error == STOP_CANCELLED:
+                self._operations.finish(
+                    operation.id, OperationState.CANCELLED, status="Отменено"
+                )
+            elif error:
+                self._operations.finish(
+                    operation.id,
+                    OperationState.FAILED,
+                    status="Не удалось",
+                    detail=error,
+                )
+            else:
+                self._operations.finish(
+                    operation.id,
+                    OperationState.DONE,
+                    status="Извлечено",
+                    detail=", ".join(str(path) for path in mount_paths),
+                )
+
+        if error:
+            self._show_status_note(error)
+            if error != STOP_CANCELLED:
+                self._journal.record(Level.ERROR, "devices", error)
+            return
+
+        for mount_path in mount_paths:
+            self._leave_unmounted(mount_path)
+        self._on_volumes_changed()
+        self._update_active_status()
+
+    def _on_volume_unmounted(self, error: str) -> None:
+        operation = self._volume_job
+        mount_path = self._volume_unmount_path
+        self._volume_job = None
+        self._volume_cancellable = None
+        self._volume_operation = None
+        self._volume_unmount_path = None
+        self._volume_stop_paths = ()
+        if self._closing:
+            return
+
+        if operation is not None:
+            self._finish_unmount_operation(operation, mount_path, error)
+
+        if error:
+            self._show_status_note(error)
+            if error != UNMOUNT_CANCELLED:
+                self._journal.record(Level.ERROR, "devices", error)
+            return
+
+        self._leave_unmounted(mount_path)
+        self._on_volumes_changed()
+        self._update_active_status()
+
+    def _leave_unmounted(self, mount_path: Path | None) -> None:
+        tab = self._active_tab
+        if mount_path is None or tab is None:
+            return
+        if tab.path != mount_path and mount_path not in tab.path.parents:
+            return
+
+        self._navigate_active_tab(self._existing_ancestor(mount_path))
+
+    @staticmethod
+    def _existing_ancestor(path: Path) -> Path:
+        candidate = path.parent
+        while not candidate.is_dir() and candidate != candidate.parent:
+            candidate = candidate.parent
+
+        return candidate if candidate.is_dir() else Path.home()
+
+    def _finish_mount_operation(
+        self, operation: Operation, path: Path | None, error: str
+    ) -> None:
+        if error == MOUNT_CANCELLED:
+            self._operations.finish(
+                operation.id, OperationState.CANCELLED, status="Отменено"
+            )
+        elif error:
+            self._operations.finish(
+                operation.id, OperationState.FAILED, status="Не удалось", detail=error
+            )
+        elif path is None or not path.is_dir():
+            self._operations.finish(
+                operation.id,
+                OperationState.FAILED,
+                status="Не удалось",
+                detail="Том подключён, но локального пути нет",
+            )
+        else:
+            self._operations.finish(
+                operation.id,
+                OperationState.DONE,
+                status="Подключено",
+                detail=str(path),
+            )
+
+    def _finish_unmount_operation(
+        self, operation: Operation, mount_path: Path | None, error: str
+    ) -> None:
+        if error == UNMOUNT_CANCELLED:
+            self._operations.finish(
+                operation.id, OperationState.CANCELLED, status="Отменено"
+            )
+        elif error:
+            self._operations.finish(
+                operation.id, OperationState.FAILED, status="Не удалось", detail=error
+            )
+        else:
+            self._operations.finish(
+                operation.id,
+                OperationState.DONE,
+                status="Отмонтировано",
+                detail=str(mount_path) if mount_path is not None else "",
+            )
+
+    def _remember_directory(self, tab: DirectoryTab) -> None:
+        """Keep the last real directory the active tab shows."""
+        if tab.path.is_absolute() and not is_trash_location(tab.path):
+            self._last_directory = tab.path.as_posix()
+
     def _on_tab_navigated(self, tab: DirectoryTab) -> None:
         """Mirror a tab's new location in the toolbar (back/forward/up too)."""
         if tab is not self._active_tab:
             return
+        self._remember_directory(tab)
         if self._path_stack.get_visible_child_name() == "edit":
             self._cancel_path_edit()
         self._set_path_invalid(False)
@@ -1795,7 +2144,6 @@ class MainWindow(Gtk.ApplicationWindow):
         center.append(self._header_band())
         center.append(self._hairline(strong=True))
         center.append(self._workspace())
-        center.append(self._bottom_splitter)
         center.append(self._bottom_window())
         self._bottom_splitter.attach(center)
         body.append(center)
@@ -2037,6 +2385,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._places_state,
             self._navigate_active_tab,
             self._bookmarks,
+            on_mount=self._mount_volume,
         )
         self._files_section = FilesSection(self._on_file_select)
         self._bookmarks_section = BookmarksSection(
@@ -2062,10 +2411,38 @@ class MainWindow(Gtk.ApplicationWindow):
                 self._files_section,
                 self._bookmarks_section,
                 HistorySection(self._on_history_select),
-                DevicesSection(self._on_device_select),
+                DevicesSection(
+                    self._on_device_select,
+                    self._low_space_gib,
+                    on_mount=self._mount_volume,
+                    on_unmount=self._unmount_volume,
+                    on_stop=self._stop_drive,
+                    on_error=self._device_error,
+                ),
                 self._network_section,
             )
         }
+
+        # A volume that appears or goes away refreshes the rows that show the
+        # mount table (design/decisions/panels/devices-live-update.md). The
+        # watcher owns the event and coalesces the burst; the window refreshes
+        # the section and the «Места» group, including hidden ones, so opening
+        # the panel never shows a stale list.
+        self._devices_watch = DeviceWatcher(self._on_volumes_changed)
+        if not self._devices_watch.available:
+            self._journal.record(
+                Level.WARNING,
+                "devices",
+                "Живое обновление томов недоступно",
+                self._devices_watch.problem,
+            )
+        if not self._devices_watch.volumes_available:
+            self._journal.record(
+                Level.WARNING,
+                "devices",
+                "Список несмонтированных томов недоступен",
+                self._devices_watch.volumes_problem,
+            )
 
         self._left_stack = Gtk.Stack()
         self._left_stack.set_vexpand(True)
@@ -2149,6 +2526,11 @@ class MainWindow(Gtk.ApplicationWindow):
 
         editor.append(editor_header)
         editor.append(self._stack)
+        # The bottom grip belongs to the editor column, not to the whole
+        # centre: the bottom window spans the full width under the left panel
+        # (spec 03 §3), so a full-width grip band would read as an empty gap
+        # between the panel and the bottom header (issue #61).
+        editor.append(self._bottom_splitter)
 
         workspace.append(self._left_revealer)
         workspace.append(self._left_splitter)
@@ -2444,6 +2826,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._set_left_section(section)
         self._set_left_open(True)
         self._sections[section].on_open(self._active_tab)
+        self._sync_left_action_states()
 
     def _build_left_actions(self) -> None:
         """Create one header button per section action, hidden until its section.
@@ -2467,9 +2850,32 @@ class MainWindow(Gtk.ApplicationWindow):
                 )
                 self._left_buttons[action.id] = button
                 self._left_button_sections[action.id] = section.id
+                self._apply_action_state(action, button)
 
     def _on_left_action(self, action: LeftAction) -> None:
         action.activate()
+        self._sync_left_action_states()
+
+    def _sync_left_action_states(self) -> None:
+        """Re-apply every section action's state to its header button."""
+        for section in self._sections.values():
+            for action in section.actions:
+                button = self._left_buttons.get(action.id)
+                if button is not None:
+                    self._apply_action_state(action, button)
+
+    def _apply_action_state(self, action: LeftAction, button: Gtk.Button) -> None:
+        """Show a stateful action's current state on its header button."""
+        if action.state is None:
+            return
+
+        glyph, tooltip = action.state()
+        if getattr(button, "_volna_glyph", None) != glyph:
+            button._volna_glyph = glyph
+            button.set_child(icon(glyph, px(16)))
+        if button.get_tooltip_text() != tooltip:
+            button.set_tooltip_text(tooltip)
+            button.update_property([Gtk.AccessibleProperty.LABEL], [tooltip])
 
     def _on_left_section_changed(self, section: str) -> None:
         """Show the actions of ``section`` and only those."""
@@ -2517,6 +2923,7 @@ class MainWindow(Gtk.ApplicationWindow):
             return
 
         self._files_section.reveal(tab.path, focus=focus)
+        self._sync_left_action_states()
 
     def _on_file_select(self, path: Path) -> None:
         """A tree row: browse that directory in the active tab."""
@@ -2914,6 +3321,7 @@ class MainWindow(Gtk.ApplicationWindow):
         if previous is not None and previous is not tab:
             previous.set_active(False)
         self._active_tab = tab
+        self._remember_directory(tab)
         self._stack.set_visible_child(tab.widget)
         tab.set_active(True)
         self._update_editor_bookmark()
@@ -2934,6 +3342,7 @@ class MainWindow(Gtk.ApplicationWindow):
         section = self._sections[self._left_section]
         if initial or section.follows_tab:
             section.refresh(tab)
+            self._sync_left_action_states()
         self._reveal_tab(tab)
 
     def _reveal_tab(self, tab: DirectoryTab) -> None:
@@ -3024,6 +3433,9 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         if self._trash_job is _TrashJob.EMPTY:
             self._status_label.set_text("Очистка…")
+            return
+        if self._volume_job is not None:
+            self._status_label.set_text(f"{self._volume_job.title}…")
             return
 
         if tab.model.state in (ScanState.READY, ScanState.ERROR):
@@ -3486,6 +3898,16 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _on_close_request(self, *_args: object) -> bool:
         self._closing = True
+        if self._volume_cancellable is not None:
+            # A mount that outlives the window is a child of nothing: stop it
+            # instead of leaving a D-Bus call running behind a dead UI.
+            self._volume_cancellable.cancel()
+        self._volume_cancellable = None
+        self._volume_job = None
+        self._volume_unmount_path = None
+        self._volume_stop_paths = ()
+        self._volume_operation = None
+        self._devices_watch.close()
         for section in self._sections.values():
             section.close()
 
@@ -3521,13 +3943,6 @@ class MainWindow(Gtk.ApplicationWindow):
         if tab is None:
             return
 
-        # The virtual trash is not a directory to reopen; a relative path is
-        # never stored by the app, but keep it out of a hand-edited config too.
-        last = (
-            tab.path.as_posix()
-            if tab.path.is_absolute() and not is_trash_location(tab.path)
-            else None
-        )
         if not self._settings_store.save(
             tab.view_settings,
             self._column_widths,
@@ -3535,9 +3950,10 @@ class MainWindow(Gtk.ApplicationWindow):
             self._theme,
             self._file_icons,
             self._folder_icons,
+            self._low_space_gib,
             self._places_state,
             self._startup_directory,
-            last,
+            self._last_directory,
         ):
             _LOG.warning("cannot save the window state; the session keeps it")
             self._journal.record(

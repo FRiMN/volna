@@ -57,6 +57,7 @@ class VolnaApplication(Gtk.Application):
         self._initial_theme = document.theme
         self._initial_file_icons = document.file_icons
         self._initial_folder_icons = document.folder_icons
+        self._initial_low_space_gib = document.low_space_gib
         self._startup_directory = document.startup_directory
         self._startup_path = resolve_startup_path(
             self._startup_directory, document.last_directory
@@ -147,6 +148,7 @@ class VolnaApplication(Gtk.Application):
             initial_theme=self._initial_theme,
             initial_file_icons=self._initial_file_icons,
             initial_folder_icons=self._initial_folder_icons,
+            initial_low_space_gib=self._initial_low_space_gib,
             initial_startup_directory=self._startup_directory,
             theme_manager=self._theme_manager,
             settings_store=self._settings_store,

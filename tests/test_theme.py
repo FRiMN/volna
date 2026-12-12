@@ -181,6 +181,10 @@ def test_palette_keeps_text_readable(theme: Theme) -> None:
     # the other secondary text: a green that passes on a white canvas can
     # disappear on a mid-tone one.
     assert _contrast(colours["volna_success"], canvas) >= 3.0, theme.id
+    # The free-space number in a device row is 1em text that turns red and is
+    # drawn on the hovered row surface: the warning has to stay readable while
+    # the pointer is over it.
+    assert _contrast(colours["volna_error"], colours["volna_hover"]) >= 3.0, theme.id
 
 
 @pytest.mark.parametrize(

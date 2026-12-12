@@ -360,7 +360,13 @@ class Thumbnailer:
             device_px=device_px,
             callback=callback,
         )
-        if self._closed or self._inside_cache(path):
+        if (
+            self._closed
+            or self._inside_cache(path)
+            # A caller that ignores the media table (a temp file, a text file)
+            # must not start a decoder or explain a preview that was never due.
+            or media_kind(path) is None
+        ):
             ticket.cancelled = True
             return ticket
 

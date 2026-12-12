@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .display import DEFAULT_STARTUP_DIRECTORY, StartupDirectory
+from .display import StartupDirectory
 
 
 def startup_path(
@@ -20,15 +20,17 @@ def startup_path(
     ``home`` is injectable so a test does not depend on this machine's user.
     """
     fallback = home if home is not None else Path.home()
-    if mode is DEFAULT_STARTUP_DIRECTORY or not stored:
+    if mode is not StartupDirectory.LAST or not stored:
         return fallback
 
+    # The check touches the filesystem, so it belongs inside the guard too:
+    # ``is_dir()`` passes ENOENT, ENOTDIR, EBADF and ELOOP through as a result
+    # but raises the rest (EACCES, ESTALE, EIO, ENAMETOOLONG).
     try:
         path = Path(stored)
+        if not path.is_absolute() or not path.is_dir():
+            return fallback
     except (OSError, ValueError):
-        return fallback
-
-    if not path.is_absolute() or not path.is_dir():
         return fallback
 
     return path

@@ -22,25 +22,30 @@ from gi.repository import Gtk, Pango  # noqa: E402
 from .display import PlacesState  # noqa: E402
 from .glyph import icon  # noqa: E402
 from .naming import location_label  # noqa: E402
-from .places import PLACE_GROUPS, Place, PlaceGroup  # noqa: E402
+from .places import PLACE_GROUPS, Place, PlaceGroup, PlaceRow, VolumePlace  # noqa: E402
 from .size import px  # noqa: E402
 
 
 class PlacesPanel:
     """Rows of entry points, filtered by :class:`PlacesState`.
 
-    ``on_select`` receives the row's path; the window navigates the active tab
-    there. ``groups`` maps a group id to its rows; ``None`` means the caller
-    provides no group data, so the panel renders only the fixed places.
+    ``on_select`` receives the path of a place row and the window navigates the
+    active tab there; ``on_mount`` receives the id of an attached volume row
+    that has no path yet and mounts it. ``groups`` maps a group id to its rows;
+    ``None`` means the caller provides no group data, so the panel renders only
+    the fixed places.
     """
 
     def __init__(
         self,
         places: Sequence[Place],
         on_select: Callable[[Path], None],
+        *,
+        on_mount: Callable[[str], None] | None = None,
     ) -> None:
         self._places = tuple(places)
         self._on_select = on_select
+        self._on_mount = on_mount
 
         self._rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self._rows.add_css_class("volna-places-rows")
@@ -54,7 +59,7 @@ class PlacesPanel:
     def show(
         self,
         state: PlacesState,
-        groups: Mapping[str, Sequence[Place]] | None = None,
+        groups: Mapping[str, Sequence[PlaceRow]] | None = None,
     ) -> None:
         """Render the visible places and the enabled groups, or the empty state."""
         self._clear()
@@ -80,7 +85,7 @@ class PlacesPanel:
             self._rows.remove(child)
             child = following
 
-    def _append_group(self, group: PlaceGroup, group_rows: Sequence[Place]) -> None:
+    def _append_group(self, group: PlaceGroup, group_rows: Sequence[PlaceRow]) -> None:
         header = Gtk.Label(label=group.label)
         header.set_halign(Gtk.Align.START)
         header.add_css_class("volna-places-group")
@@ -97,17 +102,20 @@ class PlacesPanel:
         hint.add_css_class("volna-places-hint")
         self._rows.append(hint)
 
-    def _row(self, place: Place, *, grouped: bool = False) -> Gtk.Button:
+    def _row(self, place: PlaceRow, *, grouped: bool = False) -> Gtk.Button:
         label = self._label(place)
         row = Gtk.Button()
         row.add_css_class("volna-places-row")
+        if isinstance(place, VolumePlace):
+            row.add_css_class("is-unmounted")
         if grouped:
             # The tests and the stylesheet tell the optional group rows from
             # the fixed places without depending on where the group starts.
             row.add_css_class("volna-places-group-row")
         row.set_halign(Gtk.Align.FILL)
         row.set_tooltip_text(label)
-        row.update_property([Gtk.AccessibleProperty.LABEL], [f"Перейти: {label}"])
+        action = "Смонтировать" if isinstance(place, VolumePlace) else "Перейти"
+        row.update_property([Gtk.AccessibleProperty.LABEL], [f"{action}: {label}"])
 
         content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
         content.set_hexpand(True)
@@ -118,15 +126,20 @@ class PlacesPanel:
         name.set_hexpand(True)
         content.append(name)
         row.set_child(content)
-        row.connect("clicked", self._on_row_clicked, place.path)
+        if isinstance(place, VolumePlace):
+            row.connect("clicked", self._on_volume_clicked, place.volume_id)
+        else:
+            row.connect("clicked", self._on_row_clicked, place.path)
 
         return row
 
     @staticmethod
-    def _label(place: Place) -> str:
+    def _label(place: PlaceRow) -> str:
         """Tooltip: the source's summary, or the friendly name plus the path."""
         if place.summary:
             return place.summary
+        if isinstance(place, VolumePlace):
+            return place.label
 
         return f"{place.label} — {location_label(place.path)}"
 
@@ -149,3 +162,7 @@ class PlacesPanel:
 
     def _on_row_clicked(self, _row: Gtk.Button, path: Path) -> None:
         self._on_select(path)
+
+    def _on_volume_clicked(self, _row: Gtk.Button, volume_id: str) -> None:
+        if self._on_mount is not None:
+            self._on_mount(volume_id)

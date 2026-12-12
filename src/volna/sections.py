@@ -37,11 +37,17 @@ from .network import (  # noqa: E402
     volume_places,
 )
 from .network_panel import NetworkPanel  # noqa: E402
-from .places import Place  # noqa: E402
+from .places import Place, PlaceRow  # noqa: E402
 from .places_panel import PlacesPanel  # noqa: E402
-from .places_rows import bookmark_rows, device_rows, network_rows  # noqa: E402
+from .places_rows import (  # noqa: E402
+    bookmark_rows,
+    device_rows,
+    network_rows,
+    unmounted_rows,
+)
 from .tab import DirectoryTab  # noqa: E402
 from .tree import has_hidden_component  # noqa: E402
+from .volumes import read_volumes  # noqa: E402
 
 _LOG = logging.getLogger("volna.sections")
 
@@ -115,11 +121,13 @@ class PlacesSection(LeftSection):
         state: PlacesState,
         on_select: Callable[[Path], None],
         bookmarks: BookmarkBook,
+        *,
+        on_mount: Callable[[str], None] | None = None,
     ) -> None:
-        self.panel = PlacesPanel(places, on_select)
+        self.panel = PlacesPanel(places, on_select, on_mount=on_mount)
         self._state = state
         self._bookmarks = bookmarks
-        self._groups: dict[str, tuple[Place, ...]] = {}
+        self._groups: dict[str, tuple[PlaceRow, ...]] = {}
         super().__init__("places", self.panel.widget)
         self.refresh(None)
 
@@ -127,7 +135,7 @@ class PlacesSection(LeftSection):
         """Rebuild every enabled group; disabled groups are not read at all."""
         self._groups["bookmarks"] = bookmark_rows(self._bookmarks.items)
         if self._state.is_group_enabled("devices"):
-            self._groups["devices"] = device_rows()
+            self._groups["devices"] = (*device_rows(), *unmounted_rows(read_volumes()))
         if self._state.is_group_enabled("network"):
             self._groups["network"] = network_rows()
 
@@ -143,7 +151,7 @@ class PlacesSection(LeftSection):
         if not self._state.is_group_enabled("devices"):
             return
 
-        self._groups["devices"] = device_rows()
+        self._groups["devices"] = (*device_rows(), *unmounted_rows(read_volumes()))
         self.panel.show(self._state, self._groups)
 
     def set_state(self, state: PlacesState) -> None:
@@ -326,12 +334,13 @@ class HistorySection(LeftSection):
 
 
 class DevicesSection(LeftSection):
-    """Mounted volumes and their usage.
+    """Mounted volumes and their usage, then attached but unmounted volumes.
 
-    The window rebuilds the page when the mount table changes (the watcher owns
-    the event, design/decisions/panels/devices-live-update.md), so this section
-    only reads the table. An unreadable table empties the page and is reported
-    once per failure streak, not on every refresh (R-DEGRADE).
+    The window rebuilds the page when the mount table or the volume set changes
+    (the watcher owns the events, design/decisions/panels/devices-live-update.md
+    and design/decisions/panels/devices-unmounted.md), so this section only
+    reads both sources. An unreadable table empties the mounted rows and is
+    reported once per failure streak, not on every refresh (R-DEGRADE).
     """
 
     follows_tab = True
@@ -340,16 +349,17 @@ class DevicesSection(LeftSection):
         self,
         on_select: Callable[[Path], None],
         *,
+        on_mount: Callable[[str], None] | None = None,
         on_error: Callable[[str], None] | None = None,
     ) -> None:
-        self.panel = DevicesPanel(on_select)
+        self.panel = DevicesPanel(on_select, on_mount)
         self._on_error = on_error
         self._reported_error = ""
         super().__init__("devices", self.panel.widget)
 
     def refresh(self, _tab: DirectoryTab | None) -> None:
         found = read_devices()
-        self.panel.show(found.entries)
+        self.panel.show(found.entries, read_volumes())
         if found.error and found.error != self._reported_error:
             self._reported_error = found.error
             if self._on_error is not None:

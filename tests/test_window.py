@@ -90,6 +90,35 @@ def _device_names(window: object) -> list[str]:
     return [label.get_text() for label in _by_class(window, "volna-device-name")]
 
 
+def _unmounted_device_rows(window: object) -> list[object]:
+    return [
+        row
+        for row in _by_class(window, "volna-device-row")
+        if row.has_css_class("is-unmounted")
+    ]
+
+
+def _place_row_named(window: object, name: str):
+    for row in _place_group_rows(window):
+        labels = _by_class(row, "volna-places-name")
+        if labels and labels[0].get_text() == name:
+            return row
+    raise AssertionError(f"no «Места» group row named {name!r}")
+
+
+def _patch_mount(monkeypatch) -> list[tuple[str, object, object]]:
+    """Record volume mounts instead of calling udisks from a widget test."""
+    import volna.window as window_module
+
+    calls: list[tuple[str, object, object]] = []
+
+    def mount(volume_id: str, operation: object, on_done: object) -> None:
+        calls.append((volume_id, operation, on_done))
+
+    monkeypatch.setattr(window_module, "mount_volume", mount)
+    return calls
+
+
 def _places_rows(window: object) -> list[object]:
     """The fixed place rows; the optional groups have their own class."""
     return [
@@ -233,9 +262,9 @@ class _FakeMountMonitor:
         self.disconnected.append(handler_id)
         self.handlers.pop(handler_id, None)
 
-    def emit(self) -> None:
+    def emit(self, item: object = None) -> None:
         for handler in list(self.handlers.values()):
-            handler(self)  # type: ignore[operator]
+            handler(self, item)  # type: ignore[operator]
 
 
 def _status_text(window: object) -> str:
@@ -1328,6 +1357,7 @@ def test_devices_section_lists_the_mounted_volumes(
     target.mkdir()
     usb = DeviceEntry(target, "devtarget", 42.0, 42, 58, 100)
     monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList((home, usb)))
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
 
     window = _main_window(tmp_path)
     try:
@@ -1354,6 +1384,7 @@ def test_devices_row_click_navigates_the_active_tab(
         "read_devices",
         lambda: DeviceList((DeviceEntry(target, "devtarget", 42.0, 42, 58, 100),)),
     )
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
 
     window = _main_window(tmp_path)
     try:
@@ -1385,6 +1416,7 @@ def test_a_mount_event_updates_the_devices_section_and_the_places_group(
         sections_mod, "read_devices", lambda: DeviceList(tuple(volumes))
     )
     monkeypatch.setattr(rows_module, "read_devices", lambda: DeviceList(tuple(volumes)))
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
 
     window = _main_window(tmp_path)
     try:
@@ -1408,6 +1440,184 @@ def test_a_mount_event_updates_the_devices_section_and_the_places_group(
     assert monitor.disconnected
 
 
+def test_an_unmounted_volume_mounts_and_opens_from_the_devices_section(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import sections as sections_mod
+    from volna.devices import DeviceList
+    from volna.volumes import RemovableVolume
+
+    volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    calls = _patch_mount(monkeypatch)
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+
+        rows = _unmounted_device_rows(window)
+        assert len(rows) == 1
+        rows[0].emit("clicked")
+        assert [call[0] for call in calls] == ["u-1"]
+
+        target = tmp_path / "mounted"
+        target.mkdir()
+        calls[0][2](target, "")
+
+        assert window._active_tab.path == target
+        assert window._volume_operation is None
+    finally:
+        _close(window)
+
+
+def test_an_unmounted_volume_mounts_and_opens_from_the_places_group(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import sections as sections_mod
+    from volna.devices import DeviceList
+    from volna.volumes import RemovableVolume
+
+    volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    calls = _patch_mount(monkeypatch)
+
+    window = _main_window(tmp_path)
+    try:
+        assert "stick" in _place_group_names(window)
+
+        _place_row_named(window, "stick").emit("clicked")
+        assert [call[0] for call in calls] == ["u-1"]
+
+        target = tmp_path / "mounted"
+        target.mkdir()
+        calls[0][2](target, "")
+
+        assert window._active_tab.path == target
+    finally:
+        _close(window)
+
+
+def test_a_cancelled_volume_mount_is_a_note_not_an_error(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import sections as sections_mod
+    from volna.devices import DeviceList
+    from volna.volumes import MOUNT_CANCELLED, RemovableVolume
+
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr(
+        sections_mod,
+        "read_volumes",
+        lambda: [RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")],
+    )
+    calls = _patch_mount(monkeypatch)
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _unmounted_device_rows(window)[0].emit("clicked")
+        calls[0][2](None, MOUNT_CANCELLED)
+
+        assert _status_text(window) == MOUNT_CANCELLED
+        assert not [
+            event
+            for event in window._journal.events()
+            if event.source == "devices" and event.message == MOUNT_CANCELLED
+        ]
+    finally:
+        _close(window)
+
+
+def test_a_failed_volume_mount_reaches_the_journal(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import sections as sections_mod
+    from volna.devices import DeviceList
+    from volna.volumes import RemovableVolume
+
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr(
+        sections_mod,
+        "read_volumes",
+        lambda: [RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")],
+    )
+    calls = _patch_mount(monkeypatch)
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _unmounted_device_rows(window)[0].emit("clicked")
+        calls[0][2](None, "Не удалось подключить «stick»: нет прав")
+
+        assert "нет прав" in _status_text(window)
+        events = [
+            event
+            for event in window._journal.events()
+            if event.source == "devices" and "нет прав" in event.message
+        ]
+        assert len(events) == 1
+        assert events[0].level.value == "error"
+    finally:
+        _close(window)
+
+
+def test_a_volume_event_updates_the_unmounted_rows(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import devices_watch as watch_module
+    from volna import sections as sections_mod
+    from volna.devices import DeviceList
+    from volna.volumes import RemovableVolume
+
+    monitor = _FakeMountMonitor()
+    monkeypatch.setattr(watch_module, "_platform_volume_monitor", lambda: monitor)
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    volumes: list[RemovableVolume] = []
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: list(volumes))
+    monkeypatch.setattr("volna.window.mount_volume", lambda *_args: None)
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        assert _unmounted_device_rows(window) == []
+
+        volumes.append(RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1"))
+        monitor.emit(object())
+        assert _pump_until(lambda: len(_unmounted_device_rows(window)) == 1)
+        assert "stick" in _place_group_names(window)
+
+        volumes.clear()
+        monitor.emit(object())
+        assert _pump_until(lambda: _unmounted_device_rows(window) == [])
+        assert "stick" not in _place_group_names(window)
+    finally:
+        _close(window)
+
+
+def test_a_missing_volume_monitor_reaches_the_journal(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import devices_watch as watch_module
+
+    monkeypatch.setattr(watch_module, "_platform_volume_monitor", lambda: None)
+
+    window = _main_window(tmp_path)
+    try:
+        events = [
+            event
+            for event in window._journal.events()
+            if event.source == "devices" and "несмонтированных" in event.message
+        ]
+        assert len(events) == 1
+        assert events[0].detail
+    finally:
+        _close(window)
+
+
 def test_an_unreadable_mount_table_reaches_the_journal_once(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
@@ -1419,6 +1629,7 @@ def test_an_unreadable_mount_table_reaches_the_journal_once(
         "read_devices",
         lambda: DeviceList(error="Не удалось прочитать список томов"),
     )
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
 
     window = _main_window(tmp_path)
     try:
@@ -4645,6 +4856,8 @@ def _patch_place_groups(monkeypatch, tmp_path: Path) -> tuple[Place, Place]:
     network = Place("network:/share", "share", tmp_path / "share", "network")
     monkeypatch.setattr(sections_mod, "device_rows", lambda: (device,))
     monkeypatch.setattr(sections_mod, "network_rows", lambda: (network,))
+    # This machine's real sticks are not part of the fixture.
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
     return device, network
 
 

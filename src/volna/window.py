@@ -134,6 +134,7 @@ from .view_panel.preset_dialogs import (  # noqa: E402
 from .view_panel.presets import PresetsSection  # noqa: E402
 from .views.format import format_counters, format_size  # noqa: E402
 from .views.item import ListingItem  # noqa: E402
+from .volumes import MOUNT_CANCELLED, mount_volume  # noqa: E402
 from .watching import WatchFactory  # noqa: E402
 from .widgets import (  # noqa: E402
     dismiss_on_outside_click,
@@ -557,6 +558,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self._trash_monitor: Gio.FileMonitor | None = None
         self._trash_refresh_timeout: int | None = None
         self._closing = False
+        # The operation owns the credential dialog of a volume being mounted;
+        # keep the Python wrapper alive until its callback has run.
+        self._volume_operation: Gtk.MountOperation | None = None
         self._trash_note: str | None = None
         self._journal = journal or Journal(MemoryJournalStore())
         self._preset_store = preset_store or MemoryPresetStore()
@@ -1455,6 +1459,39 @@ class MainWindow(Gtk.ApplicationWindow):
             Level.WARNING, "devices", message, "/proc/mounts недоступен для чтения"
         )
 
+    def _mount_volume(self, volume_id: str) -> None:
+        """Mount an attached volume; the click already chose it, so no prompt.
+
+        The credential dialog of an encrypted volume belongs to the operation
+        the mount takes. One mount runs at a time: a second click while the
+        first dialog is open is ignored, otherwise two operations would race
+        for the same row.
+        """
+        if self._volume_operation is not None:
+            return
+
+        self._volume_operation = Gtk.MountOperation(parent=self)
+        mount_volume(volume_id, self._volume_operation, self._on_volume_mounted)
+
+    def _on_volume_mounted(self, path: Path | None, error: str) -> None:
+        self._volume_operation = None
+        if self._closing:
+            return
+
+        if error:
+            self._show_status_note(error)
+            if error != MOUNT_CANCELLED:
+                self._journal.record(Level.ERROR, "devices", error)
+            return
+
+        if path is None or not path.is_dir():
+            self._journal.record(Level.ERROR, "devices", "Подключённый том недоступен")
+            self._show_status_note("Подключённый том недоступен")
+            return
+
+        self._navigate_active_tab(path)
+        self._on_volumes_changed()
+
     def _on_tab_navigated(self, tab: DirectoryTab) -> None:
         """Mirror a tab's new location in the toolbar (back/forward/up too)."""
         if tab is not self._active_tab:
@@ -2028,6 +2065,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._places_state,
             self._navigate_active_tab,
             self._bookmarks,
+            on_mount=self._mount_volume,
         )
         self._files_section = FilesSection(self._on_file_select)
         self._bookmarks_section = BookmarksSection(
@@ -2053,7 +2091,11 @@ class MainWindow(Gtk.ApplicationWindow):
                 self._files_section,
                 self._bookmarks_section,
                 HistorySection(self._on_history_select),
-                DevicesSection(self._on_device_select, on_error=self._device_error),
+                DevicesSection(
+                    self._on_device_select,
+                    on_mount=self._mount_volume,
+                    on_error=self._device_error,
+                ),
                 self._network_section,
             )
         }
@@ -2070,6 +2112,13 @@ class MainWindow(Gtk.ApplicationWindow):
                 "devices",
                 "Живое обновление томов недоступно",
                 self._devices_watch.problem,
+            )
+        if not self._devices_watch.volumes_available:
+            self._journal.record(
+                Level.WARNING,
+                "devices",
+                "Список несмонтированных томов недоступен",
+                self._devices_watch.volumes_problem,
             )
 
         self._left_stack = Gtk.Stack()
@@ -3522,6 +3571,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _on_close_request(self, *_args: object) -> bool:
         self._closing = True
+        self._volume_operation = None
         self._devices_watch.close()
         for section in self._sections.values():
             section.close()

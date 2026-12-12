@@ -56,6 +56,7 @@ from .settings import (
     DEFAULT_CAPABILITIES,
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
+    DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
     DEFAULT_VIEW_SETTINGS,
     MODE_ORDER,
@@ -63,6 +64,7 @@ from .settings import (
     THEMES_BY_ID,
     FileIcons,
     FolderIcons,
+    StartupDirectory,
     Theme,
     ThemeSource,
     ViewCapabilities,
@@ -70,6 +72,7 @@ from .settings import (
     ViewSettings,
     file_icons_from_value,
     folder_icons_from_value,
+    startup_directory_from_value,
     theme_from_value,
 )
 from .store import (
@@ -106,6 +109,7 @@ __all__ = [
     "DEFAULT_DATE_WIDTH",
     "DEFAULT_FILE_ICONS",
     "DEFAULT_FOLDER_ICONS",
+    "DEFAULT_STARTUP_DIRECTORY",
     "DEFAULT_LEFT_WIDTH",
     "DEFAULT_PRESET_ID",
     "DEFAULT_SIZE_WIDTH",
@@ -147,6 +151,7 @@ __all__ = [
     "SettingsPaths",
     "SizeGrouping",
     "SortKey",
+    "StartupDirectory",
     "Theme",
     "ThemeSource",
     "theme_from_value",
@@ -168,6 +173,7 @@ __all__ = [
     "legacy_zoom_percent",
     "settings_fields",
     "snap_zoom",
+    "startup_directory_from_value",
     "strategy_for",
     "tile_icon_size",
 ]

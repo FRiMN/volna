@@ -27,11 +27,13 @@ from gi.repository import Gtk  # noqa: E402
 from .display import (  # noqa: E402
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
+    DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
     THEMES,
     FileIcons,
     FolderIcons,
     PlacesState,
+    StartupDirectory,
     Theme,
 )
 from .glyph import icon  # noqa: E402
@@ -189,6 +191,8 @@ class SettingsWindow(Gtk.Window):
         on_file_icons_change: Callable[[FileIcons], None] | None = None,
         folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
         on_folder_icons_change: Callable[[FolderIcons], None] | None = None,
+        startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
+        on_startup_directory_change: Callable[[StartupDirectory], None] | None = None,
         places: Sequence[Place] = (),
         places_state: PlacesState | None = None,
         on_place_change: Callable[[str, bool], None] | None = None,
@@ -216,6 +220,8 @@ class SettingsWindow(Gtk.Window):
         self._on_file_icons_change = on_file_icons_change
         self._folder_icons = folder_icons
         self._on_folder_icons_change = on_folder_icons_change
+        self._startup_directory = startup_directory
+        self._on_startup_directory_change = on_startup_directory_change
         self._places = tuple(places)
         self._places_state = places_state if places_state is not None else PlacesState()
         self._on_place_change = on_place_change
@@ -248,6 +254,11 @@ class SettingsWindow(Gtk.Window):
             ),
             "appearance",
             "Оформление",
+        )
+        self._settings_tabs.add_titled(
+            self._page(self._startup_directory_section()),
+            "behavior",
+            "Поведение",
         )
         if self._places:
             self._settings_tabs.add_titled(
@@ -344,6 +355,19 @@ class SettingsWindow(Gtk.Window):
             on_change=self._folder_icons_chosen,
         )
         section.append(self._folder_icons_select.widget)
+        return section
+
+    def _startup_directory_section(self) -> Gtk.Widget:
+        """«Папка при запуске»: home or the directory from the last session."""
+        section = self._section("Папка при запуске")
+        self._startup_directory_select = _ModeSelect(
+            title="Папка при запуске",
+            items=list(StartupDirectory),
+            current=self._startup_directory,
+            marker="volna-startup-directory-select",
+            on_change=self._startup_directory_chosen,
+        )
+        section.append(self._startup_directory_select.widget)
         return section
 
     def _places_section(self) -> Gtk.Widget:
@@ -467,6 +491,11 @@ class SettingsWindow(Gtk.Window):
         self._folder_icons = mode
         if self._on_folder_icons_change is not None:
             self._on_folder_icons_change(mode)
+
+    def _startup_directory_chosen(self, mode: StartupDirectory) -> None:
+        self._startup_directory = mode
+        if self._on_startup_directory_change is not None:
+            self._on_startup_directory_change(mode)
 
     def _theme_menu_widget(self) -> Gtk.Widget:
         """The select field and its popover list of palettes."""
@@ -635,8 +664,9 @@ class SettingsWindow(Gtk.Window):
         file_icons: FileIcons | None = None,
         folder_icons: FolderIcons | None = None,
         places: PlacesState | None = None,
+        startup_directory: StartupDirectory | None = None,
     ) -> None:
-        """Show an outside change: the palette, the icon modes and the places."""
+        """Show an outside change: the palette, the modes, places and startup."""
         if theme is not self._theme:
             self._theme = theme
             self._sync_theme()
@@ -648,6 +678,13 @@ class SettingsWindow(Gtk.Window):
         if folder_icons is not None and folder_icons != self._folder_icons:
             self._folder_icons = folder_icons
             self._folder_icons_select.sync(folder_icons)
+
+        if (
+            startup_directory is not None
+            and startup_directory != self._startup_directory
+        ):
+            self._startup_directory = startup_directory
+            self._startup_directory_select.sync(startup_directory)
 
         if places is not None:
             self._sync_places(places)

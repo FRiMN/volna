@@ -227,6 +227,49 @@ _FILE_ICONS_HINTS: dict[FileIcons, str] = {
 DEFAULT_FILE_ICONS = FileIcons.TYPES
 
 
+class StartupDirectory(StrEnum):
+    """Which directory a new window opens in (an application-wide choice)."""
+
+    HOME = "home"
+    LAST = "last"
+
+    @property
+    def label(self) -> str:
+        """Display name for the settings-window select field."""
+        return _STARTUP_DIRECTORY_LABELS[self]
+
+    @property
+    def hint(self) -> str:
+        """What the chosen variant means, shown under the field."""
+        return _STARTUP_DIRECTORY_HINTS[self]
+
+
+_STARTUP_DIRECTORY_LABELS: dict[StartupDirectory, str] = {
+    StartupDirectory.HOME: "Домашняя папка",
+    StartupDirectory.LAST: "Последняя папка",
+}
+
+_STARTUP_DIRECTORY_HINTS: dict[StartupDirectory, str] = {
+    StartupDirectory.HOME: "Каждый запуск открывает домашнюю папку.",
+    StartupDirectory.LAST: (
+        "Запуск открывает папку, в которой закрылось окно. Если её больше "
+        "нет, открывается домашняя папка."
+    ),
+}
+
+DEFAULT_STARTUP_DIRECTORY = StartupDirectory.HOME
+
+
+def startup_directory_from_value(raw: object) -> StartupDirectory:
+    """Decode a stored value; unknown data falls back to the default."""
+    if isinstance(raw, str):
+        for directory in StartupDirectory:
+            if directory.value == raw:
+                return directory
+
+    return DEFAULT_STARTUP_DIRECTORY
+
+
 class FolderIcons(StrEnum):
     """Where a directory's face comes from (an application-wide choice).
 

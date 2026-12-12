@@ -57,6 +57,7 @@ from .display import (  # noqa: E402
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
     DEFAULT_PRESET_ID,
+    DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
     LEFT_MAX_WIDTH,
     LEFT_MIN_WIDTH,
@@ -71,6 +72,7 @@ from .display import (  # noqa: E402
     PresetBook,
     PresetError,
     PresetStore,
+    StartupDirectory,
     Theme,
     ViewCapabilities,
     ViewSettings,
@@ -435,6 +437,7 @@ class MainWindow(Gtk.ApplicationWindow):
         initial_theme: Theme = DEFAULT_THEME,
         initial_file_icons: FileIcons = DEFAULT_FILE_ICONS,
         initial_folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
+        initial_startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
         theme_manager: ThemeManager | None = None,
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
         startup_issues: tuple[str, ...] = (),
@@ -529,6 +532,10 @@ class MainWindow(Gtk.ApplicationWindow):
         # «Иконки папок»: independent of the file mode, because the folder is
         # the listing's landmark (design/decisions/view/folder-icons.md).
         self._folder_icons = initial_folder_icons
+        # «Папка при запуске» is application-wide: the settings window flips
+        # it and the choice is persisted with the window state
+        # (product/startup-directory.md).
+        self._startup_directory = initial_startup_directory
         self._theme_manager = theme_manager
         self._startup_issues = startup_issues
         self._launcher = launcher or launch_entry
@@ -820,6 +827,8 @@ class MainWindow(Gtk.ApplicationWindow):
                 on_file_icons_change=self._apply_file_icons,
                 folder_icons=self._folder_icons,
                 on_folder_icons_change=self._apply_folder_icons,
+                startup_directory=self._startup_directory,
+                on_startup_directory_change=self._apply_startup_directory,
                 places=self._places,
                 places_state=self._places_state,
                 on_place_change=self._apply_place_visibility,
@@ -831,6 +840,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 self._file_icons,
                 self._folder_icons,
                 self._places_state,
+                self._startup_directory,
             )
         self._settings_window.open()
 
@@ -867,6 +877,16 @@ class MainWindow(Gtk.ApplicationWindow):
         _LOG.info("folder icons: %s", mode.value)
         for tab in self._tabs:
             tab.apply_folder_icons(mode)
+        if self._active_tab is not None:
+            self._save_settings()
+
+    def _apply_startup_directory(self, mode: StartupDirectory) -> None:
+        """Remember the startup choice and persist it immediately."""
+        if mode == self._startup_directory:
+            return
+
+        self._startup_directory = mode
+        _LOG.info("startup directory: %s", mode.value)
         if self._active_tab is not None:
             self._save_settings()
 
@@ -3501,6 +3521,13 @@ class MainWindow(Gtk.ApplicationWindow):
         if tab is None:
             return
 
+        # The virtual trash is not a directory to reopen; a relative path is
+        # never stored by the app, but keep it out of a hand-edited config too.
+        last = (
+            tab.path.as_posix()
+            if tab.path.is_absolute() and not is_trash_location(tab.path)
+            else None
+        )
         if not self._settings_store.save(
             tab.view_settings,
             self._column_widths,
@@ -3509,6 +3536,8 @@ class MainWindow(Gtk.ApplicationWindow):
             self._file_icons,
             self._folder_icons,
             self._places_state,
+            self._startup_directory,
+            last,
         ):
             _LOG.warning("cannot save the window state; the session keeps it")
             self._journal.record(

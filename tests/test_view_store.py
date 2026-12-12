@@ -147,6 +147,8 @@ def test_round_trip_keeps_the_full_snapshot(tmp_path: Path) -> None:
             "hidden": [],
             "groups": {"bookmarks": True, "devices": True, "network": True},
         },
+        "startup_directory": "home",
+        "last_directory": None,
     }
 
 

@@ -1385,10 +1385,6 @@ popover.volna-menu > contents {
   font-size: 0.8em;
 }
 
-.volna-status-item.volna-mono {
-  font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;
-}
-
 .volna-icon-dim {
   opacity: 0.72;
 }

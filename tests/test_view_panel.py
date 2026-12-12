@@ -1019,6 +1019,18 @@ def test_a_radio_row_is_the_design_row_height(gtk_display, project_theme) -> Non
         Gtk.StyleContext.remove_provider_for_display(display, root)
 
 
+def test_statusbar_uses_one_ui_font_for_all_text() -> None:
+    """Status text, free space, separator and device share the UI font."""
+    css = _theme_css_path().read_text(encoding="utf-8")
+
+    status_rules = re.findall(
+        r"(?ms)^\.volna-status(?:bar|-item|-sep)?\s*\{(.*?)^\}", css
+    )
+    assert status_rules
+    assert all("font-family" not in rule for rule in status_rules)
+    assert ".volna-status-item.volna-mono" not in css
+
+
 def test_theme_stylesheet_has_a_view_panel_block() -> None:
     """theme.css is shipped as package data; guard the CSS contract classes."""
     css = _theme_css_path().read_text(encoding="utf-8")

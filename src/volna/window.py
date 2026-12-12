@@ -2773,7 +2773,7 @@ class MainWindow(Gtk.ApplicationWindow):
         right.append(icon("disk", px(14)))
         self._status_free = label("", "volna-status-item", ellipsize=True)
         self._status_sep = label("·", "volna-status-sep")
-        self._status_device = label("", "volna-status-item volna-mono")
+        self._status_device = label("", "volna-status-item")
         self._status_sep.set_visible(False)
         self._status_device.set_visible(False)
         right.append(self._status_free)

@@ -153,3 +153,108 @@ def test_remove_paths_ignores_an_unknown_path() -> None:
     assert model.remove_paths(["/d/missing.txt"]) == ()
     assert [entry.name for entry in model.entries()] == ["a.txt"]
     assert events == []
+
+
+def test_apply_refresh_updates_removes_and_adds_in_place() -> None:
+    model = DirModel(sort_key=SortKey.NAME, reverse=False)
+    generation = model.begin_scan("/d")
+    model.ingest(
+        Batch(
+            generation,
+            Phase.DIRENT,
+            [make("a.txt"), make("b.txt"), make("c.txt")],
+        )
+    )
+    model.finish_scan(generation)
+    events: list[Event] = []
+    model.subscribe(
+        Event.ORDER_CHANGED, lambda *_args: events.append(Event.ORDER_CHANGED)
+    )
+    model.subscribe(
+        Event.COUNTERS_CHANGED,
+        lambda *_args: events.append(Event.COUNTERS_CHANGED),
+    )
+    before = model.generation
+    updated = Entry("b.txt", "/d/b.txt", Kind.FILE, size=9, mtime=7.0)
+    added = Entry("d.txt", "/d/d.txt", Kind.FILE, size=2, mtime=8.0)
+
+    changed = model.apply_refresh(
+        generation,
+        removed=("/d/a.txt",),
+        updated=(updated, added),
+    )
+
+    assert set(changed) == {"/d/a.txt", "/d/b.txt", "/d/d.txt"}
+    assert [entry.name for entry in model.entries()] == ["b.txt", "c.txt", "d.txt"]
+    assert model.entries()[0].size == 9
+    assert model.counters() == Counters(files=3, total_size=11)
+    assert model.state is ScanState.READY
+    assert model.generation == before
+    assert events.count(Event.ORDER_CHANGED) == 1
+    assert events.count(Event.COUNTERS_CHANGED) == 1
+
+
+def test_apply_refresh_ignores_an_unchanged_entry() -> None:
+    model = DirModel(sort_key=SortKey.NAME, reverse=False)
+    generation = model.begin_scan("/d")
+    model.ingest(Batch(generation, Phase.DIRENT, [make("a.txt", size=1, mtime=1.0)]))
+    model.finish_scan(generation)
+    events: list[Event] = []
+    model.subscribe(
+        Event.ORDER_CHANGED, lambda *_args: events.append(Event.ORDER_CHANGED)
+    )
+
+    changed = model.apply_refresh(
+        generation,
+        updated=(Entry("a.txt", "/d/a.txt", Kind.FILE, size=1, mtime=1.0),),
+    )
+
+    assert changed == ()
+    assert events == []
+
+
+def test_apply_refresh_ignores_a_stale_generation() -> None:
+    model = DirModel()
+    stale = model.begin_scan("/d")
+    model.ingest(Batch(stale, Phase.DIRENT, [make("a.txt")]))
+    model.finish_scan(stale)
+    current = model.begin_scan("/e")
+    model.ingest(Batch(current, Phase.DIRENT, [make("b.txt")]))
+    model.finish_scan(current)
+
+    changed = model.apply_refresh(
+        stale,
+        removed=("/d/a.txt",),
+        updated=(Entry("c.txt", "/d/c.txt", Kind.FILE),),
+    )
+
+    assert changed == ()
+    assert [entry.name for entry in model.entries()] == ["b.txt"]
+
+
+def test_apply_refresh_requires_a_ready_listing() -> None:
+    model = DirModel()
+    generation = model.begin_scan("/d")
+    model.ingest(Batch(generation, Phase.DIRENT, [make("a.txt")]))
+
+    changed = model.apply_refresh(
+        generation,
+        updated=(Entry("b.txt", "/d/b.txt", Kind.FILE),),
+    )
+
+    assert changed == ()
+    assert [entry.name for entry in model.entries()] == ["a.txt"]
+
+
+def test_apply_refresh_removes_an_unknown_path_without_an_event() -> None:
+    model = DirModel()
+    generation = model.begin_scan("/d")
+    model.ingest(Batch(generation, Phase.DIRENT, [make("a.txt")]))
+    model.finish_scan(generation)
+    events: list[Event] = []
+    model.subscribe(
+        Event.ORDER_CHANGED, lambda *_args: events.append(Event.ORDER_CHANGED)
+    )
+
+    assert model.apply_refresh(generation, removed=("/d/missing.txt",)) == ()
+    assert events == []

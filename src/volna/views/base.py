@@ -471,7 +471,14 @@ class ListingView(abc.ABC):
             return False
 
         index = self._position_of_path(position.path)
-        if index is not None:
+        if index is not None and (
+            position.offset is None or self._item_widget(position.path) is None
+        ):
+            # A reveal (no offset) always asks the list, because its bounds can
+            # still be stale while the new listing is laid out. With an exact
+            # place, a repeated scroll_to on an already visible row makes the
+            # virtual list apply another asynchronous scroll after the
+            # correction, and the listing lands one row away.
             self._scroll_to_position(index)
 
         if index is not None and self._restore_settled(position):

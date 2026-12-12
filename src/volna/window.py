@@ -28,6 +28,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from collections import deque
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
@@ -132,6 +133,7 @@ from .view_panel.preset_dialogs import (  # noqa: E402
 from .view_panel.presets import PresetsSection  # noqa: E402
 from .views.format import format_counters, format_size  # noqa: E402
 from .views.item import ListingItem  # noqa: E402
+from .watching import WatchFactory  # noqa: E402
 from .widgets import (  # noqa: E402
     dismiss_on_outside_click,
     hbox,
@@ -146,6 +148,11 @@ _POINTER_CURSOR = Gdk.Cursor.new_from_name("pointer", None)
 # Header areas without a control: Gtk.WindowHandle may open the window menu
 # there (issue #20). Every other header widget is a control and must not.
 _TITLEBAR_FREE = "volna-titlebar-free"
+
+# The status bar's free-space query is a statvfs call; live refresh can invoke
+# the status update several times a second, so the device block is refreshed at
+# this floor instead. Navigation to another filesystem refreshes immediately.
+_STATUS_DEVICE_SECONDS = 1.0
 
 _LOG = logging.getLogger("volna.window")
 
@@ -443,6 +450,7 @@ class MainWindow(Gtk.ApplicationWindow):
         trash_probe: Callable[[str], bool] | None = None,
         trash_uri: str = TRASH_URI,
         thumbnails: Thumbnailer | None = None,
+        watch_factory: WatchFactory | None = None,
         **kwargs: object,
     ) -> None:
         super().__init__(**kwargs)
@@ -505,9 +513,11 @@ class MainWindow(Gtk.ApplicationWindow):
         )
         self._bottom_splitter.set_resizable(self._bottom_open)
         # The status bar's device block: the mount lookup is cached per path,
-        # the free space is refreshed on every status update.
+        # the free space is refreshed at most once per second (a background
+        # patch calls the status update several times a second).
         self._status_mount_path: Path | None = None
         self._status_mount: Mount | None = None
+        self._status_device_at = 0.0
         self._initial_settings = initial_settings.normalized(capabilities)
         self._column_widths = (initial_columns or ColumnWidths()).normalized()
         self._settings_store = settings_store
@@ -527,6 +537,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self._deleter = deleter or delete_targets
         self._trash_probe = trash_probe
         self._trash_uri = trash_uri
+        # ``None`` disables live refresh (direct window tests); the composition
+        # root passes the Gio factory, like it does for the trash probe.
+        self._watch_factory = watch_factory
         # One generator for the whole application: every tab and both views
         # share its queue and its cached previews (R-COMPOSE).
         self._thumbnails = thumbnails
@@ -656,6 +669,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 "Добавить в закладки", "win.bookmark-add", shortcut="Ctrl+B"
             )
         )
+        items.append(self._menu_item("Обновить", "win.reload", shortcut="Ctrl+R"))
         items.append(self._menu_separator())
         self._close_menu_item = self._menu_item(
             "Закрыть вкладку", "win.close-tab", shortcut="Ctrl+W"
@@ -1409,6 +1423,18 @@ class MainWindow(Gtk.ApplicationWindow):
         else:
             message = f"Не удалось прочитать каталог: {tab.location_label}"
         self._journal.record(Level.ERROR, "scan", message, str(error))
+
+    def _record_watch_error(
+        self, _tab: DirectoryTab, message: str, detail: str
+    ) -> None:
+        """A watcher or a background refresh failed; the tab keeps working.
+
+        R-DEGRADE: live refresh is optional, so one row in the journal and the
+        last good listing are enough; the manual refresh remains available.
+        """
+        if self._closing:
+            return
+        self._journal.record(Level.WARNING, "watch", message, detail)
 
     def _network_error(self, text: str) -> None:
         self._journal.record(Level.ERROR, "network", text)
@@ -2782,6 +2808,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self._bookmark_action.connect("activate", self._on_bookmark_add_action)
         self.add_action(self._bookmark_action)
 
+        reload_action = Gio.SimpleAction.new("reload", None)
+        reload_action.connect("activate", self._on_reload_action)
+        self.add_action(reload_action)
+
     def _on_new_tab_action(self, *_args: object) -> None:
         self._open_tab(self._new_tab_path())
 
@@ -2795,6 +2825,17 @@ class MainWindow(Gtk.ApplicationWindow):
         path = self._nav_current_path()
         if path is not None:
             self._bookmarks_section.add(path)
+
+    def _on_reload_action(self, *_args: object) -> None:
+        """Re-read the active directory in place, without a scan or a flash.
+
+        The watcher normally keeps the listing current; this is the manual
+        fallback for a network filesystem or a missed event, and the reason the
+        action exists rather than a header button (design/spec 04 §4).
+        """
+        tab = self._active_tab
+        if tab is not None:
+            tab.refresh_now()
 
     def _new_tab_path(self) -> Path:
         if self._active_tab is not None:
@@ -2824,6 +2865,8 @@ class MainWindow(Gtk.ApplicationWindow):
             thumbnails=self._thumbnails,
             file_icons=self._file_icons,
             folder_icons=self._folder_icons,
+            watcher_factory=self._watch_factory,
+            on_watch_error=self._record_watch_error,
         )
         tab.model.subscribe(
             Event.ERROR,
@@ -2847,8 +2890,14 @@ class MainWindow(Gtk.ApplicationWindow):
         if tab not in self._tab_widgets:
             return
 
+        # The outgoing tab captures its reading position while it is still
+        # mapped; the incoming one renders what it collected while hidden.
+        previous = self._active_tab
+        if previous is not None and previous is not tab:
+            previous.set_active(False)
         self._active_tab = tab
         self._stack.set_visible_child(tab.widget)
+        tab.set_active(True)
         self._update_editor_bookmark()
         if self._path_stack.get_visible_child_name() == "edit":
             self._cancel_path_edit()
@@ -2935,9 +2984,11 @@ class MainWindow(Gtk.ApplicationWindow):
     def _on_tab_change(self, tab: DirectoryTab) -> None:
         if tab is not self._active_tab:
             return
-        self._update_active_status()
+        # A background patch updates counters and the filter label; it must
+        # not replace a transient note such as «В корзину» before its timeout.
+        self._update_active_status(keep_note=True)
 
-    def _update_active_status(self) -> None:
+    def _update_active_status(self, *, keep_note: bool = False) -> None:
         tab = self._active_tab
         if tab is None:
             return
@@ -2974,6 +3025,11 @@ class MainWindow(Gtk.ApplicationWindow):
             note = self._startup_issues[0]
             self._startup_issues = ()
             self._show_status_note(note)
+            return
+
+        if keep_note and self._note_timeout is not None:
+            # The note owns the label until _clear_status_note puts the state
+            # back; a counters patch is not a reason to cut it short.
             return
 
         self._status_label.set_text(
@@ -3387,22 +3443,29 @@ class MainWindow(Gtk.ApplicationWindow):
             self._status_sep.set_visible(False)
             return
 
-        if path != self._status_mount_path:
+        changed_path = path != self._status_mount_path
+        if changed_path:
             self._status_mount_path = path
             self._status_mount = mount_for(path)
 
-        free = free_space(path)
-        if free is None:
-            self._status_free.set_text("")
-            self._status_free.set_visible(False)
-        else:
-            self._status_free.set_text(f"свободно {format_size(free)}")
-            self._status_free.set_visible(True)
+        # A background patch calls this several times a second; statvfs on a
+        # hung network mount would block the main loop. The device is cached
+        # per path and the free space is re-read at most once per second.
+        now = time.monotonic()
+        if changed_path or now - self._status_device_at >= _STATUS_DEVICE_SECONDS:
+            self._status_device_at = now
+            free = free_space(path)
+            if free is None:
+                self._status_free.set_text("")
+                self._status_free.set_visible(False)
+            else:
+                self._status_free.set_text(f"свободно {format_size(free)}")
+                self._status_free.set_visible(True)
 
         device = self._status_mount.short_name if self._status_mount else ""
         self._status_device.set_text(device)
         self._status_device.set_visible(bool(device))
-        self._status_sep.set_visible(bool(device) and free is not None)
+        self._status_sep.set_visible(bool(device) and self._status_free.get_visible())
 
     def _on_close_request(self, *_args: object) -> bool:
         self._closing = True

@@ -59,3 +59,20 @@ class Entry:
     def is_executable(self) -> bool:
         """Whether the stat phase found a regular file with an execute bit."""
         return self.mode is not None and is_executable_mode(self.mode)
+
+    def same_metadata(self, other: Entry) -> bool:
+        """Whether both entries would look the same in a listing.
+
+        Compares everything a row shows or sorts by. The model uses this to
+        skip a patch that carries the current state already, so a spurious
+        filesystem event does not trigger a re-render.
+        """
+        return (
+            self.path == other.path
+            and self.name == other.name
+            and self.kind is other.kind
+            and self.size == other.size
+            and self.mtime == other.mtime
+            and self.mode == other.mode
+            and self.origin == other.origin
+        )

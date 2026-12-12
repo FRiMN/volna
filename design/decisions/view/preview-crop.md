@@ -6,7 +6,7 @@ status: "accepted"
 area: "view"
 aliases: []
 amends: ["view/thumbnails"]
-amended_by: []
+amended_by: ["view/video-preview-contain"]
 supersedes: []
 superseded_by: []
 related: ["design/decisions/view/thumbnails.md", "design/decisions/view/folder-thumbnails.md", "design/view-panel.md"]

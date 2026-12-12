@@ -278,7 +278,7 @@ def test_a_large_cached_thumbnail_is_scaled_to_the_slot(
 
 
 def test_a_portrait_thumbnail_fills_the_slot(gtk_display) -> None:
-    """A 58x128 video frame at a 48 px column used to be a transparent strip."""
+    """A 58x128 image at a 48 px column fills the slot by cropping."""
     from volna.thumbnails.service import _square
 
     GdkPixbuf = _pixbuf()
@@ -293,6 +293,27 @@ def test_a_portrait_thumbnail_fills_the_slot(gtk_display) -> None:
     assert tuple(data[:3]) == (255, 0, 0)
     if channels == 4:
         assert data[3] == 255
+
+
+def test_a_video_thumbnail_keeps_the_full_frame(gtk_display) -> None:
+    """Video edge cues must survive inside the fixed square slot."""
+    from volna.thumbnails.service import _square
+
+    GdkPixbuf = _pixbuf()
+    frame = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 128, 58)
+    frame.fill(0x00FF00FF)
+    frame.copy_area(0, 0, 8, 58, frame, 0, 0)
+
+    square = _square(frame, 48, crop=False)
+
+    assert (square.get_width(), square.get_height()) == (48, 48)
+    rowstride = square.get_rowstride()
+    channels = square.get_n_channels()
+    pixels = square.get_pixels()
+    # The left edge is inside the retained frame, while the square's corner is
+    # transparent padding. This distinguishes contain from centre-cropping.
+    assert pixels[3] == 0
+    assert pixels[(20 * rowstride) + (0 * channels) + 1] == 255
 
 
 def test_a_huge_cached_thumbnail_is_not_decoded(gtk_display, tmp_path: Path) -> None:

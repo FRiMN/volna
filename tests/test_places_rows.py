@@ -11,7 +11,13 @@ from pathlib import Path
 from volna.bookmarks import Bookmark
 from volna.devices import DeviceEntry, DeviceList, Mount
 from volna.network import NetworkPlace
-from volna.places_rows import bookmark_rows, device_rows, network_rows
+from volna.places_rows import (
+    bookmark_rows,
+    device_rows,
+    network_rows,
+    unmounted_rows,
+)
+from volna.volumes import RemovableVolume
 
 
 def _device(path: Path, label: str) -> DeviceEntry:
@@ -137,3 +143,20 @@ def test_an_empty_source_keeps_the_other_rows(monkeypatch) -> None:
     monkeypatch.setattr(places_rows, "read_devices", lambda: DeviceList())
 
     assert device_rows() == ()
+
+
+def test_unmounted_rows_name_the_volume_for_mounting() -> None:
+    volume = RemovableVolume("u-1", "usb", "USB disk", "/dev/sdb1")
+
+    rows = unmounted_rows([volume])
+
+    assert [(row.id, row.volume_id, row.label, row.icon) for row in rows] == [
+        ("volume:u-1", "u-1", "usb", "drive")
+    ]
+    assert "не смонтирован" in rows[0].summary
+    assert "USB disk" in rows[0].summary
+    assert "/dev/sdb1" in rows[0].summary
+
+
+def test_unmounted_rows_are_empty_without_volumes() -> None:
+    assert unmounted_rows([]) == ()

@@ -147,3 +147,70 @@ def test_finish_is_idempotent() -> None:
 
     assert operation.state is OperationState.DONE
     assert len(events) == after_finish
+
+
+def test_an_operation_without_work_items_shows_no_percentage() -> None:
+    book, _events = _book()
+    operation = book.add("drive", "Подключение: usb", total=0)
+    book.start(operation.id)
+
+    assert operation.fraction == 0.0
+    assert operation.percent_text == "—"
+
+    book.finish(operation.id, OperationState.DONE, status="Подключено")
+
+    assert operation.fraction == 1.0
+    assert operation.percent_text == "100 %"
+
+
+def test_a_running_operation_can_change_its_status_phrase() -> None:
+    book, events = _book()
+    operation = book.add("drive", "Подключение: usb", total=0)
+    book.start(operation.id)
+
+    book.status(operation.id, "Ожидание ответа")
+
+    assert operation.status == "Ожидание ответа"
+    assert events[-1] == ("changed", operation.id, "running")
+
+
+def test_status_ignores_a_queued_or_finished_operation() -> None:
+    book, events = _book()
+    queued = book.add("drive", "Подключение: usb", total=0)
+    book.status(queued.id, "Ожидание ответа")
+    assert queued.status == "В очереди"
+
+    book.start(queued.id)
+    book.finish(queued.id, OperationState.CANCELLED, status="Отменено")
+    changed = len(events)
+
+    book.status(queued.id, "Монтирование…")
+
+    assert queued.status == "Отменено"
+    assert len(events) == changed
+
+
+def test_a_cancelled_operation_is_terminal() -> None:
+    book, _events = _book()
+    operation = book.add("drive", "Подключение: usb", total=0, cancel=lambda: None)
+    book.start(operation.id)
+
+    book.finish(operation.id, OperationState.CANCELLED, status="Отменено")
+
+    assert operation.finished
+    assert operation.state is OperationState.CANCELLED
+    assert operation.status == "Отменено"
+    assert book.has_finished
+
+
+def test_the_stop_hook_is_kept_on_the_operation() -> None:
+    book, _events = _book()
+    stopped: list[bool] = []
+
+    operation = book.add(
+        "drive", "Подключение: usb", total=0, cancel=lambda: stopped.append(True)
+    )
+
+    assert operation.cancel is not None
+    operation.cancel()
+    assert stopped == [True]

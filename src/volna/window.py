@@ -134,6 +134,17 @@ from .view_panel.preset_dialogs import (  # noqa: E402
 from .view_panel.presets import PresetsSection  # noqa: E402
 from .views.format import format_counters, format_size  # noqa: E402
 from .views.item import ListingItem  # noqa: E402
+from .volumes import (  # noqa: E402
+    MOUNT_CANCELLED,
+    STOP_CANCELLED,
+    UNMOUNT_CANCELLED,
+    find_mounted_volume,
+    find_volume,
+    mount_volume,
+    stop_drive,
+    stoppable_drive_mounts,
+    unmount_volume,
+)
 from .watching import WatchFactory  # noqa: E402
 from .widgets import (  # noqa: E402
     dismiss_on_outside_click,
@@ -557,6 +568,16 @@ class MainWindow(Gtk.ApplicationWindow):
         self._trash_monitor: Gio.FileMonitor | None = None
         self._trash_refresh_timeout: int | None = None
         self._closing = False
+        # The operation owns the credential dialog of a volume being mounted;
+        # keep the Python wrapper alive until its callback has run. The mount
+        # itself is one row of «Операции», and its cancellable is its stop hook
+        # (design/decisions/panels/operations-mount.md).
+        self._volume_operation: Gtk.MountOperation | None = None
+        self._volume_job: Operation | None = None
+        self._volume_cancellable: Gio.Cancellable | None = None
+        self._volume_reply_status = ""
+        self._volume_unmount_path: Path | None = None
+        self._volume_stop_paths: tuple[Path, ...] = ()
         self._trash_note: str | None = None
         self._journal = journal or Journal(MemoryJournalStore())
         self._preset_store = preset_store or MemoryPresetStore()
@@ -1455,6 +1476,292 @@ class MainWindow(Gtk.ApplicationWindow):
             Level.WARNING, "devices", message, "/proc/mounts недоступен для чтения"
         )
 
+    def _mount_volume(self, volume_id: str) -> None:
+        """Start mounting a volume as one row of «Операции», not a silent click.
+
+        ``GVolume.mount`` is asynchronous, but a slow udisks response used to
+        look like a dead click: the row now says what the mount waits for and
+        its ✕ cancels it through a ``Gio.Cancellable``. The click already chose
+        the volume, so an encrypted one only asks for its password in the
+        operation dialog. One mount or unmount runs at a time.
+        """
+        if self._volume_job_busy():
+            return
+
+        volume = find_volume(volume_id)
+        if volume is None:
+            self._show_status_note("Том больше не подключён")
+            return
+
+        detail = " · ".join(part for part in (volume.drive, volume.device) if part)
+        self._start_volume_job(
+            f"Подключение: {volume.label}", detail, reply_status="Монтирование…"
+        )
+        mount_volume(
+            volume_id,
+            self._volume_operation,
+            self._on_volume_mounted,
+            cancellable=self._volume_cancellable,
+        )
+        self._update_active_status()
+
+    def _unmount_volume(self, path: Path) -> None:
+        """Unmount the volume at ``path`` as a cancellable operation.
+
+        The context menu chose the row; a busy mount may still refuse or show
+        the operation's own dialog. The tab that sat inside the mount is moved
+        to the nearest existing parent afterwards, so it does not point into a
+        directory that no longer exists.
+        """
+        if self._volume_job_busy():
+            return
+
+        volume = find_mounted_volume(path)
+        if volume is None:
+            self._show_status_note("Том уже отключён")
+            return
+
+        detail = " · ".join(part for part in (volume.drive, volume.device) if part)
+        self._volume_unmount_path = volume.path
+        self._start_volume_job(
+            f"Отмонтирование: {volume.label}",
+            detail,
+            reply_status="Отмонтирование…",
+        )
+        unmount_volume(
+            volume.id,
+            self._volume_operation,
+            self._on_volume_unmounted,
+            cancellable=self._volume_cancellable,
+        )
+        self._update_active_status()
+
+    def _stop_drive(self, path: Path) -> None:
+        """Unmount every volume of the drive at ``path`` and cut its power.
+
+        This is what a USB drive needs before the cable is pulled; ``stop``
+        also fails on a busy drive, and there is no force. The operation row
+        and the status bar work exactly like the mount and unmount ones.
+        """
+        if self._volume_job_busy():
+            return
+
+        target = stoppable_drive_mounts(path)
+        if target is None:
+            self._show_status_note("Диск не поддерживает безопасное извлечение")
+            return
+
+        drive_name, mount_paths = target
+        self._start_volume_job(
+            f"Извлечение: {drive_name or Path(path).name}",
+            "Все тома привода",
+            reply_status="Извлечение…",
+        )
+        self._volume_stop_paths = mount_paths
+        stop_drive(
+            path,
+            self._volume_operation,
+            self._on_drive_stopped,
+            cancellable=self._volume_cancellable,
+        )
+        self._update_active_status()
+
+    def _volume_job_busy(self) -> bool:
+        if self._volume_job is None:
+            return False
+
+        self._show_status_note("Дождитесь завершения операции с томом")
+        return True
+
+    def _start_volume_job(self, title: str, detail: str, *, reply_status: str) -> None:
+        operation = self._operations.add(
+            "drive",
+            title,
+            total=0,
+            detail=detail,
+            cancel=self._cancel_volume_job,
+        )
+        self._operations.start(operation.id)
+        self._operations.status(operation.id, "Ожидание ответа")
+        self._volume_job = operation
+        self._volume_reply_status = reply_status
+        self._volume_stop_paths = ()
+        self._volume_cancellable = Gio.Cancellable()
+        self._volume_operation = Gtk.MountOperation(parent=self)
+        self._volume_operation.connect("reply", self._on_mount_reply)
+
+    def _on_mount_reply(
+        self, _operation: Gtk.MountOperation, reply: Gio.MountOperationResult
+    ) -> None:
+        """The credential dialog was answered: the volume work itself starts."""
+        if self._volume_job is None or reply != Gio.MountOperationResult.HANDLED:
+            return
+
+        self._operations.status(self._volume_job.id, self._volume_reply_status)
+        self._update_active_status()
+
+    def _cancel_volume_job(self) -> None:
+        """Stop a mount or unmount that waits too long; the callback says so."""
+        if self._volume_job is None:
+            return
+
+        self._operations.status(self._volume_job.id, "Отмена…")
+        if self._volume_cancellable is not None:
+            self._volume_cancellable.cancel()
+        self._update_active_status()
+
+    def _on_volume_mounted(self, path: Path | None, error: str) -> None:
+        operation = self._volume_job
+        self._volume_job = None
+        self._volume_cancellable = None
+        self._volume_operation = None
+        if self._closing:
+            return
+
+        if operation is not None:
+            self._finish_mount_operation(operation, path, error)
+
+        if error:
+            self._show_status_note(error)
+            if error != MOUNT_CANCELLED:
+                self._journal.record(Level.ERROR, "devices", error)
+            return
+
+        if path is None or not path.is_dir():
+            self._journal.record(Level.ERROR, "devices", "Подключённый том недоступен")
+            self._show_status_note("Подключённый том недоступен")
+            return
+
+        self._navigate_active_tab(path)
+        self._on_volumes_changed()
+
+    def _on_drive_stopped(self, error: str) -> None:
+        operation = self._volume_job
+        mount_paths = self._volume_stop_paths
+        self._volume_job = None
+        self._volume_cancellable = None
+        self._volume_operation = None
+        self._volume_stop_paths = ()
+        if self._closing:
+            return
+
+        if operation is not None:
+            if error == STOP_CANCELLED:
+                self._operations.finish(
+                    operation.id, OperationState.CANCELLED, status="Отменено"
+                )
+            elif error:
+                self._operations.finish(
+                    operation.id,
+                    OperationState.FAILED,
+                    status="Не удалось",
+                    detail=error,
+                )
+            else:
+                self._operations.finish(
+                    operation.id,
+                    OperationState.DONE,
+                    status="Извлечено",
+                    detail=", ".join(str(path) for path in mount_paths),
+                )
+
+        if error:
+            self._show_status_note(error)
+            if error != STOP_CANCELLED:
+                self._journal.record(Level.ERROR, "devices", error)
+            return
+
+        for mount_path in mount_paths:
+            self._leave_unmounted(mount_path)
+        self._on_volumes_changed()
+        self._update_active_status()
+
+    def _on_volume_unmounted(self, error: str) -> None:
+        operation = self._volume_job
+        mount_path = self._volume_unmount_path
+        self._volume_job = None
+        self._volume_cancellable = None
+        self._volume_operation = None
+        self._volume_unmount_path = None
+        self._volume_stop_paths = ()
+        if self._closing:
+            return
+
+        if operation is not None:
+            self._finish_unmount_operation(operation, mount_path, error)
+
+        if error:
+            self._show_status_note(error)
+            if error != UNMOUNT_CANCELLED:
+                self._journal.record(Level.ERROR, "devices", error)
+            return
+
+        self._leave_unmounted(mount_path)
+        self._on_volumes_changed()
+        self._update_active_status()
+
+    def _leave_unmounted(self, mount_path: Path | None) -> None:
+        tab = self._active_tab
+        if mount_path is None or tab is None:
+            return
+        if tab.path != mount_path and mount_path not in tab.path.parents:
+            return
+
+        self._navigate_active_tab(self._existing_ancestor(mount_path))
+
+    @staticmethod
+    def _existing_ancestor(path: Path) -> Path:
+        candidate = path.parent
+        while not candidate.is_dir() and candidate != candidate.parent:
+            candidate = candidate.parent
+
+        return candidate if candidate.is_dir() else Path.home()
+
+    def _finish_mount_operation(
+        self, operation: Operation, path: Path | None, error: str
+    ) -> None:
+        if error == MOUNT_CANCELLED:
+            self._operations.finish(
+                operation.id, OperationState.CANCELLED, status="Отменено"
+            )
+        elif error:
+            self._operations.finish(
+                operation.id, OperationState.FAILED, status="Не удалось", detail=error
+            )
+        elif path is None or not path.is_dir():
+            self._operations.finish(
+                operation.id,
+                OperationState.FAILED,
+                status="Не удалось",
+                detail="Том подключён, но локального пути нет",
+            )
+        else:
+            self._operations.finish(
+                operation.id,
+                OperationState.DONE,
+                status="Подключено",
+                detail=str(path),
+            )
+
+    def _finish_unmount_operation(
+        self, operation: Operation, mount_path: Path | None, error: str
+    ) -> None:
+        if error == UNMOUNT_CANCELLED:
+            self._operations.finish(
+                operation.id, OperationState.CANCELLED, status="Отменено"
+            )
+        elif error:
+            self._operations.finish(
+                operation.id, OperationState.FAILED, status="Не удалось", detail=error
+            )
+        else:
+            self._operations.finish(
+                operation.id,
+                OperationState.DONE,
+                status="Отмонтировано",
+                detail=str(mount_path) if mount_path is not None else "",
+            )
+
     def _on_tab_navigated(self, tab: DirectoryTab) -> None:
         """Mirror a tab's new location in the toolbar (back/forward/up too)."""
         if tab is not self._active_tab:
@@ -2028,6 +2335,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._places_state,
             self._navigate_active_tab,
             self._bookmarks,
+            on_mount=self._mount_volume,
         )
         self._files_section = FilesSection(self._on_file_select)
         self._bookmarks_section = BookmarksSection(
@@ -2053,7 +2361,13 @@ class MainWindow(Gtk.ApplicationWindow):
                 self._files_section,
                 self._bookmarks_section,
                 HistorySection(self._on_history_select),
-                DevicesSection(self._on_device_select, on_error=self._device_error),
+                DevicesSection(
+                    self._on_device_select,
+                    on_mount=self._mount_volume,
+                    on_unmount=self._unmount_volume,
+                    on_stop=self._stop_drive,
+                    on_error=self._device_error,
+                ),
                 self._network_section,
             )
         }
@@ -2070,6 +2384,13 @@ class MainWindow(Gtk.ApplicationWindow):
                 "devices",
                 "Живое обновление томов недоступно",
                 self._devices_watch.problem,
+            )
+        if not self._devices_watch.volumes_available:
+            self._journal.record(
+                Level.WARNING,
+                "devices",
+                "Список несмонтированных томов недоступен",
+                self._devices_watch.volumes_problem,
             )
 
         self._left_stack = Gtk.Stack()
@@ -3061,6 +3382,9 @@ class MainWindow(Gtk.ApplicationWindow):
         if self._trash_job is _TrashJob.EMPTY:
             self._status_label.set_text("Очистка…")
             return
+        if self._volume_job is not None:
+            self._status_label.set_text(f"{self._volume_job.title}…")
+            return
 
         if tab.model.state in (ScanState.READY, ScanState.ERROR):
             if self._file_note is not None:
@@ -3522,6 +3846,15 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _on_close_request(self, *_args: object) -> bool:
         self._closing = True
+        if self._volume_cancellable is not None:
+            # A mount that outlives the window is a child of nothing: stop it
+            # instead of leaving a D-Bus call running behind a dead UI.
+            self._volume_cancellable.cancel()
+        self._volume_cancellable = None
+        self._volume_job = None
+        self._volume_unmount_path = None
+        self._volume_stop_paths = ()
+        self._volume_operation = None
         self._devices_watch.close()
         for section in self._sections.values():
             section.close()

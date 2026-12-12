@@ -20,8 +20,9 @@ from pathlib import Path
 from .bookmarks import Bookmark
 from .devices import network_mounts, read_devices
 from .network import volume_places
-from .places import Place
+from .places import Place, VolumePlace
 from .views.format import format_size
+from .volumes import RemovableVolume
 
 _LOG = logging.getLogger("volna.places_rows")
 
@@ -49,6 +50,31 @@ def device_rows() -> tuple[Place, ...]:
         )
         for device in read_devices().entries
     )
+
+
+def unmounted_rows(volumes: Iterable[RemovableVolume]) -> tuple[VolumePlace, ...]:
+    """A row per attached removable volume that has no mount point yet.
+
+    The row is not a location: it names the volume for the mount callback and
+    has no path until the mount succeeds (design/decisions/panels/devices-unmounted.md).
+    """
+    rows: list[VolumePlace] = []
+    for volume in volumes:
+        detail = " · ".join(part for part in (volume.drive, volume.device) if part)
+        summary = f"{volume.label} · не смонтирован"
+        if detail:
+            summary = f"{summary} · {detail}"
+
+        rows.append(
+            VolumePlace(
+                id=f"volume:{volume.id}",
+                label=volume.label,
+                volume_id=volume.id,
+                summary=summary,
+            )
+        )
+
+    return tuple(rows)
 
 
 def network_rows() -> tuple[Place, ...]:

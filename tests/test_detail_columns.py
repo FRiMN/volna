@@ -19,12 +19,14 @@ pytest.importorskip("gi")
 from volna.display import (  # noqa: E402
     DATE_MIN_WIDTH,
     DEFAULT_LOW_SPACE_THRESHOLD,
+    DEFAULT_STARTUP_DIRECTORY,
     SIZE_MAX_WIDTH,
     SIZE_MIN_WIDTH,
     ColumnWidths,
     PanelState,
     PlacesState,
     SettingsDocument,
+    StartupDirectory,
     Theme,
     ViewMode,
     ViewSettings,
@@ -308,6 +310,8 @@ class _RecordingStore:
         folder_icons: bool = True,
         low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
         places: PlacesState | None = None,
+        startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
+        last_directory: str | None = None,
     ) -> bool:
         self.saved.append((view, columns, panels, theme))
         self.saved_file_icons.append(file_icons)

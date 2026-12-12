@@ -28,6 +28,7 @@ from .display import (  # noqa: E402
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
     DEFAULT_LOW_SPACE_THRESHOLD,
+    DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
     LOW_SPACE_THRESHOLDS,
     THEMES,
@@ -35,6 +36,7 @@ from .display import (  # noqa: E402
     FolderIcons,
     LowSpaceThreshold,
     PlacesState,
+    StartupDirectory,
     Theme,
 )
 from .glyph import icon  # noqa: E402
@@ -59,10 +61,11 @@ _ChoiceT = TypeVar("_ChoiceT", bound=_LabeledChoice)
 class _LabeledSelect(Generic[_ChoiceT]):
     """A select field whose hint follows the current choice.
 
-    One widget serves «Иконки файлов», «Иконки папок» и «Порог свободного
-    места»: they differ only in their choices, and a second copy of the popover
-    plumbing would drift apart. The palette picker keeps its own widget: its
-    list is grouped and carries the source attribution.
+    One widget serves «Иконки файлов», «Иконки папок», «Порог свободного
+    места» и «Папка при запуске»: they differ only in their choices, and a
+    second copy of the popover plumbing would drift apart. The palette picker
+    keeps its own widget: its list is grouped and carries the source
+    attribution.
     """
 
     def __init__(
@@ -194,6 +197,8 @@ class SettingsWindow(Gtk.Window):
         on_folder_icons_change: Callable[[FolderIcons], None] | None = None,
         low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
         on_low_space_change: Callable[[int], None] | None = None,
+        startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
+        on_startup_directory_change: Callable[[StartupDirectory], None] | None = None,
         places: Sequence[Place] = (),
         places_state: PlacesState | None = None,
         on_place_change: Callable[[str, bool], None] | None = None,
@@ -223,6 +228,8 @@ class SettingsWindow(Gtk.Window):
         self._on_folder_icons_change = on_folder_icons_change
         self._low_space = LowSpaceThreshold.from_value(low_space_gib)
         self._on_low_space_change = on_low_space_change
+        self._startup_directory = startup_directory
+        self._on_startup_directory_change = on_startup_directory_change
         self._places = tuple(places)
         self._places_state = places_state if places_state is not None else PlacesState()
         self._on_place_change = on_place_change
@@ -256,6 +263,11 @@ class SettingsWindow(Gtk.Window):
             ),
             "appearance",
             "Оформление",
+        )
+        self._settings_tabs.add_titled(
+            self._page(self._startup_directory_section()),
+            "behavior",
+            "Поведение",
         )
         if self._places:
             self._settings_tabs.add_titled(
@@ -365,6 +377,19 @@ class SettingsWindow(Gtk.Window):
             on_change=self._low_space_chosen,
         )
         section.append(self._low_space_select.widget)
+        return section
+
+    def _startup_directory_section(self) -> Gtk.Widget:
+        """«Папка при запуске»: home or the directory from the last session."""
+        section = self._section("Папка при запуске")
+        self._startup_directory_select = _LabeledSelect(
+            title="Папка при запуске",
+            items=list(StartupDirectory),
+            current=self._startup_directory,
+            marker="volna-startup-directory-select",
+            on_change=self._startup_directory_chosen,
+        )
+        section.append(self._startup_directory_select.widget)
         return section
 
     def _places_section(self) -> Gtk.Widget:
@@ -493,6 +518,11 @@ class SettingsWindow(Gtk.Window):
         self._low_space = threshold
         if self._on_low_space_change is not None:
             self._on_low_space_change(int(threshold.value))
+
+    def _startup_directory_chosen(self, mode: StartupDirectory) -> None:
+        self._startup_directory = mode
+        if self._on_startup_directory_change is not None:
+            self._on_startup_directory_change(mode)
 
     def _theme_menu_widget(self) -> Gtk.Widget:
         """The select field and its popover list of palettes."""
@@ -662,8 +692,9 @@ class SettingsWindow(Gtk.Window):
         folder_icons: FolderIcons | None = None,
         places: PlacesState | None = None,
         low_space_gib: int | None = None,
+        startup_directory: StartupDirectory | None = None,
     ) -> None:
-        """Show an outside change: the palette, the icon modes and the places."""
+        """Show an outside change: palette, modes, threshold, places, startup."""
         if theme is not self._theme:
             self._theme = theme
             self._sync_theme()
@@ -679,6 +710,13 @@ class SettingsWindow(Gtk.Window):
         if low_space_gib is not None and low_space_gib != int(self._low_space.value):
             self._low_space = LowSpaceThreshold.from_value(low_space_gib)
             self._low_space_select.sync(self._low_space)
+
+        if (
+            startup_directory is not None
+            and startup_directory != self._startup_directory
+        ):
+            self._startup_directory = startup_directory
+            self._startup_directory_select.sync(startup_directory)
 
         if places is not None:
             self._sync_places(places)

@@ -59,6 +59,7 @@ from .display import (  # noqa: E402
     DEFAULT_FOLDER_ICONS,
     DEFAULT_LOW_SPACE_THRESHOLD,
     DEFAULT_PRESET_ID,
+    DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
     LEFT_MAX_WIDTH,
     LEFT_MIN_WIDTH,
@@ -73,6 +74,7 @@ from .display import (  # noqa: E402
     PresetBook,
     PresetError,
     PresetStore,
+    StartupDirectory,
     Theme,
     ViewCapabilities,
     ViewSettings,
@@ -449,6 +451,7 @@ class MainWindow(Gtk.ApplicationWindow):
         initial_file_icons: FileIcons = DEFAULT_FILE_ICONS,
         initial_folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
         initial_low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
+        initial_startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
         theme_manager: ThemeManager | None = None,
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
         startup_issues: tuple[str, ...] = (),
@@ -544,6 +547,14 @@ class MainWindow(Gtk.ApplicationWindow):
         # the listing's landmark (design/decisions/view/folder-icons.md).
         self._folder_icons = initial_folder_icons
         self._low_space_gib = initial_low_space_gib
+        # «Папка при запуске» is application-wide: the settings window flips
+        # it and the choice is persisted with the window state
+        # (product/startup-directory.md).
+        self._startup_directory = initial_startup_directory
+        # «Последняя папка» remembers the last real directory; the virtual
+        # trash is not one, so closing there keeps the previous path instead of
+        # erasing it (product/startup-directory.md).
+        self._last_directory: str | None = None
         self._theme_manager = theme_manager
         self._startup_issues = startup_issues
         self._launcher = launcher or launch_entry
@@ -847,6 +858,8 @@ class MainWindow(Gtk.ApplicationWindow):
                 on_folder_icons_change=self._apply_folder_icons,
                 low_space_gib=self._low_space_gib,
                 on_low_space_change=self._apply_low_space,
+                startup_directory=self._startup_directory,
+                on_startup_directory_change=self._apply_startup_directory,
                 places=self._places,
                 places_state=self._places_state,
                 on_place_change=self._apply_place_visibility,
@@ -859,6 +872,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 self._folder_icons,
                 self._places_state,
                 low_space_gib=self._low_space_gib,
+                startup_directory=self._startup_directory,
             )
         self._settings_window.open()
 
@@ -909,6 +923,16 @@ class MainWindow(Gtk.ApplicationWindow):
         if isinstance(section, DevicesSection):
             section.panel.set_low_space_threshold(gib)
             section.refresh(self._active_tab)
+        if self._active_tab is not None:
+            self._save_settings()
+
+    def _apply_startup_directory(self, mode: StartupDirectory) -> None:
+        """Remember the startup choice and persist it immediately."""
+        if mode == self._startup_directory:
+            return
+
+        self._startup_directory = mode
+        _LOG.info("startup directory: %s", mode.value)
         if self._active_tab is not None:
             self._save_settings()
 
@@ -1782,10 +1806,16 @@ class MainWindow(Gtk.ApplicationWindow):
                 detail=str(mount_path) if mount_path is not None else "",
             )
 
+    def _remember_directory(self, tab: DirectoryTab) -> None:
+        """Keep the last real directory the active tab shows."""
+        if tab.path.is_absolute() and not is_trash_location(tab.path):
+            self._last_directory = tab.path.as_posix()
+
     def _on_tab_navigated(self, tab: DirectoryTab) -> None:
         """Mirror a tab's new location in the toolbar (back/forward/up too)."""
         if tab is not self._active_tab:
             return
+        self._remember_directory(tab)
         if self._path_stack.get_visible_child_name() == "edit":
             self._cancel_path_edit()
         self._set_path_invalid(False)
@@ -3291,6 +3321,7 @@ class MainWindow(Gtk.ApplicationWindow):
         if previous is not None and previous is not tab:
             previous.set_active(False)
         self._active_tab = tab
+        self._remember_directory(tab)
         self._stack.set_visible_child(tab.widget)
         tab.set_active(True)
         self._update_editor_bookmark()
@@ -3921,6 +3952,8 @@ class MainWindow(Gtk.ApplicationWindow):
             self._folder_icons,
             self._low_space_gib,
             self._places_state,
+            self._startup_directory,
+            self._last_directory,
         ):
             _LOG.warning("cannot save the window state; the session keeps it")
             self._journal.record(

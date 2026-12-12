@@ -20,19 +20,16 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, Gtk, Pango  # noqa: E402
 
 from .devices import DeviceEntry  # noqa: E402
+from .display.settings import DEFAULT_LOW_SPACE_THRESHOLD, is_low_space  # noqa: E402
 from .glyph import icon  # noqa: E402
 from .size import px  # noqa: E402
 from .views.format import format_size  # noqa: E402
 from .volumes import RemovableVolume  # noqa: E402
 from .widgets import dismiss_on_outside_click  # noqa: E402
 
-# The usage bar: 3 px tall, the design's salmon fill over a dark track.
-_BAR_WIDTH = px(72)
-_BAR_HEIGHT = px(3)
-
 
 def _volume_summary(volume: RemovableVolume) -> list[str]:
-    """Tooltip body of an unmounted volume: why it has no bar and what it is."""
+    """Tooltip body of an unmounted volume: why it has no number and what it is."""
     lines = ["Не смонтирован"]
     if volume.drive:
         lines.append(f"Диск {volume.drive}")
@@ -41,12 +38,22 @@ def _volume_summary(volume: RemovableVolume) -> list[str]:
     return lines
 
 
-def _summary(device: DeviceEntry) -> list[str]:
-    """Tooltip body: free, used, share, read-only state and the backing device."""
+def _summary(device: DeviceEntry, *, low: bool, threshold_gib: int) -> list[str]:
+    """Tooltip body: low-space state, free, used, read-only state and device.
+
+    The word «Мало места» is the second carrier of the red state: the number
+    alone would leave it visible only through colour (R-STATE-CONTRAST).
+    """
+    free = format_size(device.free)
+    total = format_size(device.total)
     lines = [
-        f"Свободно {format_size(device.free)} из {format_size(device.total)}",
+        f"Мало места: свободно {free} из {total}"
+        if low
+        else f"Свободно {free} из {total}",
         f"Занято {format_size(device.used)} ({device.usage:.0f} %)",
     ]
+    if low:
+        lines.append(f"Порог — не больше {threshold_gib} ГиБ")
     if device.readonly:
         lines.append("Только чтение")
     if device.device:
@@ -56,7 +63,8 @@ def _summary(device: DeviceEntry) -> list[str]:
 
 
 class DevicesPanel:
-    """Rows of mounted volumes with a usage bar, then unmounted removable ones.
+    """Rows of mounted volumes, each with the free space as a number, then
+    unmounted removable ones.
 
     ``on_select`` receives the path of a mounted row and the window navigates
     the active tab there; ``on_mount`` receives the id of an attached volume
@@ -65,6 +73,8 @@ class DevicesPanel:
     it for a drive that can be safely removed (design/decisions/
     panels/devices-unmount.md, panels/devices-safely-remove.md). Both actions
     live in the row's context menu, each with its own tooltip.
+    ``low_space_threshold`` is in GiB: a volume whose capacity is below it uses
+    10 % of its capacity instead, so small cards are not permanently red.
     """
 
     def __init__(
@@ -73,6 +83,8 @@ class DevicesPanel:
         on_mount: Callable[[str], None] | None = None,
         on_unmount: Callable[[Path], None] | None = None,
         on_stop: Callable[[Path], None] | None = None,
+        *,
+        low_space_threshold: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
     ) -> None:
         self._on_select = on_select
         self._on_mount = on_mount
@@ -81,6 +93,7 @@ class DevicesPanel:
         self._unmountable: Set[Path] = frozenset()
         self._stoppable: Set[Path] = frozenset()
         self._menu: Gtk.Popover | None = None
+        self._low_space_threshold = low_space_threshold
         self._rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self._rows.add_css_class("volna-device-rows")
 
@@ -125,8 +138,13 @@ class DevicesPanel:
     def close(self) -> None:
         self._close_menu()
 
+    def set_low_space_threshold(self, gib: int) -> None:
+        """Change the red threshold; the next refresh repaints the rows."""
+        self._low_space_threshold = gib
+
     def _row(self, device: DeviceEntry) -> Gtk.Button:
-        summary = _summary(device)
+        low = is_low_space(device.free, device.total, self._low_space_threshold)
+        summary = _summary(device, low=low, threshold_gib=self._low_space_threshold)
         unmountable = self._on_unmount is not None and device.path in self._unmountable
         stoppable = self._on_stop is not None and device.path in self._stoppable
         hints = []
@@ -158,7 +176,13 @@ class DevicesPanel:
         name.set_hexpand(True)
         content.append(name)
 
-        content.append(self._bar(device.usage))
+        free = Gtk.Label(label=format_size(device.free), xalign=1.0)
+        free.add_css_class("volna-device-free-space")
+        free.set_valign(Gtk.Align.CENTER)
+        if low:
+            free.add_css_class("is-low")
+        content.append(free)
+
         row.set_child(content)
         row.connect("clicked", self._on_row_clicked, device.path)
         if unmountable or stoppable:
@@ -267,7 +291,7 @@ class DevicesPanel:
             popover.unparent()
 
     def _volume_row(self, volume: RemovableVolume) -> Gtk.Button:
-        """A removable volume with no mount point: no bar, it mounts on click."""
+        """A removable volume with no mount point: no number, it mounts on click."""
         summary = _volume_summary(volume)
         row = Gtk.Button()
         row.add_css_class("volna-device-row")
@@ -299,21 +323,6 @@ class DevicesPanel:
         row.connect("clicked", self._on_volume_clicked, volume.id)
 
         return row
-
-    def _bar(self, usage: float) -> Gtk.Box:
-        track = Gtk.Box()
-        track.add_css_class("volna-device-bar")
-        track.set_size_request(_BAR_WIDTH, _BAR_HEIGHT)
-        track.set_valign(Gtk.Align.CENTER)
-
-        fill = Gtk.Box()
-        fill.add_css_class("volna-device-bar-fill")
-        fill.set_valign(Gtk.Align.CENTER)
-        fill.set_hexpand(False)
-        fill.set_size_request(max(1, int(_BAR_WIDTH * usage / 100)), _BAR_HEIGHT)
-        track.append(fill)
-
-        return track
 
     def _on_row_clicked(self, _row: Gtk.Button, path: Path) -> None:
         self._on_select(path)

@@ -19,10 +19,12 @@ from volna.display import (  # noqa: E402
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
     DEFAULT_THEME,
+    LOW_SPACE_THRESHOLDS,
     THEMES,
     THEMES_BY_ID,
     FileIcons,
     FolderIcons,
+    LowSpaceThreshold,
     PlacesState,
 )
 from volna.places import Place  # noqa: E402
@@ -3658,6 +3660,62 @@ def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) ->
         # «Тёмная» is our own palette: there is no source to attribute.
         source = _by_class(settings, "volna-theme-source")[0]
         assert not source.get_visible()
+    finally:
+        _close(window)
+
+
+def test_low_space_threshold_is_configurable_and_reaches_the_device_list(
+    gtk_display, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The settings choice persists and repaints the device rows immediately."""
+    from volna import sections as sections_module
+    from volna.devices import DeviceEntry, DeviceList
+    from volna.display import MemoryViewSettingsStore
+
+    gib = 1024**3
+    device = DeviceEntry(Path("/mnt/card"), "card", 85.0, 85 * gib, 15 * gib, 100 * gib)
+    monkeypatch.setattr(sections_module, "read_devices", lambda: DeviceList((device,)))
+    monkeypatch.setattr(sections_module, "read_mounted_volumes", lambda: ())
+    monkeypatch.setattr(sections_module, "read_volumes", lambda: ())
+
+    store = MemoryViewSettingsStore()
+    window = _main_window(tmp_path, settings_store=store)
+    try:
+        window.present()
+        _pump_seconds(0.1)
+
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+        settings = window._settings_window
+        assert settings is not None
+        select = settings._low_space_select
+        assert [
+            label.get_text()
+            for label in _by_class(select.list, "volna-select-item-name")
+        ] == [threshold.label for threshold in LOW_SPACE_THRESHOLDS]
+        assert select.value.get_text() == LowSpaceThreshold.TEN.label
+
+        _choose_mode(select, LowSpaceThreshold.FIFTY)
+        _pump_seconds(0.1)
+
+        # The choice rebuilds the rows: 15 GiB free is low at a 50 GiB
+        # threshold, and the hint states the new rule.
+        labels = _by_class(
+            window._sections["devices"].panel.widget, "volna-device-free-space"
+        )
+        assert [label.get_text() for label in labels] == ["15,0 ГиБ"]
+        assert [label.has_css_class("is-low") for label in labels] == [True]
+        assert "не больше 50 ГиБ" in select.hint.get_text()
+        assert store.load().low_space_gib == 50
+        assert select.value.get_text() == LowSpaceThreshold.FIFTY.label
+
+        # Reopening the settings window shows the stored choice.
+        window._settings_window.close()
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+        assert window._settings_window._low_space_select.value.get_text() == (
+            LowSpaceThreshold.FIFTY.label
+        )
     finally:
         _close(window)
 

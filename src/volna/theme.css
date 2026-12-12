@@ -622,7 +622,7 @@ popover.volna-menu > contents {
 }
 
 /* ---- left panel section «Устройства»: one row per mounted volume (spec 04
-    §5). The row carries a drive glyph, the label and a 3 px usage bar. */
+    §5). The row carries a drive glyph, the label and the free space number. */
 .volna-device-rows {
   padding: 0.1429em 0 0.7143em;
 }
@@ -654,25 +654,20 @@ popover.volna-menu > contents {
   font-size: 1em;
 }
 
-/* A removable volume with no mount point: same row, no usage bar, muted until
-   it is mounted (design/decisions/panels/devices-unmounted.md). */
+/* Free space is the primary number in a device row; red marks the low threshold. */
+.volna-device-free-space {
+  color: inherit;
+  font-size: 1em;
+}
+
+/* A removable volume with no mount point: same row, no number, muted until it
+   is mounted (design/decisions/panels/devices-unmounted.md). */
 .volna-device-row.is-unmounted .volna-device-name {
   color: @volna_text_secondary;
 }
 
-/* The 3 px usage bar: a dark track with a salmon fill up to the used share. */
-.volna-device-bar {
-  min-width: 5.1429em;
-  min-height: 0.2143em;
-  border-radius: 2px;
-  background-color: @volna_bar_track;
-}
-
-.volna-device-bar-fill {
-  min-height: 0.2143em;
-  background-color: @volna_error;
-  background-image: none;
-  border: none;
+.volna-device-free-space.is-low {
+  color: @volna_error;
 }
 
 /* ---- left panel section «Сеть»: a row per mounted share or discovered

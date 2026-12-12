@@ -13,6 +13,8 @@ from volna.display import (
     DATE_MIN_WIDTH,
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
+    DEFAULT_LOW_SPACE_THRESHOLD,
+    LOW_SPACE_THRESHOLDS,
     SCHEMA_VERSION,
     THEMES,
     THEMES_BY_ID,
@@ -134,6 +136,7 @@ def test_round_trip_keeps_the_full_snapshot(tmp_path: Path) -> None:
         "theme": "dark",
         "file_icons": "types",
         "folder_icons": "own",
+        "low_space_gib": DEFAULT_LOW_SPACE_THRESHOLD.value,
         "view": settings.to_mapping(),
         "columns": {"size": 120, "date": 200},
         "panels": {
@@ -218,6 +221,48 @@ def test_every_file_icon_mode_round_trips(tmp_path: Path, mode: FileIcons) -> No
     )
 
     assert JsonViewSettingsStore(paths).load().file_icons is mode
+
+
+@pytest.mark.parametrize(
+    "threshold", LOW_SPACE_THRESHOLDS, ids=[str(t.value) for t in LOW_SPACE_THRESHOLDS]
+)
+def test_low_space_threshold_round_trips_as_an_application_setting(
+    tmp_path: Path, threshold
+) -> None:
+    """The chosen threshold is app-wide and survives a store round trip."""
+    from volna.display import LowSpaceThreshold
+
+    paths = _paths(tmp_path)
+
+    assert (
+        JsonViewSettingsStore(paths).save(
+            ViewSettings(),
+            ColumnWidths(),
+            PanelState(),
+            DARK,
+            low_space_gib=threshold.value,
+        )
+        is True
+    )
+
+    document = JsonViewSettingsStore(paths).load()
+    assert LowSpaceThreshold(document.low_space_gib) is threshold
+    assert json.loads(paths.file.read_text(encoding="utf-8"))["low_space_gib"] == (
+        threshold.value
+    )
+
+
+def test_missing_or_invalid_low_space_threshold_reads_as_default(
+    tmp_path: Path,
+) -> None:
+    """An additive key needs no migration; junk falls back to 10 GiB."""
+    paths = _paths(tmp_path)
+    for raw in ({}, {"low_space_gib": "20"}, {"low_space_gib": True}):
+        _write_document(paths, {"schema_version": SCHEMA_VERSION, **raw})
+        assert (
+            JsonViewSettingsStore(paths).load().low_space_gib
+            == DEFAULT_LOW_SPACE_THRESHOLD.value
+        )
 
 
 def test_folder_icons_round_trip_as_an_application_setting(tmp_path: Path) -> None:

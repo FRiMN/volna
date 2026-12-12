@@ -57,6 +57,7 @@ from .display import (  # noqa: E402
     DEFAULT_CAPABILITIES,
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
+    DEFAULT_LOW_SPACE_THRESHOLD,
     DEFAULT_PRESET_ID,
     DEFAULT_THEME,
     LEFT_MAX_WIDTH,
@@ -447,6 +448,7 @@ class MainWindow(Gtk.ApplicationWindow):
         initial_theme: Theme = DEFAULT_THEME,
         initial_file_icons: FileIcons = DEFAULT_FILE_ICONS,
         initial_folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
+        initial_low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
         theme_manager: ThemeManager | None = None,
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
         startup_issues: tuple[str, ...] = (),
@@ -541,6 +543,7 @@ class MainWindow(Gtk.ApplicationWindow):
         # «Иконки папок»: independent of the file mode, because the folder is
         # the listing's landmark (design/decisions/view/folder-icons.md).
         self._folder_icons = initial_folder_icons
+        self._low_space_gib = initial_low_space_gib
         self._theme_manager = theme_manager
         self._startup_issues = startup_issues
         self._launcher = launcher or launch_entry
@@ -842,6 +845,8 @@ class MainWindow(Gtk.ApplicationWindow):
                 on_file_icons_change=self._apply_file_icons,
                 folder_icons=self._folder_icons,
                 on_folder_icons_change=self._apply_folder_icons,
+                low_space_gib=self._low_space_gib,
+                on_low_space_change=self._apply_low_space,
                 places=self._places,
                 places_state=self._places_state,
                 on_place_change=self._apply_place_visibility,
@@ -853,6 +858,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 self._file_icons,
                 self._folder_icons,
                 self._places_state,
+                low_space_gib=self._low_space_gib,
             )
         self._settings_window.open()
 
@@ -889,6 +895,20 @@ class MainWindow(Gtk.ApplicationWindow):
         _LOG.info("folder icons: %s", mode.value)
         for tab in self._tabs:
             tab.apply_folder_icons(mode)
+        if self._active_tab is not None:
+            self._save_settings()
+
+    def _apply_low_space(self, gib: int) -> None:
+        """Apply a new red threshold to the device list and persist the choice."""
+        if gib == self._low_space_gib:
+            return
+
+        self._low_space_gib = gib
+        _LOG.info("device free-space threshold: %s GiB", gib)
+        section = self._sections.get("devices")
+        if isinstance(section, DevicesSection):
+            section.panel.set_low_space_threshold(gib)
+            section.refresh(self._active_tab)
         if self._active_tab is not None:
             self._save_settings()
 
@@ -2363,6 +2383,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 HistorySection(self._on_history_select),
                 DevicesSection(
                     self._on_device_select,
+                    self._low_space_gib,
                     on_mount=self._mount_volume,
                     on_unmount=self._unmount_volume,
                     on_stop=self._stop_drive,
@@ -3898,6 +3919,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._theme,
             self._file_icons,
             self._folder_icons,
+            self._low_space_gib,
             self._places_state,
         ):
             _LOG.warning("cannot save the window state; the session keeps it")

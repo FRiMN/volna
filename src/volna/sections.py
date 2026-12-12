@@ -25,7 +25,11 @@ from .bookmarks_panel import BookmarksPanel  # noqa: E402
 from .bookmarks_store import BookmarkStore  # noqa: E402
 from .devices import read_devices  # noqa: E402
 from .devices_panel import DevicesPanel  # noqa: E402
-from .display import LEFT_SECTIONS, PlacesState  # noqa: E402
+from .display import (  # noqa: E402
+    DEFAULT_LOW_SPACE_THRESHOLD,
+    LEFT_SECTIONS,
+    PlacesState,
+)
 from .files_panel import FilesPanel  # noqa: E402
 from .history import recent_visits  # noqa: E402
 from .history_panel import HistoryPanel  # noqa: E402
@@ -348,13 +352,20 @@ class DevicesSection(LeftSection):
     def __init__(
         self,
         on_select: Callable[[Path], None],
+        low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
         *,
         on_mount: Callable[[str], None] | None = None,
         on_unmount: Callable[[Path], None] | None = None,
         on_stop: Callable[[Path], None] | None = None,
         on_error: Callable[[str], None] | None = None,
     ) -> None:
-        self.panel = DevicesPanel(on_select, on_mount, on_unmount, on_stop)
+        self.panel = DevicesPanel(
+            on_select,
+            on_mount,
+            on_unmount,
+            on_stop,
+            low_space_threshold=low_space_gib,
+        )
         self._on_error = on_error
         self._reported_error = ""
         super().__init__("devices", self.panel.widget)

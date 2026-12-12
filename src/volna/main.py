@@ -31,6 +31,7 @@ from .journal import Journal, Level, create_journal_store  # noqa: E402
 from .requirements import gtk_requirement, gtk_version_supported  # noqa: E402
 from .thumbnails import ThumbnailCache, Thumbnailer, cache_root  # noqa: E402
 from .trash.scan import has_trash_items  # noqa: E402
+from .watching import create_watcher  # noqa: E402
 
 if TYPE_CHECKING:
     from .window import MainWindow
@@ -71,6 +72,7 @@ class VolnaApplication(Gtk.Application):
         self.set_accels_for_action("win.close-tab", ["<Control>w"])
         self.set_accels_for_action("win.focus-filter", ["<Control>f"])
         self.set_accels_for_action("win.bookmark-add", ["<Control>b"])
+        self.set_accels_for_action("win.reload", ["<Control>r"])
         self.connect("startup", self._on_startup)
         self.connect("activate", self._on_activate)
 
@@ -147,6 +149,7 @@ class VolnaApplication(Gtk.Application):
             journal=self._journal,
             trash_probe=has_trash_items,
             thumbnails=self._thumbnails,
+            watch_factory=create_watcher,
         )
         self.window.present()
         if self.screenshot:

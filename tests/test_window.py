@@ -163,6 +163,8 @@ def _main_window(
     bookmark_store=None,
     places=None,
     places_state=None,
+    watch_factory=None,
+    settings=None,
 ):
     from volna.display import MemoryViewSettingsStore, ViewSettings
     from volna.launch import LaunchKind, LaunchResult
@@ -186,10 +188,12 @@ def _main_window(
         extra["places"] = places
     if places_state is not None:
         extra["initial_places"] = places_state
+    if watch_factory is not None:
+        extra["watch_factory"] = watch_factory
 
     return MainWindow(
         start_path=path,
-        initial_settings=ViewSettings(),
+        initial_settings=settings or ViewSettings(),
         initial_panels=panels,
         initial_theme=DEFAULT_THEME if theme is None else theme,
         initial_file_icons=file_icons,
@@ -4523,5 +4527,221 @@ def test_a_new_bookmark_appears_in_the_places_group(
         window._toggle_bookmark(first)
         _pump_seconds(0.05)
         assert _place_group_names(window)[0] == "second"
+    finally:
+        _close(window)
+
+
+def test_main_menu_can_refresh_the_active_directory(
+    gtk_display, tmp_path: Path
+) -> None:
+    window = _main_window(tmp_path)
+    try:
+        item = _menu_item(window, "win.reload")
+        assert [label.get_text() for label in _by_class(item, "volna-menu-label")] == [
+            "Обновить"
+        ]
+        assert [
+            label.get_text() for label in _by_class(item, "volna-menu-shortcut")
+        ] == ["Ctrl+R"]
+    finally:
+        _close(window)
+
+
+def test_the_reload_action_reads_the_directory_without_a_scan(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.core import ScanState
+
+    window = _main_window(tmp_path)
+    try:
+        tab = window._active_tab
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+        (tmp_path / "late.txt").write_text("x")
+        _pump_seconds(0.2)
+        assert "late.txt" not in {entry.name for entry in tab.model.entries()}
+
+        assert window.activate_action("win.reload", None) is True
+
+        assert _pump_until(
+            lambda: "late.txt" in {entry.name for entry in tab.model.entries()}
+        )
+        assert tab.model.state is ScanState.READY
+    finally:
+        _close(window)
+
+
+def test_a_background_refresh_does_not_cut_a_status_note(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.core import ScanState
+    from volna.watching import create_watcher
+
+    window = _main_window(tmp_path, watch_factory=create_watcher)
+    try:
+        tab = window._active_tab
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+        window._show_status_note("В корзину")
+        (tmp_path / "late.txt").write_text("x")
+
+        assert _pump_until(
+            lambda: "late.txt" in {entry.name for entry in tab.model.entries()}
+        )
+        assert _status_text(window) == "В корзину"
+        # The note timeout stays armed; _close removes its source.
+    finally:
+        _close(window)
+
+
+def test_switching_tabs_marks_the_outgoing_tab_inactive(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.core import ScanState
+    from volna.watching import create_watcher
+
+    one = tmp_path / "one"
+    two = tmp_path / "two"
+    one.mkdir()
+    two.mkdir()
+    window = _main_window(one, watch_factory=create_watcher)
+    try:
+        first = window._active_tab
+        assert _pump_until(lambda: first.model.state is ScanState.READY)
+        assert window.activate_action("win.new-tab", None) is True
+        second = window._active_tab
+        assert second is not first
+        assert first._active is False
+        assert second._active is True
+
+        window._navigate_active_tab(two)
+        assert _pump_until(lambda: second.model.state is ScanState.READY)
+        (two / "in-two.txt").write_text("x")
+        (one / "in-one.txt").write_text("x")
+
+        assert _pump_until(
+            lambda: "in-two.txt" in {entry.name for entry in second.model.entries()}
+        )
+        assert _pump_until(
+            lambda: "in-one.txt" in {entry.name for entry in first.model.entries()}
+        )
+        assert first._render_pending
+
+        window._activate(first)
+
+        assert _pump_until(lambda: first._active is True and not first._render_pending)
+        view = first._active_view
+        assert any(
+            getattr(view.store.get_item(index), "path", None) == str(one / "in-one.txt")
+            for index in range(view.store.get_n_items())
+        )
+    finally:
+        _close(window)
+
+
+def test_a_live_patch_keeps_the_reading_position(gtk_display, tmp_path: Path) -> None:
+    from volna.core import ScanState
+    from volna.display import Grouping, SortKey, ViewMode, ViewSettings
+    from volna.watching import create_watcher
+
+    for index in range(200):
+        (tmp_path / f"f{index:04d}.txt").write_text("x")
+    settings = ViewSettings(
+        view_mode=ViewMode.DETAILS,
+        grouping=Grouping.NONE,
+        sort_key=SortKey.NAME,
+        reverse=False,
+        show_thumbnails=False,
+    )
+    window = _main_window(tmp_path, watch_factory=create_watcher, settings=settings)
+    try:
+        window.set_default_size(900, 600)
+        window.present()
+        tab = window._active_tab
+        view = tab._active_view
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+        assert _pump_until(lambda: view.reading_position() is not None)
+        _pump_seconds(0.3)
+
+        adjustment = view._scroll_adjustment()
+        assert adjustment is not None
+        assert adjustment.get_upper() > adjustment.get_page_size()
+        last = adjustment.get_upper() - adjustment.get_page_size()
+        adjustment.set_value(last * 0.4)
+        _pump_seconds(0.3)
+
+        anchor = view.reading_position()
+        assert anchor is not None
+        assert anchor.offset is not None
+        assert adjustment.get_value() > 0
+        created = tmp_path / "0000-created.txt"
+        created.write_text("x")
+        assert _pump_until(
+            lambda: created.name in {entry.name for entry in tab.model.entries()}
+        )
+        assert _pump_until(
+            lambda: (
+                view.reading_position() is not None
+                and view.reading_position().path == anchor.path
+            )
+        )
+        _pump_seconds(0.3)
+
+        restored = view.reading_position()
+        assert restored is not None
+        assert restored.path == anchor.path
+        assert restored.offset is not None
+        assert abs(restored.offset - anchor.offset) <= 2
+    finally:
+        _close(window)
+
+
+def test_a_broken_monitor_reaches_the_journal(gtk_display, tmp_path: Path) -> None:
+    from volna.core import ScanState
+
+    def factory(*_args: object) -> object:
+        raise RuntimeError("no monitor here")
+
+    window = _main_window(tmp_path, watch_factory=factory)
+    try:
+        tab = window._active_tab
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+
+        events = [
+            event for event in window._journal.events() if event.source == "watch"
+        ]
+        assert len(events) == 1
+        assert "следить" in events[0].message
+        assert events[0].level.value == "warning"
+    finally:
+        _close(window)
+
+
+def test_status_free_space_is_not_requeried_on_every_patch(
+    gtk_display, tmp_path: Path, monkeypatch
+) -> None:
+    import volna.window as window_module
+    from volna.core import ScanState
+
+    calls: list[Path] = []
+    real_free_space = window_module.free_space
+
+    def counting(path: Path) -> int | None:
+        calls.append(path)
+        return real_free_space(path)
+
+    monkeypatch.setattr(window_module, "free_space", counting)
+    window = _main_window(tmp_path)
+    try:
+        tab = window._active_tab
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+        window._status_device_at = time.monotonic()
+        calls.clear()
+
+        window._update_active_status()
+        assert calls == [], "a status update inside the interval hit statvfs"
+
+        window._status_device_at = 0.0
+        window._update_active_status()
+        window._update_active_status()
+        assert len(calls) == 1
     finally:
         _close(window)

@@ -10,6 +10,7 @@ its stack and renders the loaded listing into the active view only.
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
@@ -18,7 +19,8 @@ from pathlib import Path
 from gi.repository import Gdk, GLib, Gtk
 
 from .controller import DirectoryController
-from .core import DirModel, Entry, Event, ScanState, counters_of
+from .core import DirModel, Entry, Event, Kind, ScanState, counters_of
+from .core.refresh import RefreshResult
 from .display import (
     COLLAPSE_MODES,
     DEFAULT_CAPABILITIES,
@@ -43,9 +45,25 @@ from .views.base import ListingView, Section
 from .views.format import format_counters, format_date, format_size
 from .views.item import ListingItem
 from .views.registry import VIEWS_BY_MODE
+from .watching import WatchBatch, Watcher, WatchFactory
 from .widgets import dismiss_on_outside_click  # noqa: E402
 
 _EMPTY_STATE_PAGE = "filter-empty"
+
+_LOG = logging.getLogger("volna.tab")
+_EntryStamp = tuple[str, Kind, int | None, float | None, int | None, str | None]
+
+
+def _entry_stamp(entry: Entry) -> _EntryStamp:
+    """The fields a ``ListingItem`` is built from, as a comparable tuple."""
+    return (entry.name, entry.kind, entry.size, entry.mtime, entry.mode, entry.origin)
+
+
+# The smallest gap between two applied refresh patches. The watcher already
+# coalesces events; this limit keeps a long stream of writes (or a build
+# rewriting files) from re-sorting and re-rendering the listing on every
+# batch. Changes that arrive during the gap stay queued and are not lost.
+REFRESH_INTERVAL_MS = 300
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +107,8 @@ class DirectoryTab:
         thumbnails: Thumbnailer | None = None,
         file_icons: FileIcons = FileIcons.OWN,
         folder_icons: FolderIcons = FolderIcons.OWN,
+        watcher_factory: WatchFactory | None = None,
+        on_watch_error: Callable[[DirectoryTab, str, str], None] | None = None,
     ) -> None:
         self.path = path
         self._history = NavigationHistory(path)
@@ -138,6 +158,7 @@ class DirectoryTab:
         # callback (widget tests) the menu has no bookmark item.
         self._on_bookmark_toggle = on_bookmark_toggle
         self._is_bookmarked = is_bookmarked or (lambda _path: False)
+        self._trash_uri = trash_uri
         self._controller = DirectoryController(
             self.model, dispatch=GLib.idle_add, trash_uri=trash_uri
         )
@@ -193,6 +214,35 @@ class DirectoryTab:
         # navigation that it is stale: only the latest one may move the view.
         self._pending_scroll: _PendingScroll | None = None
         self._navigation = 0
+
+        # Follow the directory while the tab lives (design/decisions/core/live-refresh.md).
+        # The factory is injected by the composition root; ``None`` disables the
+        # feature (direct tab tests, a build without a monitor).
+        self._watcher_factory = watcher_factory
+        self._on_watch_error = on_watch_error
+        self._watcher: Watcher | None = None
+        self._watch_path: Path | None = None
+        self._watch_paths: set[str] = set()
+        self._watch_reconcile = False
+        self._watch_full = False
+        self._watch_lost = False
+        self._watch_error_reported = False
+        self._refresh_error_reported = False
+        # One refresh at a time. Events that arrive while one runs stay in the
+        # queue above; ``_refresh_in_flight`` only mirrors the controller.
+        self._refresh_in_flight = False
+        self._refresh_timer: int | None = None
+        self._next_refresh_at = 0.0
+        # A hidden tab updates its model but does not render: switching back
+        # renders once, with the reading position remembered on deactivation.
+        self._active = True
+        self._render_pending = False
+        self._refresh_anchor: ReadingPosition | None = None
+        self._hidden_anchor: ReadingPosition | None = None
+        # A listing item is rebuilt only when its Entry object was replaced.
+        # ``apply_refresh`` keeps the old Entry for unchanged paths, so
+        # re-rendering a 50k listing reuses almost every item.
+        self._items: dict[str, tuple[_EntryStamp, ListingItem]] = {}
 
         self.model.subscribe(Event.ITEM_BATCH, self._schedule_refresh)
         self.model.subscribe(Event.ORDER_CHANGED, self._schedule_refresh)
@@ -339,13 +389,71 @@ class DirectoryTab:
         if self._closed or self._loaded:
             return
         self._loaded = True
-        self._controller.open(str(self.path))
+        self._reload()
 
     def reload(self) -> None:
         if self._closed:
             return
         self._loaded = True
+        self._reload()
+
+    def _reload(self) -> None:
+        """Open the current path again; a same-path reload keeps the watcher."""
+        self._ensure_watcher()
+        self._reset_watch_queue()
+        self._refresh_in_flight = False
+        self._next_refresh_at = 0.0
         self._controller.open(str(self.path))
+
+    def refresh_now(self) -> None:
+        """Re-read the whole directory quietly, for the manual refresh action.
+
+        Unlike :meth:`reload` this starts no scan: the listing keeps its rows
+        and place. The full ``stat`` pass also picks up size and date changes
+        that the monitor did not report (a network filesystem, a missed event,
+        a model that went quiet).
+        """
+        if self._closed or self.model.state is not ScanState.READY:
+            return
+
+        self._watch_paths.clear()
+        self._watch_reconcile = True
+        self._watch_full = True
+        self._next_refresh_at = 0.0
+        self._schedule_watch_refresh(force=True)
+
+    def set_active(self, active: bool) -> None:
+        """Tell the tab whether the window shows it.
+
+        A hidden tab still follows its directory: the model is patched, but the
+        render waits for activation. The reading position is captured before
+        the tab disappears, so entries added while it was hidden do not move
+        the place the user left.
+        """
+        if self._closed or active == self._active:
+            return
+
+        if not active:
+            if self.model.state is ScanState.READY:
+                self._hidden_anchor = self._active_view.reading_position()
+            self._active = False
+            return
+
+        self._active = True
+        if self._watcher is None and self._watcher_factory is not None:
+            # A monitor that could not be created earlier is retried when the
+            # tab comes back; the journal already has the first failure.
+            self._ensure_watcher()
+        if self._render_pending:
+            self._schedule_refresh()
+        if self._loaded and self.model.state is ScanState.READY:
+            # The cheap name-level check catches events missed while the tab
+            # was hidden, a monitor that went silent, or a directory replaced
+            # under the same path.
+            self._watch_reconcile = True
+            if is_trash_location(self.path):
+                self._watch_full = True
+            self._schedule_watch_refresh()
 
     def forget_entries(self, paths: Iterable[str]) -> None:
         """Drop entries a delete removed; the listing keeps its place.
@@ -355,7 +463,9 @@ class DirectoryTab:
         """
         if self._closed:
             return
-        self.model.remove_paths(paths)
+        removed = self.model.remove_paths(paths)
+        for entry in removed:
+            self._items.pop(entry.path, None)
 
     def navigate(self, path: Path) -> bool:
         """Record ``path`` in the tab history and open it; False if unchanged."""
@@ -393,6 +503,10 @@ class DirectoryTab:
         self._closed = True
         self._active_view.cancel_scroll_restore()
         self._popdown_item_menu()
+        self._stop_watcher()
+        self._cancel_refresh_timer()
+        self._reset_watch_queue()
+        self._items.clear()
         self._controller.close()
 
     def _switch_view(self, mode: ViewMode) -> None:
@@ -453,6 +567,14 @@ class DirectoryTab:
         self._filter_match_count = None
         # Collapsed groups belong to the listing just left (D11).
         self._collapsed_groups.clear()
+        # The item cache and the pending refresh describe the listing just
+        # left; the new one gets its own entries and its own failures.
+        self._items.clear()
+        self._refresh_anchor = None
+        self._hidden_anchor = None
+        self._render_pending = False
+        self._watch_error_reported = False
+        self._refresh_error_reported = False
         self._update_empty_state()
         self.reload()
         self._active_view.reset_scroll()
@@ -693,14 +815,24 @@ class DirectoryTab:
             # The old hit count describes the listing being replaced.
             self._filter_match_count = None
         if state is ScanState.SCANNING:
+            # A real scan replaces the entries, so the old item cache and any
+            # pending refresh anchor describe a listing that is gone.
+            self._items.clear()
+            self._refresh_anchor = None
+            self._render_pending = False
             self._active_view.render(())
             self._update_empty_state()
         elif state is ScanState.READY:
             # The refresh is an idle scheduled by the last batch, so this runs
             # after the view has painted the listing and can find its rows.
             GLib.idle_add(self._apply_pending_scroll)
+            # Events that arrived during the scan are still queued; the scan
+            # already read the directory, but the patch resolves what changed
+            # between the scan and now and is cheap when it is a no-op.
+            self._schedule_watch_refresh()
         elif state is ScanState.ERROR:
             self._pending_scroll = None
+            self._reset_watch_queue()
         self._on_change(self)
 
     def _changed(self, *_args: object) -> None:
@@ -709,7 +841,14 @@ class DirectoryTab:
         self._on_change(self)
 
     def _schedule_refresh(self, *_args: object) -> None:
-        if self._closed or self._refresh_scheduled:
+        if self._closed:
+            return
+        if not self._active:
+            # The model is current; the view waits for activation and renders
+            # once with the anchor captured when the tab was hidden.
+            self._render_pending = True
+            return
+        if self._refresh_scheduled:
             return
         self._refresh_scheduled = True
         GLib.idle_add(self._refresh)
@@ -718,12 +857,213 @@ class DirectoryTab:
         self._refresh_scheduled = False
         if self._closed:
             return False
+        anchor = self._refresh_anchor
+        self._refresh_anchor = None
         self._active_view.render(self._sections())
         self._update_empty_state()
         # The filter count is a property of this render; the window owns the
         # label, so it gets a notification that does not re-run the status bar.
         self._on_filter(self)
+        self._render_pending = False
+        if anchor is not None and self._active:
+            self._active_view.restore_reading_position(anchor)
         return False
+
+    # -- following the directory -------------------------------------------
+
+    def _ensure_watcher(self) -> None:
+        """Attach the watcher for the current path, reusing a same-path one."""
+        factory = self._watcher_factory
+        if factory is None:
+            return
+        if self._watcher is not None and self._watch_path == self.path:
+            return
+
+        self._stop_watcher()
+        try:
+            watcher = factory(self.path, self._trash_uri, self._on_watch_batch)
+        except Exception as exc:  # noqa: BLE001 — an optional feature degrades
+            _LOG.warning("cannot watch %s: %s", self.location_label, exc)
+            self._report_watch_error(
+                f"Не удалось следить за каталогом: {self.location_label}",
+                str(exc),
+            )
+            return
+
+        self._watcher = watcher
+        self._watch_path = self.path
+
+    def _stop_watcher(self) -> None:
+        watcher = self._watcher
+        self._watcher = None
+        self._watch_path = None
+        if watcher is not None:
+            watcher.cancel()
+
+    def _on_watch_batch(self, batch: WatchBatch) -> None:
+        if self._closed:
+            return
+        if batch.lost:
+            self._watch_lost = True
+            self._watch_reconcile = True
+            self._watch_full = True
+            self._watch_paths.clear()
+        else:
+            if batch.reconcile:
+                self._watch_reconcile = True
+            self._watch_paths.update(batch.paths)
+
+        if is_trash_location(self.path):
+            # Trash entries are URIs enumerated by GIO; a targeted lstat cannot
+            # read them, so every event becomes a full enumeration.
+            self._watch_reconcile = True
+            self._watch_full = True
+
+        if self.model.state is ScanState.READY:
+            self._schedule_watch_refresh()
+
+    def _schedule_watch_refresh(self, *, force: bool = False) -> None:
+        """Start a refresh now, after the rate limit, or leave it queued."""
+        if self._closed or self.model.state is not ScanState.READY:
+            return
+        if self._refresh_in_flight:
+            # The result handler schedules what arrived meanwhile.
+            return
+        if not (self._watch_paths or self._watch_reconcile or self._watch_lost):
+            return
+
+        if not force:
+            remaining = self._next_refresh_at - time.monotonic()
+            if remaining > 0:
+                if self._refresh_timer is None:
+                    self._refresh_timer = GLib.timeout_add(
+                        max(1, int(remaining * 1000) + 1),
+                        self._on_refresh_timer,
+                    )
+                return
+
+        self._cancel_refresh_timer()
+        self._start_watch_refresh()
+
+    def _on_refresh_timer(self) -> bool:
+        self._refresh_timer = None
+        self._schedule_watch_refresh()
+        return False
+
+    def _cancel_refresh_timer(self) -> None:
+        if self._refresh_timer is not None:
+            GLib.source_remove(self._refresh_timer)
+            self._refresh_timer = None
+
+    def _start_watch_refresh(self) -> None:
+        paths = frozenset(self._watch_paths)
+        reconcile = self._watch_reconcile or self._watch_lost
+        full = self._watch_full or self._watch_lost
+        self._watch_paths.clear()
+        self._watch_reconcile = False
+        self._watch_full = False
+
+        started = self._controller.request_refresh(
+            self.model.generation,
+            paths=paths,
+            reconcile=reconcile,
+            full=full,
+            on_result=self._on_refresh_result,
+            on_error=self._on_refresh_error,
+        )
+        if started:
+            self._refresh_in_flight = True
+            return
+
+        # The controller is busy with this generation (the in-flight flag
+        # should have caught that) or the listing changed under us. Put the
+        # work back and retry after the minimum interval rather than spinning.
+        self._watch_paths.update(paths)
+        self._watch_reconcile = self._watch_reconcile or reconcile
+        self._watch_full = self._watch_full or full
+        self._next_refresh_at = time.monotonic() + REFRESH_INTERVAL_MS / 1000
+        self._schedule_watch_refresh()
+
+    def _on_refresh_result(self, result: RefreshResult) -> None:
+        self._refresh_in_flight = False
+        self._next_refresh_at = time.monotonic() + REFRESH_INTERVAL_MS / 1000
+        if self._closed:
+            return
+        if (
+            result.generation != self.model.generation
+            or self.model.state is not ScanState.READY
+        ):
+            self._schedule_watch_refresh()
+            return
+
+        anchor = self._capture_anchor()
+        changed = self.model.apply_refresh(
+            result.generation,
+            removed=result.removed,
+            updated=result.updated,
+        )
+        if changed:
+            for path in result.removed:
+                self._items.pop(path, None)
+            if self._pending_scroll is None:
+                self._refresh_anchor = anchor
+
+        if self._watch_lost:
+            # The directory is back: the old monitor watched the inode that
+            # disappeared, so it must be re-attached to the path.
+            self._watch_lost = False
+            self._stop_watcher()
+            self._ensure_watcher()
+
+        self._schedule_watch_refresh()
+
+    def _on_refresh_error(self, error: BaseException) -> None:
+        self._refresh_in_flight = False
+        self._next_refresh_at = time.monotonic() + REFRESH_INTERVAL_MS / 1000
+        if self._closed:
+            return
+        self._report_refresh_error(
+            f"Не удалось обновить каталог: {self.location_label}",
+            str(error),
+        )
+        if self._watch_lost:
+            self._watch_lost = False
+            self._stop_watcher()
+            self._reset_watch_queue()
+            return
+        self._schedule_watch_refresh()
+
+    def _capture_anchor(self) -> ReadingPosition | None:
+        """Where the reader is now, before the model changes under the view."""
+        if not self._active:
+            return self._hidden_anchor
+        if self._pending_scroll is not None:
+            # A navigation restore owns the scroll; a patch must not cancel it.
+            return None
+
+        return self._active_view.reading_position()
+
+    def _report_watch_error(self, message: str, detail: str) -> None:
+        if self._watch_error_reported:
+            return
+        self._watch_error_reported = True
+        if self._on_watch_error is not None:
+            self._on_watch_error(self, message, detail)
+
+    def _report_refresh_error(self, message: str, detail: str) -> None:
+        if self._refresh_error_reported:
+            return
+        self._refresh_error_reported = True
+        _LOG.warning("%s: %s", message, detail)
+        if self._on_watch_error is not None:
+            self._on_watch_error(self, message, detail)
+
+    def _reset_watch_queue(self) -> None:
+        self._watch_paths.clear()
+        self._watch_reconcile = False
+        self._watch_full = False
+        self._watch_lost = False
+        self._cancel_refresh_timer()
 
     def _sections(self) -> tuple[Section, ...]:
         """The loaded listing as view sections, one per group of the strategy.
@@ -805,6 +1145,7 @@ class DirectoryTab:
             return False
 
         self._file_icons = mode
+        self._items.clear()
         self._schedule_refresh()
         return True
 
@@ -818,10 +1159,29 @@ class DirectoryTab:
             return False
 
         self._folder_icons = mode
+        self._items.clear()
         self._schedule_refresh()
         return True
 
     def _item(self, entry: Entry) -> ListingItem:
+        """The view item for ``entry``, reused while its fields are unchanged.
+
+        The scanner fills size and date by mutating the dirent entries during
+        the stat phase, and a refresh may replace an entry object. Comparing
+        the listing fields covers both: a patch that touches one row rebuilds
+        one item, not the whole listing (the difference on 50k is ~400 ms vs
+        a few ms).
+        """
+        stamp = _entry_stamp(entry)
+        cached = self._items.get(entry.path)
+        if cached is not None and cached[0] == stamp:
+            return cached[1]
+
+        item = self._build_item(entry)
+        self._items[entry.path] = (stamp, item)
+        return item
+
+    def _build_item(self, entry: Entry) -> ListingItem:
         # The folder and the executable keep their own cues: the folder is the
         # listing's landmark (its own setting decides the source), and the
         # ``>_`` marker says the file can run. Only plain files take the

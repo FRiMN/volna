@@ -240,6 +240,59 @@ class DirModel:
         self._flush_order()
         return removed
 
+    def apply_refresh(
+        self,
+        generation: int,
+        *,
+        removed: Iterable[str] = (),
+        updated: Iterable[Entry] = (),
+    ) -> tuple[str, ...]:
+        """Apply a re-read of the loaded directory without starting a scan.
+
+        The background watcher is a second producer next to the scanner, so
+        the same generation guard applies: a result read before a navigation
+        or a new scan is dropped. The state stays ``READY``: a refresh is not
+        a scan, and the tab must not show «Сканирование…» or blank the
+        listing. Identical entries are ignored; only real changes re-sort and
+        announce ``COUNTERS_CHANGED``/``ORDER_CHANGED``. Returns the paths that
+        actually changed, so a no-op refresh does not cause a render.
+        """
+        if generation != self._generation or self._state is not ScanState.READY:
+            return ()
+
+        targets = set(removed)
+        changed: list[str] = []
+        entries = list(self._entries)
+        if targets:
+            kept = [entry for entry in entries if entry.path not in targets]
+            if len(kept) != len(entries):
+                changed.extend(entry.path for entry in entries if entry.path in targets)
+            entries = kept
+
+        positions = {entry.path: index for index, entry in enumerate(entries)}
+        for entry in updated:
+            index = positions.get(entry.path)
+            if index is None:
+                positions[entry.path] = len(entries)
+                entries.append(entry)
+                changed.append(entry.path)
+                continue
+
+            previous = entries[index]
+            if previous.same_metadata(entry):
+                continue
+            entries[index] = entry
+            changed.append(entry.path)
+
+        if not changed:
+            return ()
+
+        self._entries = entries
+        self._recount()
+        self._emit(Event.COUNTERS_CHANGED, self._counters, self._generation)
+        self._flush_order()
+        return tuple(dict.fromkeys(changed))
+
     def _visible(self, entry: Entry) -> bool:
         return self.show_hidden or not entry.is_hidden
 

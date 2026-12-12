@@ -501,6 +501,47 @@ def test_devices_panel_marks_low_free_space_in_red(gtk_display) -> None:
     assert [label.has_css_class("is-low") for label in labels] == [False, True, False]
 
 
+def test_devices_panel_names_low_space_in_the_tooltip(gtk_display) -> None:
+    panel = _panel(lambda _path: None, low_space_threshold=20)
+    panel.show(_entries())
+
+    # The 15 GiB row sorted by path is /home; it is below the 20 GiB threshold.
+    tooltip = _by_class(panel.widget, "volna-device-row")[1].get_tooltip_markup()
+
+    assert "Мало места: свободно 15,0 ГиБ из 100,0 ГиБ" in tooltip
+    assert "Порог — не больше 20 ГиБ" in tooltip
+
+
+def test_devices_panel_tells_assistive_technology_about_low_space(
+    gtk_display, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gi.repository import Gtk
+
+    recorded: list[tuple[list[object], list[str]]] = []
+    original = Gtk.Button.update_property
+
+    def update_property(
+        button: object, properties: list[object], values: list[str]
+    ) -> None:
+        recorded.append((list(properties), list(values)))
+        original(button, properties, values)
+
+    monkeypatch.setattr(Gtk.Button, "update_property", update_property)
+
+    panel = _panel(lambda _path: None, low_space_threshold=20)
+    panel.show(_entries())
+
+    descriptions = [
+        values[1]
+        for properties, values in recorded
+        if Gtk.AccessibleProperty.DESCRIPTION in properties and len(values) > 1
+    ]
+    assert any(
+        description.startswith("/home.") and "Мало места" in description
+        for description in descriptions
+    )
+
+
 def test_devices_panel_scales_the_threshold_to_small_volumes(gtk_display) -> None:
     from volna.devices import DeviceEntry
 

@@ -291,11 +291,10 @@ class LowSpaceThreshold(IntEnum):
     @property
     def hint(self) -> str:
         """Explanation of what the choice means for the device list."""
-        if self is LowSpaceThreshold.TEN:
-            return "Свободно меньше 10 ГиБ — число красное. На томах меньше 10 ГиБ порог — 10 % ёмкости."
         return (
-            f"Свободно меньше {self.value} ГиБ — число красное. "
-            "На томах меньше порога — 10 % ёмкости."
+            "Число свободного места в списке «Устройства» краснеет, когда "
+            f"свободно не больше {self.value} ГиБ. Том ёмкостью не больше "
+            "порога сравнивается с 10 % своей ёмкости."
         )
 
     @classmethod
@@ -313,8 +312,8 @@ class LowSpaceThreshold(IntEnum):
 
 DEFAULT_LOW_SPACE_THRESHOLD = LowSpaceThreshold.TEN
 LOW_SPACE_THRESHOLDS = tuple(LowSpaceThreshold)
-# A volume smaller than the threshold compares against this share of capacity,
-# so a small card is not permanently red (panels/device-free-space).
+# A volume no larger than the threshold compares against this share of
+# capacity, so a small card is not permanently red (panels/device-free-space).
 _SMALL_VOLUME_SHARE = 0.10
 
 
@@ -325,9 +324,14 @@ def low_space_threshold_from_value(raw: object) -> LowSpaceThreshold:
 
 
 def is_low_space(free: int, total: int, gib: int) -> bool:
-    """Whether free space is low against a threshold given in GiB."""
+    """Whether free space is low against a threshold given in GiB.
+
+    A volume whose capacity does not exceed the threshold compares against 10 %
+    of its capacity. Without that branch a volume exactly at the threshold would
+    count its whole capacity as low, so it could never leave the red state.
+    """
     threshold = gib * 1024**3
-    effective = int(total * _SMALL_VOLUME_SHARE) if total < threshold else threshold
+    effective = int(total * _SMALL_VOLUME_SHARE) if total <= threshold else threshold
     return free <= effective
 
 

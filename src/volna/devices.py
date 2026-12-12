@@ -71,7 +71,7 @@ _PSEUDO_PREFIXES = (
 class DeviceEntry:
     """A mounted volume and how full it is.
 
-    ``usage`` is the used share as a percent (0..100) and drives the bar;
+    ``usage`` is the used share as a percent (0..100) for the tooltip;
     ``used``/``free``/``total`` are bytes for the tooltip. ``device`` is the
     backing node (``/dev/nvme0n1p5``) and ``fstype`` its filesystem type; both
     are empty when ``/proc/mounts`` had nothing usable. ``readonly`` is the

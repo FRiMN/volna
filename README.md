@@ -49,7 +49,7 @@ Ubuntu 22.04 (GTK 4.6) не поддерживаются; Ubuntu 22.04 — ещ�
 ```bash
 uv sync
 uv run invoke venv    # окружение с системными пакетами: PyGObject ставится из системы
-uv run invoke deps    # gir1.2-gtk-4.0 + gir1.2-graphene-1.0 (нужен sudo)
+uv run invoke deps    # GIR-типелибы GTK4, Xvfb и libXtst для тестов (нужен sudo)
 uv run volna          # главное окно
 ```
 
@@ -62,7 +62,7 @@ uv run volna --screenshot .tmp/volna.png
 ## Разработка
 
 ```bash
-uv run pytest       # тесты: 4 worker-а pytest-xdist, module-scoped
+uv run pytest       # тесты: 4 worker-а pytest-xdist, module-scoped; виджетные — под Xvfb
 uv run pytest -n0   # последовательно: отладка или одиночный тест
 uv run ruff check   # линт
 uv run ruff format  # форматирование

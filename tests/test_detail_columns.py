@@ -18,6 +18,7 @@ pytest.importorskip("gi")
 
 from volna.display import (  # noqa: E402
     DATE_MIN_WIDTH,
+    DEFAULT_LOW_SPACE_THRESHOLD,
     SIZE_MAX_WIDTH,
     SIZE_MIN_WIDTH,
     ColumnWidths,
@@ -305,6 +306,7 @@ class _RecordingStore:
         theme: Theme,
         file_icons: bool = True,
         folder_icons: bool = True,
+        low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
         places: PlacesState | None = None,
     ) -> bool:
         self.saved.append((view, columns, panels, theme))

@@ -49,6 +49,7 @@ from .bookmarks import BookmarkBook  # noqa: E402
 from .bookmarks_store import BookmarkStore, MemoryBookmarkStore  # noqa: E402
 from .core import Event, ScanState  # noqa: E402
 from .devices import Mount, free_space, mount_for  # noqa: E402
+from .devices_watch import DeviceWatcher  # noqa: E402
 from .display import (  # noqa: E402
     BOTTOM_MAX_HEIGHT,
     BOTTOM_MIN_HEIGHT,
@@ -1443,6 +1444,17 @@ class MainWindow(Gtk.ApplicationWindow):
         )
         self._show_status_note(text)
 
+    def _on_volumes_changed(self) -> None:
+        """The mount table changed: rebuild the rows that show volumes."""
+        self._places_section.refresh_devices()
+        self._sections["devices"].refresh(self._active_tab)
+
+    def _device_error(self, message: str) -> None:
+        """The mount table is unreadable: the page is empty, the journal says why."""
+        self._journal.record(
+            Level.WARNING, "devices", message, "/proc/mounts недоступен для чтения"
+        )
+
     def _on_tab_navigated(self, tab: DirectoryTab) -> None:
         """Mirror a tab's new location in the toolbar (back/forward/up too)."""
         if tab is not self._active_tab:
@@ -2041,10 +2053,24 @@ class MainWindow(Gtk.ApplicationWindow):
                 self._files_section,
                 self._bookmarks_section,
                 HistorySection(self._on_history_select),
-                DevicesSection(self._on_device_select),
+                DevicesSection(self._on_device_select, on_error=self._device_error),
                 self._network_section,
             )
         }
+
+        # A volume that appears or goes away refreshes the rows that show the
+        # mount table (design/decisions/panels/devices-live-update.md). The
+        # watcher owns the event and coalesces the burst; the window refreshes
+        # the section and the «Места» group, including hidden ones, so opening
+        # the panel never shows a stale list.
+        self._devices_watch = DeviceWatcher(self._on_volumes_changed)
+        if not self._devices_watch.available:
+            self._journal.record(
+                Level.WARNING,
+                "devices",
+                "Живое обновление томов недоступно",
+                self._devices_watch.problem,
+            )
 
         self._left_stack = Gtk.Stack()
         self._left_stack.set_vexpand(True)
@@ -3496,6 +3522,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _on_close_request(self, *_args: object) -> bool:
         self._closing = True
+        self._devices_watch.close()
         for section in self._sections.values():
             section.close()
 

@@ -138,6 +138,14 @@ class PlacesSection(LeftSection):
         self._groups["bookmarks"] = bookmark_rows(self._bookmarks.items)
         self.panel.show(self._state, self._groups)
 
+    def refresh_devices(self) -> None:
+        """A volume appeared or went away: only the «Устройства» group changed."""
+        if not self._state.is_group_enabled("devices"):
+            return
+
+        self._groups["devices"] = device_rows()
+        self.panel.show(self._state, self._groups)
+
     def set_state(self, state: PlacesState) -> None:
         self._state = state
         self.refresh(None)
@@ -318,16 +326,36 @@ class HistorySection(LeftSection):
 
 
 class DevicesSection(LeftSection):
-    """Mounted volumes and their usage."""
+    """Mounted volumes and their usage.
+
+    The window rebuilds the page when the mount table changes (the watcher owns
+    the event, design/decisions/panels/devices-live-update.md), so this section
+    only reads the table. An unreadable table empties the page and is reported
+    once per failure streak, not on every refresh (R-DEGRADE).
+    """
 
     follows_tab = True
 
-    def __init__(self, on_select: Callable[[Path], None]) -> None:
+    def __init__(
+        self,
+        on_select: Callable[[Path], None],
+        *,
+        on_error: Callable[[str], None] | None = None,
+    ) -> None:
         self.panel = DevicesPanel(on_select)
+        self._on_error = on_error
+        self._reported_error = ""
         super().__init__("devices", self.panel.widget)
 
     def refresh(self, _tab: DirectoryTab | None) -> None:
-        self.panel.show(read_devices())
+        found = read_devices()
+        self.panel.show(found.entries)
+        if found.error and found.error != self._reported_error:
+            self._reported_error = found.error
+            if self._on_error is not None:
+                self._on_error(found.error)
+        elif not found.error:
+            self._reported_error = ""
 
 
 class NetworkSection(LeftSection):

@@ -25,7 +25,11 @@ from .bookmarks_panel import BookmarksPanel  # noqa: E402
 from .bookmarks_store import BookmarkStore  # noqa: E402
 from .devices import read_devices  # noqa: E402
 from .devices_panel import DevicesPanel  # noqa: E402
-from .display import LEFT_SECTIONS, PlacesState  # noqa: E402
+from .display import (  # noqa: E402
+    DEFAULT_LOW_SPACE_THRESHOLD,
+    LEFT_SECTIONS,
+    PlacesState,
+)
 from .files_panel import FilesPanel  # noqa: E402
 from .history import recent_visits  # noqa: E402
 from .history_panel import HistoryPanel  # noqa: E402
@@ -322,8 +326,12 @@ class DevicesSection(LeftSection):
 
     follows_tab = True
 
-    def __init__(self, on_select: Callable[[Path], None]) -> None:
-        self.panel = DevicesPanel(on_select)
+    def __init__(
+        self,
+        on_select: Callable[[Path], None],
+        low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
+    ) -> None:
+        self.panel = DevicesPanel(on_select, low_space_threshold=low_space_gib)
         super().__init__("devices", self.panel.widget)
 
     def refresh(self, _tab: DirectoryTab | None) -> None:

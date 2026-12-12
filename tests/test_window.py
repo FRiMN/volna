@@ -19,10 +19,12 @@ from volna.display import (  # noqa: E402
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
     DEFAULT_THEME,
+    LOW_SPACE_THRESHOLDS,
     THEMES,
     THEMES_BY_ID,
     FileIcons,
     FolderIcons,
+    LowSpaceThreshold,
     PlacesState,
 )
 from volna.places import Place  # noqa: E402
@@ -2970,6 +2972,48 @@ def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) ->
         # «Тёмная» is our own palette: there is no source to attribute.
         source = _by_class(settings, "volna-theme-source")[0]
         assert not source.get_visible()
+    finally:
+        _close(window)
+
+
+def test_low_space_threshold_is_configurable_and_reaches_the_device_list(
+    gtk_display, tmp_path: Path
+) -> None:
+    """The settings choice persists and repaints the device rows immediately."""
+    from volna.display import MemoryViewSettingsStore
+
+    store = MemoryViewSettingsStore()
+    window = _main_window(tmp_path, settings_store=store)
+    try:
+        window.present()
+        _pump_seconds(0.1)
+
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+        settings = window._settings_window
+        assert settings is not None
+        select = settings._low_space_select
+        assert [row_mode.value for row_mode in select.rows.values()] == [
+            threshold.value for threshold in LOW_SPACE_THRESHOLDS
+        ]
+        assert select.value.get_text() == LowSpaceThreshold.TEN.label
+
+        _choose_mode(select, LowSpaceThreshold.FIFTY)
+        _pump_seconds(0.1)
+        assert window._low_space_gib == 50
+        assert store.load().low_space_gib == 50
+        assert select.value.get_text() == LowSpaceThreshold.FIFTY.label
+
+        devices = window._sections["devices"].panel
+        assert devices._low_space_threshold == 50
+
+        # Reopening the settings window shows the stored choice.
+        window._settings_window.close()
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+        assert window._settings_window._low_space_select.value.get_text() == (
+            LowSpaceThreshold.FIFTY.label
+        )
     finally:
         _close(window)
 

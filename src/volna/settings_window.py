@@ -27,10 +27,13 @@ from gi.repository import Gtk  # noqa: E402
 from .display import (  # noqa: E402
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
+    DEFAULT_LOW_SPACE_THRESHOLD,
     DEFAULT_THEME,
+    LOW_SPACE_THRESHOLDS,
     THEMES,
     FileIcons,
     FolderIcons,
+    LowSpaceThreshold,
     PlacesState,
     Theme,
 )
@@ -189,6 +192,8 @@ class SettingsWindow(Gtk.Window):
         on_file_icons_change: Callable[[FileIcons], None] | None = None,
         folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
         on_folder_icons_change: Callable[[FolderIcons], None] | None = None,
+        low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
+        on_low_space_change: Callable[[int], None] | None = None,
         places: Sequence[Place] = (),
         places_state: PlacesState | None = None,
         on_place_change: Callable[[str, bool], None] | None = None,
@@ -216,6 +221,8 @@ class SettingsWindow(Gtk.Window):
         self._on_file_icons_change = on_file_icons_change
         self._folder_icons = folder_icons
         self._on_folder_icons_change = on_folder_icons_change
+        self._low_space = LowSpaceThreshold(low_space_gib)
+        self._on_low_space_change = on_low_space_change
         self._places = tuple(places)
         self._places_state = places_state if places_state is not None else PlacesState()
         self._on_place_change = on_place_change
@@ -245,6 +252,7 @@ class SettingsWindow(Gtk.Window):
                 self._theme_section(),
                 self._file_icons_section(),
                 self._folder_icons_section(),
+                self._low_space_section(),
             ),
             "appearance",
             "Оформление",
@@ -344,6 +352,19 @@ class SettingsWindow(Gtk.Window):
             on_change=self._folder_icons_chosen,
         )
         section.append(self._folder_icons_select.widget)
+        return section
+
+    def _low_space_section(self) -> Gtk.Widget:
+        """«Порог свободного места»: when the device number turns red."""
+        section = self._section("Порог свободного места")
+        self._low_space_select = _ModeSelect(
+            title="Порог свободного места",
+            items=LOW_SPACE_THRESHOLDS,
+            current=self._low_space,
+            marker="volna-low-space-select",
+            on_change=self._low_space_chosen,
+        )
+        section.append(self._low_space_select.widget)
         return section
 
     def _places_section(self) -> Gtk.Widget:
@@ -467,6 +488,11 @@ class SettingsWindow(Gtk.Window):
         self._folder_icons = mode
         if self._on_folder_icons_change is not None:
             self._on_folder_icons_change(mode)
+
+    def _low_space_chosen(self, threshold: LowSpaceThreshold) -> None:
+        self._low_space = threshold
+        if self._on_low_space_change is not None:
+            self._on_low_space_change(int(threshold.value))
 
     def _theme_menu_widget(self) -> Gtk.Widget:
         """The select field and its popover list of palettes."""
@@ -635,6 +661,7 @@ class SettingsWindow(Gtk.Window):
         file_icons: FileIcons | None = None,
         folder_icons: FolderIcons | None = None,
         places: PlacesState | None = None,
+        low_space_gib: int | None = None,
     ) -> None:
         """Show an outside change: the palette, the icon modes and the places."""
         if theme is not self._theme:
@@ -648,6 +675,10 @@ class SettingsWindow(Gtk.Window):
         if folder_icons is not None and folder_icons != self._folder_icons:
             self._folder_icons = folder_icons
             self._folder_icons_select.sync(folder_icons)
+
+        if low_space_gib is not None and low_space_gib != int(self._low_space.value):
+            self._low_space = LowSpaceThreshold(low_space_gib)
+            self._low_space_select.sync(self._low_space)
 
         if places is not None:
             self._sync_places(places)

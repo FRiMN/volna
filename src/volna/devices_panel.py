@@ -19,13 +19,10 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk, Pango  # noqa: E402
 
 from .devices import DeviceEntry  # noqa: E402
+from .display.settings import DEFAULT_LOW_SPACE_THRESHOLD, is_low_space  # noqa: E402
 from .glyph import icon  # noqa: E402
 from .size import px  # noqa: E402
 from .views.format import format_size  # noqa: E402
-
-# The usage bar: 3 px tall, the design's salmon fill over a dark track.
-_BAR_WIDTH = px(72)
-_BAR_HEIGHT = px(3)
 
 
 def _summary(device: DeviceEntry) -> list[str]:
@@ -43,14 +40,22 @@ def _summary(device: DeviceEntry) -> list[str]:
 
 
 class DevicesPanel:
-    """Rows of mounted volumes, each with a usage bar.
+    """Rows of mounted volumes, each with the free space as a number.
 
     ``on_select`` receives the path of the row the user clicked; the window
-    navigates the active tab there.
+    navigates the active tab there. ``low_space_threshold`` is in GiB: a volume
+    whose capacity is below it uses 10 % of its capacity instead, so small cards
+    are not permanently red.
     """
 
-    def __init__(self, on_select: Callable[[Path], None]) -> None:
+    def __init__(
+        self,
+        on_select: Callable[[Path], None],
+        *,
+        low_space_threshold: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
+    ) -> None:
         self._on_select = on_select
+        self._low_space_threshold = low_space_threshold
         self._rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self._rows.add_css_class("volna-device-rows")
 
@@ -70,6 +75,10 @@ class DevicesPanel:
 
         for device in sorted(devices, key=lambda entry: entry.path):
             self._rows.append(self._row(device))
+
+    def set_low_space_threshold(self, gib: int) -> None:
+        """Change the red threshold; the next refresh repaints the rows."""
+        self._low_space_threshold = gib
 
     def _row(self, device: DeviceEntry) -> Gtk.Button:
         summary = _summary(device)
@@ -95,26 +104,17 @@ class DevicesPanel:
         name.set_hexpand(True)
         content.append(name)
 
-        content.append(self._bar(device.usage))
+        free = Gtk.Label(label=format_size(device.free), xalign=1.0)
+        free.add_css_class("volna-device-free-space")
+        free.set_valign(Gtk.Align.CENTER)
+        if is_low_space(device.free, device.total, self._low_space_threshold):
+            free.add_css_class("is-low")
+        content.append(free)
+
         row.set_child(content)
         row.connect("clicked", self._on_row_clicked, device.path)
 
         return row
-
-    def _bar(self, usage: float) -> Gtk.Box:
-        track = Gtk.Box()
-        track.add_css_class("volna-device-bar")
-        track.set_size_request(_BAR_WIDTH, _BAR_HEIGHT)
-        track.set_valign(Gtk.Align.CENTER)
-
-        fill = Gtk.Box()
-        fill.add_css_class("volna-device-bar-fill")
-        fill.set_valign(Gtk.Align.CENTER)
-        fill.set_hexpand(False)
-        fill.set_size_request(max(1, int(_BAR_WIDTH * usage / 100)), _BAR_HEIGHT)
-        track.append(fill)
-
-        return track
 
     def _on_row_clicked(self, _row: Gtk.Button, path: Path) -> None:
         self._on_select(path)

@@ -23,6 +23,7 @@ from .places import PlacesState
 from .settings import (
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
+    DEFAULT_LOW_SPACE_THRESHOLD,
     DEFAULT_THEME,
     FileIcons,
     FolderIcons,
@@ -30,6 +31,7 @@ from .settings import (
     ViewSettings,
     file_icons_from_value,
     folder_icons_from_value,
+    low_space_threshold_from_value,
     theme_from_value,
 )
 
@@ -87,6 +89,9 @@ class SettingsDocument:
     # «Иконки папок»: our blue folder or the desktop's (folder-icons decision).
     # Independent of the file mode: the folder is the listing's landmark.
     folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS
+    # «Свободно<N>»: the GiB threshold at which a device row's free space
+    # turns red, chosen in the settings window (panels/device-free-space).
+    low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value
     issues: tuple[str, ...] = ()
 
 
@@ -101,11 +106,12 @@ class ViewSettingsStore(Protocol):
         theme: Theme,
         file_icons: FileIcons = DEFAULT_FILE_ICONS,
         folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
+        low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
         places: PlacesState | None = None,
     ) -> bool:
         """Persist the last view, the column widths, the panel layout, the
-        theme, the file-icon switches and the hidden places; ``False`` means
-        the caller stays in memory."""
+        theme, both icon modes, the device threshold and the hidden places;
+        ``False`` means the caller stays in memory."""
         ...
 
 
@@ -121,6 +127,7 @@ class MemoryViewSettingsStore:
         theme: Theme = DEFAULT_THEME,
         file_icons: FileIcons = DEFAULT_FILE_ICONS,
         folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
+        low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
         places: PlacesState | None = None,
         issues: tuple[str, ...] = (),
     ) -> None:
@@ -130,6 +137,7 @@ class MemoryViewSettingsStore:
         self._theme = theme
         self._file_icons = file_icons
         self._folder_icons = folder_icons
+        self._low_space_gib = low_space_gib
         self._places = places if places is not None else PlacesState()
         self._issues = issues
 
@@ -141,6 +149,7 @@ class MemoryViewSettingsStore:
             theme=self._theme,
             file_icons=self._file_icons,
             folder_icons=self._folder_icons,
+            low_space_gib=self._low_space_gib,
             places=self._places,
             issues=self._issues,
         )
@@ -153,6 +162,7 @@ class MemoryViewSettingsStore:
         theme: Theme,
         file_icons: FileIcons = DEFAULT_FILE_ICONS,
         folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
+        low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
         places: PlacesState | None = None,
     ) -> bool:
         self._view = view
@@ -161,6 +171,7 @@ class MemoryViewSettingsStore:
         self._theme = theme
         self._file_icons = file_icons
         self._folder_icons = folder_icons
+        self._low_space_gib = low_space_gib
         self._places = places if places is not None else PlacesState()
         return True
 
@@ -204,6 +215,7 @@ class JsonViewSettingsStore:
         theme: Theme,
         file_icons: FileIcons = DEFAULT_FILE_ICONS,
         folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
+        low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
         places: PlacesState | None = None,
     ) -> bool:
         if self._read_only:
@@ -217,6 +229,7 @@ class JsonViewSettingsStore:
             theme,
             file_icons,
             folder_icons,
+            low_space_gib,
             places if places is not None else PlacesState(),
         )
         if payload == self._last_payload:
@@ -263,6 +276,7 @@ class JsonViewSettingsStore:
         theme = theme_from_value(raw.get("theme"))
         file_icons = file_icons_from_value(raw.get("file_icons"))
         folder_icons = folder_icons_from_value(raw.get("folder_icons"))
+        low_space_gib = low_space_threshold_from_value(raw.get("low_space_gib")).value
         places = PlacesState.from_mapping(raw.get("places"))
         view_raw = raw.get("view")
         if not isinstance(view_raw, Mapping):
@@ -273,6 +287,7 @@ class JsonViewSettingsStore:
                 places=places,
                 file_icons=file_icons,
                 folder_icons=folder_icons,
+                low_space_gib=low_space_gib,
             )
 
         return SettingsDocument(
@@ -283,6 +298,7 @@ class JsonViewSettingsStore:
             places=places,
             file_icons=file_icons,
             folder_icons=folder_icons,
+            low_space_gib=low_space_gib,
         )
 
     def _write_atomically(self, payload: str) -> None:
@@ -314,6 +330,7 @@ def _encode(
     theme: Theme,
     file_icons: FileIcons,
     folder_icons: FolderIcons,
+    low_space_gib: int,
     places: PlacesState,
 ) -> str:
     document = {
@@ -321,6 +338,7 @@ def _encode(
         "theme": theme.id,
         "file_icons": file_icons.value,
         "folder_icons": folder_icons.value,
+        "low_space_gib": low_space_gib,
         "view": view.to_mapping(),
         "columns": columns.to_mapping(),
         "panels": panels.to_mapping(),

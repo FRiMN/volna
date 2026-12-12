@@ -650,19 +650,14 @@ popover.volna-menu > contents {
   font-size: 1em;
 }
 
-/* The 3 px usage bar: a dark track with a salmon fill up to the used share. */
-.volna-device-bar {
-  min-width: 5.1429em;
-  min-height: 0.2143em;
-  border-radius: 2px;
-  background-color: @volna_bar_track;
+/* Free space is the primary number in a device row; red marks the low threshold. */
+.volna-device-free-space {
+  color: inherit;
+  font-size: 1em;
 }
 
-.volna-device-bar-fill {
-  min-height: 0.2143em;
-  background-color: @volna_error;
-  background-image: none;
-  border: none;
+.volna-device-free-space.is-low {
+  color: @volna_error;
 }
 
 /* ---- left panel section «Сеть»: a row per mounted share or discovered

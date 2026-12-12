@@ -363,10 +363,10 @@ def _by_class(root: object, name: str) -> list[object]:
     return [widget for widget in _walk(root) if widget.has_css_class(name)]
 
 
-def _panel(on_select) -> object:
+def _panel(on_select, **kwargs) -> object:
     from volna.devices_panel import DevicesPanel
 
-    return DevicesPanel(on_select)
+    return DevicesPanel(on_select, **kwargs)
 
 
 def test_devices_panel_renders_a_row_per_device(gtk_display) -> None:
@@ -429,11 +429,45 @@ def test_devices_panel_tooltip_marks_a_read_only_mount() -> None:
     assert "Только чтение" in tooltip
 
 
-def test_devices_panel_shows_a_bar_per_device(gtk_display) -> None:
+def test_devices_panel_renders_no_usage_bar(gtk_display) -> None:
     panel = _panel(lambda _path: None)
     panel.show(_entries())
 
-    assert len(_by_class(panel.widget, "volna-device-bar")) == 3
+    assert _by_class(panel.widget, "volna-device-bar") == []
+
+
+def test_devices_panel_shows_free_space_next_to_the_name(gtk_display) -> None:
+    panel = _panel(lambda _path: None)
+    panel.show(_entries())
+
+    labels = [
+        label.get_text() for label in _by_class(panel.widget, "volna-device-free-space")
+    ]
+
+    assert labels == ["490,0 ГиБ", "15,0 ГиБ", "90,0 ГиБ"]
+
+
+def test_devices_panel_marks_low_free_space_in_red(gtk_display) -> None:
+    panel = _panel(lambda _path: None, low_space_threshold=20)
+    panel.show(_entries())
+
+    labels = _by_class(panel.widget, "volna-device-free-space")
+    assert [label.has_css_class("is-low") for label in labels] == [False, True, False]
+
+
+def test_devices_panel_scales_the_threshold_to_small_volumes(gtk_display) -> None:
+    from volna.devices import DeviceEntry
+
+    panel = _panel(lambda _path: None, low_space_threshold=10)
+    panel.show(
+        [
+            DeviceEntry(Path("/tiny"), "tiny", 50.0, 5, 5, 10),
+            DeviceEntry(Path("/big"), "big", 5.0, 5, 95, 100 * _GIB),
+        ]
+    )
+
+    labels = _by_class(panel.widget, "volna-device-free-space")
+    assert [label.has_css_class("is-low") for label in labels] == [True, False]
 
 
 def test_devices_panel_empty_renders_no_rows(gtk_display) -> None:

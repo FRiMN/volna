@@ -3980,12 +3980,14 @@ def test_a_delete_is_listed_in_the_operations_panel(
         assert row.operation.state is OperationState.RUNNING
         assert row._name.get_text() == "Удаление a.txt"
         assert row._status.get_text() == "В работе"
+        assert window._operations_tab.get_label() == "Операции (1)"
         assert not window._clear_ops_button.get_sensitive()
 
         release.set()
         assert _pump_until(lambda: row.operation.state is OperationState.DONE)
         assert row._status.get_text() == "В корзину"
         assert row._percent.get_text() == "100 %"
+        assert window._operations_tab.get_label() == "Операции"
         assert window._clear_ops_button.get_sensitive()
 
         window._clear_ops_button.emit("clicked")
@@ -4029,6 +4031,7 @@ def test_a_second_delete_waits_in_the_operations_queue(
         )
 
         assert _pump_until(lambda: len(window._operations_panel.rows) == 2)
+        assert window._operations_tab.get_label() == "Операции (2)"
         first, second = window._operations_panel.rows
         assert first.operation.state is OperationState.RUNNING
         assert second.operation.state is OperationState.QUEUED

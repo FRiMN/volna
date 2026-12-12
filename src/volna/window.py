@@ -2669,7 +2669,8 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._bottom_tab_buttons: dict[str, Gtk.Button] = {}
         tabs = hbox(0)
-        tabs.append(self._bottom_tab("Операции", "ops", active=True))
+        self._operations_tab = self._bottom_tab("Операции", "ops", active=True)
+        tabs.append(self._operations_tab)
         tabs.append(self._bottom_tab("Журнал", "journal"))
         header.set_start_widget(tabs)
 
@@ -2755,6 +2756,10 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _on_operations_changed(self, _kind: str, _operation: Operation | None) -> None:
         self._clear_ops_button.set_sensitive(self._operations.has_finished)
+        active = sum(
+            not operation.finished for operation in self._operations.operations()
+        )
+        self._operations_tab.set_label(f"Операции ({active})" if active else "Операции")
 
     def _operations_pane(self) -> Gtk.Widget:
         return self._operations_panel.widget

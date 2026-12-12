@@ -1775,7 +1775,6 @@ class MainWindow(Gtk.ApplicationWindow):
         center.append(self._header_band())
         center.append(self._hairline(strong=True))
         center.append(self._workspace())
-        center.append(self._bottom_splitter)
         center.append(self._bottom_window())
         self._bottom_splitter.attach(center)
         body.append(center)
@@ -2129,6 +2128,11 @@ class MainWindow(Gtk.ApplicationWindow):
 
         editor.append(editor_header)
         editor.append(self._stack)
+        # The bottom grip belongs to the editor column, not to the whole
+        # centre: the bottom window spans the full width under the left panel
+        # (spec 03 §3), so a full-width grip band would read as an empty gap
+        # between the panel and the bottom header (issue #61).
+        editor.append(self._bottom_splitter)
 
         workspace.append(self._left_revealer)
         workspace.append(self._left_splitter)

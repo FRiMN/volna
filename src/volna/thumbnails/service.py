@@ -273,7 +273,9 @@ class Thumbnailer:
         if pixbuf is None:
             return None
 
-        ready = Gdk.Texture.new_for_pixbuf(_square(pixbuf, device_px))
+        ready = Gdk.Texture.new_for_pixbuf(
+            _square(pixbuf, device_px, crop=media_kind(path) is not MediaKind.VIDEO)
+        )
         self._remember_square(key, ready)
         return ready
 
@@ -1098,7 +1100,9 @@ class Thumbnailer:
         if pixbuf is None:
             return False
 
-        texture = Gdk.Texture.new_for_pixbuf(_square(pixbuf, device_px))
+        texture = Gdk.Texture.new_for_pixbuf(
+            _square(pixbuf, device_px, crop=media_kind(key[0]) is not MediaKind.VIDEO)
+        )
         for ticket in tickets:
             if ticket.cancelled:
                 continue
@@ -1111,29 +1115,40 @@ class Thumbnailer:
         return False
 
 
-def _square(pixbuf: GdkPixbuf.Pixbuf, size: int) -> GdkPixbuf.Pixbuf:
-    """Fill a ``size`` square with ``pixbuf``, cropping the overflow.
+def _square(
+    pixbuf: GdkPixbuf.Pixbuf, size: int, *, crop: bool = True
+) -> GdkPixbuf.Pixbuf:
+    """Put ``pixbuf`` in a ``size`` square, optionally cropping overflow.
 
-    A portrait video at the 48 px column slot used to be a 22x48 strip inside a
-    transparent square: it read as a broken preview rather than a thumbnail.
-    Filling and centre-cropping keeps the slot's geometry and gives the tile a
-    picture; the source in the cache still keeps its aspect for every consumer.
+    Still images use a centre crop so the icon slot is filled. Video frames
+    keep their full bounds: film perforation and other edge cues are part of
+    the frame, so losing them makes the preview misleading. The contain path
+    uses transparent padding while preserving the slot's fixed geometry.
     """
     width = max(1, pixbuf.get_width())
     height = max(1, pixbuf.get_height())
     if width == size and height == size:
         return pixbuf
 
-    scale = max(size / width, size / height)
-    scaled_width = max(size, round(width * scale))
-    scaled_height = max(size, round(height * scale))
+    scale = (
+        max(size / width, size / height) if crop else min(size / width, size / height)
+    )
+    scaled_width = max(1, round(width * scale))
+    scaled_height = max(1, round(height * scale))
     scaled = pixbuf.scale_simple(
         scaled_width, scaled_height, GdkPixbuf.InterpType.BILINEAR
     )
+    if crop:
+        x = max(0, (scaled_width - size) // 2)
+        y = max(0, (scaled_height - size) // 2)
+        return scaled.new_subpixbuf(x, y, size, size)
 
-    x = max(0, (scaled_width - size) // 2)
-    y = max(0, (scaled_height - size) // 2)
-    return scaled.new_subpixbuf(x, y, size, size)
+    square = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, size, size)
+    square.fill(0)
+    square_x = (size - scaled_width) // 2
+    square_y = (size - scaled_height) // 2
+    scaled.copy_area(0, 0, scaled_width, scaled_height, square, square_x, square_y)
+    return square
 
 
 def _encode(pixbuf: GdkPixbuf.Pixbuf, uri: str, mtime: float) -> bytes | None:

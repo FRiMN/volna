@@ -81,25 +81,41 @@ def read_volumes(monitor: Gio.VolumeMonitor | None = None) -> list[RemovableVolu
     return found
 
 
+def find_volume(
+    volume_id: str, monitor: Gio.VolumeMonitor | None = None
+) -> RemovableVolume | None:
+    """The unmounted removable volume named ``volume_id``, if it is still attached."""
+    for volume in read_volumes(monitor):
+        if volume.id == volume_id:
+            return volume
+
+    return None
+
+
 def mount_volume(
     volume_id: str,
     operation: Gio.MountOperation,
     on_done: Callable[[Path | None, str], None],
     *,
+    cancellable: Gio.Cancellable | None = None,
     monitor: Gio.VolumeMonitor | None = None,
 ) -> None:
     """Mount ``volume_id`` and report the local root path, or why there is none.
 
     ``on_done`` runs on the main context of ``operation``: ``(path, "")`` on
     success, ``(None, message)`` otherwise. :data:`MOUNT_CANCELLED` marks a
-    closed credential dialog, which is not an error to journal.
+    cancelled mount — a closed credential dialog or :meth:`close` of the
+    window — which is not an error to journal. ``cancellable`` lets the
+    «Операции» row stop a mount that takes too long.
     """
     volume = _find(volume_id, monitor)
     if volume is None:
         on_done(None, "Том больше не подключён")
         return
 
-    volume.mount(Gio.MountMountFlags.NONE, operation, None, _mounted, volume, on_done)
+    volume.mount(
+        Gio.MountMountFlags.NONE, operation, cancellable, _mounted, volume, on_done
+    )
 
 
 def _mounted(

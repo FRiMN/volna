@@ -106,15 +106,25 @@ def _place_row_named(window: object, name: str):
     raise AssertionError(f"no «Места» group row named {name!r}")
 
 
-def _patch_mount(monkeypatch) -> list[tuple[str, object, object]]:
+def _patch_mount(monkeypatch, volumes=()) -> list[tuple[object, ...]]:
     """Record volume mounts instead of calling udisks from a widget test."""
     import volna.window as window_module
 
-    calls: list[tuple[str, object, object]] = []
+    calls: list[tuple[object, ...]] = []
 
-    def mount(volume_id: str, operation: object, on_done: object) -> None:
-        calls.append((volume_id, operation, on_done))
+    def find(volume_id: str):
+        return next((volume for volume in volumes if volume.id == volume_id), None)
 
+    def mount(
+        volume_id: str,
+        operation: object,
+        on_done: object,
+        *,
+        cancellable: object = None,
+    ) -> None:
+        calls.append((volume_id, operation, on_done, cancellable))
+
+    monkeypatch.setattr(window_module, "find_volume", find)
     monkeypatch.setattr(window_module, "mount_volume", mount)
     return calls
 
@@ -1450,7 +1460,7 @@ def test_an_unmounted_volume_mounts_and_opens_from_the_devices_section(
     volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
     monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
     monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
-    calls = _patch_mount(monkeypatch)
+    calls = _patch_mount(monkeypatch, [volume])
 
     window = _main_window(tmp_path)
     try:
@@ -1468,6 +1478,10 @@ def test_an_unmounted_volume_mounts_and_opens_from_the_devices_section(
 
         assert window._active_tab.path == target
         assert window._volume_operation is None
+        operation = window._operations.operations()[-1]
+        assert operation.state.value == "done"
+        assert operation.status == "Подключено"
+        assert operation.detail == str(target)
     finally:
         _close(window)
 
@@ -1482,7 +1496,7 @@ def test_an_unmounted_volume_mounts_and_opens_from_the_places_group(
     volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
     monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
     monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
-    calls = _patch_mount(monkeypatch)
+    calls = _patch_mount(monkeypatch, [volume])
 
     window = _main_window(tmp_path)
     try:
@@ -1507,13 +1521,10 @@ def test_a_cancelled_volume_mount_is_a_note_not_an_error(
     from volna.devices import DeviceList
     from volna.volumes import MOUNT_CANCELLED, RemovableVolume
 
+    volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
     monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
-    monkeypatch.setattr(
-        sections_mod,
-        "read_volumes",
-        lambda: [RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")],
-    )
-    calls = _patch_mount(monkeypatch)
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    calls = _patch_mount(monkeypatch, [volume])
 
     window = _main_window(tmp_path)
     try:
@@ -1522,6 +1533,10 @@ def test_a_cancelled_volume_mount_is_a_note_not_an_error(
         calls[0][2](None, MOUNT_CANCELLED)
 
         assert _status_text(window) == MOUNT_CANCELLED
+        operation = window._operations.operations()[-1]
+        assert operation.state.value == "cancelled"
+        assert operation.status == "Отменено"
+        assert window._volume_mount is None
         assert not [
             event
             for event in window._journal.events()
@@ -1538,13 +1553,10 @@ def test_a_failed_volume_mount_reaches_the_journal(
     from volna.devices import DeviceList
     from volna.volumes import RemovableVolume
 
+    volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
     monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
-    monkeypatch.setattr(
-        sections_mod,
-        "read_volumes",
-        lambda: [RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")],
-    )
-    calls = _patch_mount(monkeypatch)
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    calls = _patch_mount(monkeypatch, [volume])
 
     window = _main_window(tmp_path)
     try:
@@ -1560,6 +1572,70 @@ def test_a_failed_volume_mount_reaches_the_journal(
         ]
         assert len(events) == 1
         assert events[0].level.value == "error"
+        operation = window._operations.operations()[-1]
+        assert operation.state.value == "failed"
+        assert operation.status == "Не удалось"
+        assert "нет прав" in operation.detail
+    finally:
+        _close(window)
+
+
+def test_mounting_a_volume_is_a_running_operation(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import sections as sections_mod
+    from volna.devices import DeviceList
+    from volna.volumes import RemovableVolume
+
+    volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    _patch_mount(monkeypatch, [volume])
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _unmounted_device_rows(window)[0].emit("clicked")
+
+        operation = window._operations.operations()[-1]
+        assert operation.title == "Подключение: stick"
+        assert operation.state.value == "running"
+        assert operation.status == "Ожидание ответа"
+        assert operation.total == 0
+        assert operation.percent_text == "—"
+        assert operation.cancel is not None
+        assert _status_text(window) == "Подключение: stick…"
+    finally:
+        _close(window)
+
+
+def test_the_mount_operation_cancels_the_gio_mount(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import sections as sections_mod
+    from volna.devices import DeviceList
+    from volna.volumes import RemovableVolume
+
+    volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    calls = _patch_mount(monkeypatch, [volume])
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _unmounted_device_rows(window)[0].emit("clicked")
+
+        operation = window._operations.operations()[-1]
+        cancellable = calls[0][3]
+        assert cancellable is not None
+        assert not cancellable.is_cancelled()
+
+        operation.cancel()
+
+        assert cancellable.is_cancelled()
+        assert operation.status == "Отмена…"
+        assert _status_text(window) == "Подключение: stick…"
     finally:
         _close(window)
 

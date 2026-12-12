@@ -134,7 +134,7 @@ from .view_panel.preset_dialogs import (  # noqa: E402
 from .view_panel.presets import PresetsSection  # noqa: E402
 from .views.format import format_counters, format_size  # noqa: E402
 from .views.item import ListingItem  # noqa: E402
-from .volumes import MOUNT_CANCELLED, mount_volume  # noqa: E402
+from .volumes import MOUNT_CANCELLED, find_volume, mount_volume  # noqa: E402
 from .watching import WatchFactory  # noqa: E402
 from .widgets import (  # noqa: E402
     dismiss_on_outside_click,
@@ -559,8 +559,12 @@ class MainWindow(Gtk.ApplicationWindow):
         self._trash_refresh_timeout: int | None = None
         self._closing = False
         # The operation owns the credential dialog of a volume being mounted;
-        # keep the Python wrapper alive until its callback has run.
+        # keep the Python wrapper alive until its callback has run. The mount
+        # itself is one row of «Операции», and its cancellable is its stop hook
+        # (design/decisions/panels/operations-mount.md).
         self._volume_operation: Gtk.MountOperation | None = None
+        self._volume_mount: Operation | None = None
+        self._volume_cancellable: Gio.Cancellable | None = None
         self._trash_note: str | None = None
         self._journal = journal or Journal(MemoryJournalStore())
         self._preset_store = preset_store or MemoryPresetStore()
@@ -1460,23 +1464,76 @@ class MainWindow(Gtk.ApplicationWindow):
         )
 
     def _mount_volume(self, volume_id: str) -> None:
-        """Mount an attached volume; the click already chose it, so no prompt.
+        """Start mounting a volume as one row of «Операции», not a silent click.
 
-        The credential dialog of an encrypted volume belongs to the operation
-        the mount takes. One mount runs at a time: a second click while the
-        first dialog is open is ignored, otherwise two operations would race
-        for the same row.
+        ``GVolume.mount`` is asynchronous, but a slow udisks response used to
+        look like a dead click: the row now says what the mount waits for and
+        its ✕ cancels it through a ``Gio.Cancellable``. The click already chose
+        the volume, so an encrypted one only asks for its password in the
+        operation dialog. One mount runs at a time.
         """
-        if self._volume_operation is not None:
+        if self._volume_mount is not None:
+            self._show_status_note("Дождитесь завершения подключения")
             return
 
+        volume = find_volume(volume_id)
+        if volume is None:
+            self._show_status_note("Том больше не подключён")
+            return
+
+        detail = " · ".join(part for part in (volume.drive, volume.device) if part)
+        operation = self._operations.add(
+            "drive",
+            f"Подключение: {volume.label}",
+            total=0,
+            detail=detail,
+            cancel=self._cancel_volume_mount,
+        )
+        self._operations.start(operation.id)
+        self._operations.status(operation.id, "Ожидание ответа")
+
+        self._volume_mount = operation
+        self._volume_cancellable = Gio.Cancellable()
         self._volume_operation = Gtk.MountOperation(parent=self)
-        mount_volume(volume_id, self._volume_operation, self._on_volume_mounted)
+        self._volume_operation.connect("reply", self._on_mount_reply)
+        mount_volume(
+            volume_id,
+            self._volume_operation,
+            self._on_volume_mounted,
+            cancellable=self._volume_cancellable,
+        )
+        self._update_active_status()
+
+    def _on_mount_reply(
+        self, _operation: Gtk.MountOperation, reply: Gio.MountOperationResult
+    ) -> None:
+        """The credential dialog was answered: the mount itself is running."""
+        if self._volume_mount is None or reply != Gio.MountOperationResult.HANDLED:
+            return
+
+        self._operations.status(self._volume_mount.id, "Монтирование…")
+        self._update_active_status()
+
+    def _cancel_volume_mount(self) -> None:
+        """Stop a mount that waits too long; the callback reports «Отменено»."""
+        if self._volume_mount is None:
+            return
+
+        self._operations.status(self._volume_mount.id, "Отмена…")
+        if self._volume_cancellable is not None:
+            self._volume_cancellable.cancel()
+        self._update_active_status()
 
     def _on_volume_mounted(self, path: Path | None, error: str) -> None:
+        operation = self._volume_mount
+        self._volume_mount = None
+        self._volume_cancellable = None
         self._volume_operation = None
         if self._closing:
             return
+
+        if operation is not None:
+            self._finish_mount_operation(operation, path, error)
 
         if error:
             self._show_status_note(error)
@@ -1491,6 +1548,32 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._navigate_active_tab(path)
         self._on_volumes_changed()
+
+    def _finish_mount_operation(
+        self, operation: Operation, path: Path | None, error: str
+    ) -> None:
+        if error == MOUNT_CANCELLED:
+            self._operations.finish(
+                operation.id, OperationState.CANCELLED, status="Отменено"
+            )
+        elif error:
+            self._operations.finish(
+                operation.id, OperationState.FAILED, status="Не удалось", detail=error
+            )
+        elif path is None or not path.is_dir():
+            self._operations.finish(
+                operation.id,
+                OperationState.FAILED,
+                status="Не удалось",
+                detail="Том подключён, но локального пути нет",
+            )
+        else:
+            self._operations.finish(
+                operation.id,
+                OperationState.DONE,
+                status="Подключено",
+                detail=str(path),
+            )
 
     def _on_tab_navigated(self, tab: DirectoryTab) -> None:
         """Mirror a tab's new location in the toolbar (back/forward/up too)."""
@@ -3110,6 +3193,9 @@ class MainWindow(Gtk.ApplicationWindow):
         if self._trash_job is _TrashJob.EMPTY:
             self._status_label.set_text("Очистка…")
             return
+        if self._volume_mount is not None:
+            self._status_label.set_text(f"{self._volume_mount.title}…")
+            return
 
         if tab.model.state in (ScanState.READY, ScanState.ERROR):
             if self._file_note is not None:
@@ -3571,6 +3657,12 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _on_close_request(self, *_args: object) -> bool:
         self._closing = True
+        if self._volume_cancellable is not None:
+            # A mount that outlives the window is a child of nothing: stop it
+            # instead of leaving a D-Bus call running behind a dead UI.
+            self._volume_cancellable.cancel()
+        self._volume_cancellable = None
+        self._volume_mount = None
         self._volume_operation = None
         self._devices_watch.close()
         for section in self._sections.values():

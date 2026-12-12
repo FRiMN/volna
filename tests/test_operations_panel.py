@@ -155,3 +155,70 @@ def test_clearing_finished_rows_leaves_the_running_one(gtk_display) -> None:
         assert panel.widget.get_visible_child_name() == "empty"
     finally:
         parent.destroy()
+
+
+def test_a_cancellable_row_shows_a_stop_button(gtk_display) -> None:
+    stopped: list[bool] = []
+    book, panel, parent = _panel(gtk_display)
+    try:
+        operation = book.add(
+            "drive",
+            "Подключение: usb",
+            total=0,
+            cancel=lambda: stopped.append(True),
+        )
+        book.start(operation.id)
+        _pump()
+
+        row = panel.rows[0]
+        assert row._cancel.get_visible()
+
+        row._cancel.emit("clicked")
+
+        assert stopped == [True]
+        assert not row._cancel.get_sensitive()
+    finally:
+        parent.destroy()
+
+
+def test_a_plain_row_has_no_stop_button(gtk_display) -> None:
+    book, panel, parent = _panel(gtk_display)
+    try:
+        operation = book.add("trash", "Удаление a.txt", total=1)
+        book.start(operation.id)
+        _pump()
+
+        assert not panel.rows[0]._cancel.get_visible()
+    finally:
+        parent.destroy()
+
+
+def test_a_finished_row_hides_the_stop_button(gtk_display) -> None:
+    book, panel, parent = _panel(gtk_display)
+    try:
+        operation = book.add("drive", "Подключение: usb", total=0, cancel=lambda: None)
+        book.start(operation.id)
+        _pump()
+        assert panel.rows[0]._cancel.get_visible()
+
+        book.finish(operation.id, OperationState.CANCELLED, status="Отменено")
+        _pump()
+
+        row = panel.rows[0]
+        assert not row._cancel.get_visible()
+        assert row._status.get_text() == "Отменено"
+        assert "is-cancelled" in row.widget.get_css_classes()
+    finally:
+        parent.destroy()
+
+
+def test_an_operation_without_a_total_shows_a_dash(gtk_display) -> None:
+    book, panel, parent = _panel(gtk_display)
+    try:
+        operation = book.add("drive", "Подключение: usb", total=0)
+        book.start(operation.id)
+        _pump()
+
+        assert panel.rows[0]._percent.get_text() == "—"
+    finally:
+        parent.destroy()

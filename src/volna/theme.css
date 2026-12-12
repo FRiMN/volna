@@ -1193,6 +1193,16 @@ popover.volna-menu > contents {
   color: @volna_error;
 }
 
+.volna-op-row.is-cancelled .volna-op-status {
+  color: @volna_text_muted;
+}
+
+/* The per-row stop button of an operation that has one (a mount). */
+.volna-op-cancel:focus-visible {
+  outline: 1px solid @volna_accent;
+  outline-offset: -1px;
+}
+
 /* GtkProgressBar brings its own trough; keep only the design's 4 px track
    and colour the fill by the row's state. */
 .volna-op-bar,
@@ -1207,10 +1217,12 @@ popover.volna-menu > contents {
 
 .volna-op-bar trough {
   background-color: @volna_bar_track;
+  background-image: none;
 }
 
 .volna-op-bar progress {
   background-color: @volna_accent;
+  background-image: none;
 }
 
 .volna-op-row.is-queued .volna-op-bar progress {
@@ -1227,6 +1239,10 @@ popover.volna-menu > contents {
 
 .volna-op-row.is-failed .volna-op-bar progress {
   background-color: @volna_error;
+}
+
+.volna-op-row.is-cancelled .volna-op-bar progress {
+  background-color: @volna_text_muted;
 }
 
 /* ---- journal (bottom panel, tab «Журнал») ---------------------------- */

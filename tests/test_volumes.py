@@ -18,6 +18,7 @@ from gi.repository import Gio, GLib  # noqa: E402
 from volna.volumes import (  # noqa: E402
     MOUNT_CANCELLED,
     RemovableVolume,
+    find_volume,
     mount_volume,
     read_volumes,
 )
@@ -102,6 +103,7 @@ class _MountingVolume(_Volume):
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
         self.completion: tuple[object, object, object] | None = None
         self.error: GLib.Error | None = None
+        self.cancellable: object = None
 
     def mount(
         self,
@@ -112,6 +114,7 @@ class _MountingVolume(_Volume):
         volume: object,
         on_done: object,
     ) -> None:
+        self.cancellable = _cancellable
         self.completion = (callback, volume, on_done)
 
     def mount_finish(self, _result: object) -> bool:
@@ -272,6 +275,34 @@ def test_a_mount_without_a_local_path_is_reported() -> None:
     volume.complete(_Mount(None))
 
     assert done == [(None, "Том подключён, но локального пути нет")]
+
+
+def test_find_volume_names_an_attached_unmounted_volume() -> None:
+    volume = _Volume("usb", uuid="u-1", device="/dev/sdb1")
+
+    found = find_volume("u-1", _Monitor([volume]))
+
+    assert found is not None
+    assert found.label == "usb"
+
+
+def test_find_volume_returns_none_when_it_is_gone() -> None:
+    assert find_volume("u-1", _Monitor([])) is None
+
+
+def test_mount_hands_the_cancellable_to_gio() -> None:
+    volume = _MountingVolume("usb", uuid="u-1")
+    token = object()
+
+    mount_volume(
+        "u-1",
+        object(),  # type: ignore[arg-type]
+        lambda _path, _error: None,
+        cancellable=token,  # type: ignore[arg-type]
+        monitor=_Monitor([volume]),
+    )
+
+    assert volume.cancellable is token
 
 
 def test_a_vanished_volume_is_reported() -> None:

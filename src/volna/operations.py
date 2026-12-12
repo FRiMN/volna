@@ -24,10 +24,16 @@ class OperationState(Enum):
     DONE = "done"
     PARTIAL = "partial"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 _FINISHED = frozenset(
-    {OperationState.DONE, OperationState.PARTIAL, OperationState.FAILED}
+    {
+        OperationState.DONE,
+        OperationState.PARTIAL,
+        OperationState.FAILED,
+        OperationState.CANCELLED,
+    }
 )
 
 
@@ -37,8 +43,12 @@ class Operation:
 
     ``total`` and ``done`` are work items (deleted objects, later copied
     entries), not bytes: a progress bar needs a denominator the operation can
-    report without reading the whole tree first. ``status`` is the row's last
-    column and therefore a user-facing phrase, not an enum name.
+    report without reading the whole tree first. ``total == 0`` means the work
+    has no measurable items — a mount waits for udisks — and the row shows «—»
+    instead of a percentage. ``status`` is the row's last column and therefore
+    a user-facing phrase, not an enum name. ``cancel`` is the operation's own
+    stop hook when it has one (a mount is cancellable, a trash move is not);
+    the panel shows the ✕ only for those.
     """
 
     id: int
@@ -50,6 +60,7 @@ class Operation:
     status: str = "В очереди"
     rate: str = ""
     detail: str = ""
+    cancel: Callable[[], None] | None = None
 
     @property
     def finished(self) -> bool:
@@ -65,6 +76,10 @@ class Operation:
 
     @property
     def percent_text(self) -> str:
+        if self.state is OperationState.DONE:
+            return "100 %"
+        if self.total <= 0:
+            return "—"
         return f"{round(self.fraction * 100)} %"
 
 
@@ -99,6 +114,7 @@ class OperationBook:
         total: int,
         rate: str = "",
         detail: str = "",
+        cancel: Callable[[], None] | None = None,
     ) -> Operation:
         operation = Operation(
             id=self._next_id,
@@ -107,6 +123,7 @@ class OperationBook:
             total=max(0, total),
             rate=rate,
             detail=detail,
+            cancel=cancel,
         )
         self._next_id += 1
         self._operations.append(operation)
@@ -120,6 +137,15 @@ class OperationBook:
 
         operation.state = OperationState.RUNNING
         operation.status = "В работе"
+        self._notify("changed", operation)
+
+    def status(self, operation_id: int, status: str) -> None:
+        """Change the phrase of a running operation («Ожидание ответа» …)."""
+        operation = self._find(operation_id)
+        if operation is None or operation.state is not OperationState.RUNNING:
+            return
+
+        operation.status = status
         self._notify("changed", operation)
 
     def progress(self, operation_id: int, done: int) -> None:

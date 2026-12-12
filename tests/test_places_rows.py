@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from volna.bookmarks import Bookmark
-from volna.devices import DeviceEntry, Mount
+from volna.devices import DeviceEntry, DeviceList, Mount
 from volna.network import NetworkPlace
 from volna.places_rows import bookmark_rows, device_rows, network_rows
 
@@ -42,7 +42,9 @@ def test_device_rows_carry_the_volume_and_its_free_space(monkeypatch) -> None:
     import volna.places_rows as places_rows
 
     disk = Path("/mnt/disk")
-    monkeypatch.setattr(places_rows, "read_devices", lambda: [_device(disk, "disk")])
+    monkeypatch.setattr(
+        places_rows, "read_devices", lambda: DeviceList((_device(disk, "disk"),))
+    )
 
     rows = device_rows()
 
@@ -132,6 +134,6 @@ def test_a_failing_volume_monitor_keeps_the_system_mounts(monkeypatch) -> None:
 def test_an_empty_source_keeps_the_other_rows(monkeypatch) -> None:
     import volna.places_rows as places_rows
 
-    monkeypatch.setattr(places_rows, "read_devices", list)
+    monkeypatch.setattr(places_rows, "read_devices", lambda: DeviceList())
 
     assert device_rows() == ()

@@ -82,7 +82,7 @@ def _install_fs(
 def _read_devices():
     from volna.devices import read_devices
 
-    return read_devices()
+    return read_devices().entries
 
 
 def _names(entries: list) -> list[Path]:
@@ -166,6 +166,32 @@ def test_read_devices_skips_an_unreadable_mount(
     entries = _read_devices()
 
     assert _names(entries) == [Path("/")]
+
+
+def test_read_devices_reports_an_unreadable_mount_table(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import volna.devices as devices
+
+    monkeypatch.setattr(devices, "_mounts", lambda: None)
+
+    found = devices.read_devices()
+
+    assert found.entries == ()
+    assert "Не удалось прочитать" in found.error
+
+
+def test_read_devices_keeps_an_empty_table_without_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import volna.devices as devices
+
+    monkeypatch.setattr(devices, "_mounts", lambda: [])
+
+    found = devices.read_devices()
+
+    assert found.entries == ()
+    assert found.error == ""
 
 
 def test_read_devices_real_root_is_present() -> None:
@@ -266,6 +292,26 @@ def test_network_mounts_lists_the_remote_filesystems(
         "/home/nik/remote",
     ]
     assert [mount.readonly for mount in mounts] == [False, True, False]
+
+
+def test_network_mounts_are_empty_without_a_mount_table(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import volna.devices as devices
+
+    monkeypatch.setattr(devices, "_mounts", lambda: None)
+
+    assert devices.network_mounts() == []
+
+
+def test_mount_for_returns_none_without_a_mount_table(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import volna.devices as devices
+
+    monkeypatch.setattr(devices, "_mounts", lambda: None)
+
+    assert devices.mount_for(Path("/")) is None
 
 
 def test_mount_for_picks_the_longest_prefix(monkeypatch: pytest.MonkeyPatch) -> None:

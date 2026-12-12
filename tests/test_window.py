@@ -216,6 +216,28 @@ def _close(window: object) -> None:
     window.destroy()
 
 
+class _FakeMountMonitor:
+    """The mount-table monitor the window subscribes to, fired by the test."""
+
+    def __init__(self) -> None:
+        self.handlers: dict[int, object] = {}
+        self.disconnected: list[int] = []
+        self._next = 0
+
+    def connect(self, _signal: str, handler: object) -> int:
+        self._next += 1
+        self.handlers[self._next] = handler
+        return self._next
+
+    def disconnect(self, handler_id: int) -> None:
+        self.disconnected.append(handler_id)
+        self.handlers.pop(handler_id, None)
+
+    def emit(self) -> None:
+        for handler in list(self.handlers.values()):
+            handler(self)  # type: ignore[operator]
+
+
 def _status_text(window: object) -> str:
     return _by_class(window, "volna-status")[0].get_text()
 
@@ -1299,13 +1321,13 @@ def test_devices_section_lists_the_mounted_volumes(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
     from volna import sections as sections_mod
-    from volna.devices import DeviceEntry
+    from volna.devices import DeviceEntry, DeviceList
 
     home = DeviceEntry(Path("/home"), "home", 85.0, 85, 15, 100)
     target = tmp_path / "devtarget"
     target.mkdir()
     usb = DeviceEntry(target, "devtarget", 42.0, 42, 58, 100)
-    monkeypatch.setattr(sections_mod, "read_devices", lambda: [home, usb])
+    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList((home, usb)))
 
     window = _main_window(tmp_path)
     try:
@@ -1323,14 +1345,14 @@ def test_devices_row_click_navigates_the_active_tab(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
     from volna import sections as sections_mod
-    from volna.devices import DeviceEntry
+    from volna.devices import DeviceEntry, DeviceList
 
     target = tmp_path / "devtarget"
     target.mkdir()
     monkeypatch.setattr(
         sections_mod,
         "read_devices",
-        lambda: [DeviceEntry(target, "devtarget", 42.0, 42, 58, 100)],
+        lambda: DeviceList((DeviceEntry(target, "devtarget", 42.0, 42, 58, 100),)),
     )
 
     window = _main_window(tmp_path)
@@ -1341,6 +1363,96 @@ def test_devices_row_click_navigates_the_active_tab(
         _device_rows(window)[0].emit("clicked")
 
         assert window._active_tab.path == target
+    finally:
+        _close(window)
+
+
+def test_a_mount_event_updates_the_devices_section_and_the_places_group(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import devices_watch as watch_module
+    from volna import places_rows as rows_module
+    from volna import sections as sections_mod
+    from volna.devices import DeviceEntry, DeviceList
+
+    monitor = _FakeMountMonitor()
+    monkeypatch.setattr(watch_module, "_platform_monitor", lambda: monitor)
+
+    home = DeviceEntry(Path("/home"), "home", 85.0, 85, 15, 100)
+    usb = DeviceEntry(tmp_path / "usb", "usb", 42.0, 42, 58, 100)
+    volumes = [home]
+    monkeypatch.setattr(
+        sections_mod, "read_devices", lambda: DeviceList(tuple(volumes))
+    )
+    monkeypatch.setattr(rows_module, "read_devices", lambda: DeviceList(tuple(volumes)))
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        assert _device_names(window) == ["home"]
+        assert "home" in _place_group_names(window)
+
+        volumes.append(usb)
+        monitor.emit()
+        assert _pump_until(lambda: _device_names(window) == ["home", "usb"])
+        assert "usb" in _place_group_names(window)
+
+        volumes.remove(usb)
+        monitor.emit()
+        assert _pump_until(lambda: _device_names(window) == ["home"])
+        assert "usb" not in _place_group_names(window)
+    finally:
+        _close(window)
+
+    assert monitor.disconnected
+
+
+def test_an_unreadable_mount_table_reaches_the_journal_once(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import sections as sections_mod
+    from volna.devices import DeviceList
+
+    monkeypatch.setattr(
+        sections_mod,
+        "read_devices",
+        lambda: DeviceList(error="Не удалось прочитать список томов"),
+    )
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        window._sections["devices"].refresh(None)
+        window._sections["devices"].refresh(None)
+
+        assert _device_rows(window) == []
+        events = [
+            event for event in window._journal.events() if event.source == "devices"
+        ]
+        assert len(events) == 1
+        assert "Не удалось прочитать" in events[0].message
+        assert "/proc/mounts" in events[0].detail
+        assert events[0].level.value == "warning"
+    finally:
+        _close(window)
+
+
+def test_a_missing_mount_monitor_reaches_the_journal(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    from volna import devices_watch as watch_module
+
+    monkeypatch.setattr(watch_module, "_platform_monitor", lambda: None)
+
+    window = _main_window(tmp_path)
+    try:
+        events = [
+            event for event in window._journal.events() if event.source == "devices"
+        ]
+        assert len(events) == 1
+        assert "обновление" in events[0].message
+        assert events[0].detail
     finally:
         _close(window)
 

@@ -47,7 +47,7 @@ def device_rows() -> tuple[Place, ...]:
                 f"из {format_size(device.total)}"
             ),
         )
-        for device in read_devices()
+        for device in read_devices().entries
     )
 
 

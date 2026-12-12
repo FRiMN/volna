@@ -17,6 +17,7 @@ from gi.repository import Gio, GLib  # noqa: E402
 
 from volna.volumes import (  # noqa: E402
     MOUNT_CANCELLED,
+    STOP_CANCELLED,
     UNMOUNT_CANCELLED,
     RemovableVolume,
     find_mounted_volume,
@@ -24,6 +25,8 @@ from volna.volumes import (  # noqa: E402
     mount_volume,
     read_mounted_volumes,
     read_volumes,
+    stop_drive,
+    stoppable_drive_mounts,
     unmount_volume,
 )
 
@@ -31,15 +34,61 @@ _GIO = Gio.io_error_quark()
 
 
 class _Drive:
-    def __init__(self, name: str = "USB disk", *, removable: bool = True) -> None:
+    def __init__(
+        self,
+        name: str = "USB disk",
+        *,
+        removable: bool = True,
+        can_stop: bool = True,
+    ) -> None:
         self._name = name
         self._removable = removable
+        self._can_stop = can_stop
+        self.volumes: list[_Volume] = []
 
     def get_name(self) -> str:
         return self._name
 
     def is_removable(self) -> bool:
         return self._removable
+
+    def can_stop(self) -> bool:
+        return self._can_stop
+
+    def get_volumes(self) -> list[_Volume]:
+        return list(self.volumes)
+
+
+class _StoppingDrive(_Drive):
+    """A drive that records the stop request so the test can finish it."""
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        self.completion: tuple[object, object, object] | None = None
+        self.error: GLib.Error | None = None
+        self.cancellable: object = None
+
+    def stop(
+        self,
+        _flags: object,
+        _operation: object,
+        cancellable: object,
+        callback: object,
+        drive: object,
+        on_done: object,
+    ) -> None:
+        self.cancellable = cancellable
+        self.completion = (callback, drive, on_done)
+
+    def stop_finish(self, _result: object) -> bool:
+        if self.error is not None:
+            raise self.error
+        return True
+
+    def complete(self) -> None:
+        assert self.completion is not None
+        callback, drive, on_done = self.completion
+        callback(self, None, drive, on_done)  # type: ignore[operator]
 
 
 class _Root:
@@ -358,6 +407,95 @@ def test_find_mounted_volume_matches_the_mount_point() -> None:
 
     assert find_mounted_volume(Path("/media/frimn/archive6"), monitor) is not None
     assert find_mounted_volume(Path("/media/frimn/other"), monitor) is None
+
+
+def test_a_mounted_drive_reports_whether_it_can_be_stopped() -> None:
+    drive = _Drive(can_stop=True)
+    volume = _Volume("usb", mount=_Mount(Path("/media/usb")), uuid="u-1", drive=drive)
+    drive.volumes = [volume]
+
+    rows = read_mounted_volumes(_Monitor([volume]))
+
+    assert [(row.path, row.can_stop) for row in rows] == [(Path("/media/usb"), True)]
+
+
+def test_a_drive_that_cannot_stop_is_not_reported_as_stoppable() -> None:
+    drive = _Drive(can_stop=False)
+    volume = _Volume("disk", mount=_Mount(Path("/media/disk")), uuid="d-1", drive=drive)
+    drive.volumes = [volume]
+
+    rows = read_mounted_volumes(_Monitor([volume]))
+
+    assert rows[0].can_stop is False
+
+
+def test_a_stoppable_drive_lists_every_mounted_volume() -> None:
+    drive = _Drive("Seagate", can_stop=True)
+    first = _Volume("one", mount=_Mount(Path("/media/one")), uuid="1", drive=drive)
+    second = _Volume("two", mount=_Mount(Path("/media/two")), uuid="2", drive=drive)
+    drive.volumes = [first, second]
+
+    target = stoppable_drive_mounts(Path("/media/one"), _Monitor([first, second]))
+
+    assert target == ("Seagate", (Path("/media/one"), Path("/media/two")))
+
+
+def test_a_drive_without_stop_has_no_target() -> None:
+    drive = _Drive(can_stop=False)
+    volume = _Volume("disk", mount=_Mount(Path("/media/disk")), uuid="d-1", drive=drive)
+    drive.volumes = [volume]
+
+    assert stoppable_drive_mounts(Path("/media/disk"), _Monitor([volume])) is None
+
+
+def test_stop_drive_reports_success() -> None:
+    drive = _StoppingDrive("USB", can_stop=True)
+    volume = _Volume("usb", mount=_Mount(Path("/media/usb")), uuid="u-1", drive=drive)
+    drive.volumes = [volume]
+    done: list[str] = []
+
+    stop_drive(Path("/media/usb"), object(), done.append, monitor=_Monitor([volume]))  # type: ignore[arg-type]
+    drive.complete()
+
+    assert done == [""]
+
+
+def test_a_cancelled_stop_is_not_an_error() -> None:
+    drive = _StoppingDrive("USB", can_stop=True)
+    volume = _Volume("usb", mount=_Mount(Path("/media/usb")), uuid="u-1", drive=drive)
+    drive.volumes = [volume]
+    drive.error = _gio_error(Gio.IOErrorEnum.CANCELLED, "cancelled")
+    done: list[str] = []
+
+    stop_drive(Path("/media/usb"), object(), done.append, monitor=_Monitor([volume]))  # type: ignore[arg-type]
+    drive.complete()
+
+    assert done == [STOP_CANCELLED]
+
+
+def test_a_failed_stop_names_the_drive_and_the_reason() -> None:
+    drive = _StoppingDrive("USB", can_stop=True)
+    volume = _Volume("usb", mount=_Mount(Path("/media/usb")), uuid="u-1", drive=drive)
+    drive.volumes = [volume]
+    drive.error = _gio_error(Gio.IOErrorEnum.BUSY, "device is busy")
+    done: list[str] = []
+
+    stop_drive(Path("/media/usb"), object(), done.append, monitor=_Monitor([volume]))  # type: ignore[arg-type]
+    drive.complete()
+
+    assert done and "Не удалось извлечь «USB»" in done[0]
+    assert "device is busy" in done[0]
+
+
+def test_a_drive_that_cannot_stop_is_reported() -> None:
+    drive = _Drive("SATA", can_stop=False)
+    volume = _Volume("disk", mount=_Mount(Path("/media/disk")), uuid="d-1", drive=drive)
+    drive.volumes = [volume]
+    done: list[str] = []
+
+    stop_drive(Path("/media/disk"), object(), done.append, monitor=_Monitor([volume]))  # type: ignore[arg-type]
+
+    assert done == ["Диск не поддерживает безопасное извлечение"]
 
 
 def test_unmount_reports_success() -> None:

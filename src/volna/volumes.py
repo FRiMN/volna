@@ -36,6 +36,9 @@ MOUNT_CANCELLED = "Подключение отменено"
 #: What the user sees when an unmount was stopped before udisks finished.
 UNMOUNT_CANCELLED = "Отмонтирование отменено"
 
+#: What the user sees when a drive stop was cancelled before udisks finished.
+STOP_CANCELLED = "Извлечение отменено"
+
 #: The volume monitor signals that can add, remove or change a row. Mount
 #: events are not here: the mount table has its own monitor (devices_watch).
 VOLUME_SIGNALS = (
@@ -62,6 +65,7 @@ class MountedVolume:
     label: str
     drive: str = ""
     device: str = ""
+    can_stop: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,6 +203,79 @@ def _unmounted(
     on_done("")
 
 
+def stoppable_drive_mounts(
+    path: Path, monitor: Gio.VolumeMonitor | None = None
+) -> tuple[str, tuple[Path, ...]] | None:
+    """The drive name and every mount point of the drive holding ``path``.
+
+    ``None`` means the volume is not mounted, has no drive, or the drive does
+    not support ``GDrive.stop`` (an internal disk cannot be powered off this
+    way). The mount points are what a tab may have to leave after the stop.
+    """
+    volume = _find_mounted_by_path(path, monitor)
+    if volume is None:
+        return None
+
+    drive = volume.get_drive()
+    if drive is None or not drive.can_stop():
+        return None
+
+    paths: list[Path] = []
+    for candidate in drive.get_volumes():
+        mount_path = _mount_path(candidate)
+        if mount_path is not None:
+            paths.append(mount_path)
+
+    return (drive.get_name() or "", tuple(paths) if paths else (path,))
+
+
+def stop_drive(
+    path: Path,
+    operation: Gio.MountOperation,
+    on_done: Callable[[str], None],
+    *,
+    cancellable: Gio.Cancellable | None = None,
+    monitor: Gio.VolumeMonitor | None = None,
+) -> None:
+    """Unmount every volume of the drive at ``path`` and power it off.
+
+    This is the safe-removal action for a USB drive: ``GDrive.stop`` flushes
+    and unmounts all its filesystems and then cuts the drive's power, so the
+    cable can be pulled. A busy drive refuses; there is no ``FORCE``.
+    """
+    volume = _find_mounted_by_path(path, monitor)
+    if volume is None:
+        on_done("Том уже отключён")
+        return
+
+    drive = volume.get_drive()
+    if drive is None or not drive.can_stop():
+        on_done("Диск не поддерживает безопасное извлечение")
+        return
+
+    drive.stop(
+        Gio.MountUnmountFlags.NONE, operation, cancellable, _stopped, drive, on_done
+    )
+
+
+def _stopped(
+    drive: Gio.Drive,
+    result: Gio.AsyncResult,
+    target: Gio.Drive,
+    on_done: Callable[[str], None],
+) -> None:
+    try:
+        drive.stop_finish(result)
+    except GLib.Error as exc:
+        if exc.matches(Gio.io_error_quark(), Gio.IOErrorEnum.CANCELLED):
+            on_done(STOP_CANCELLED)
+        else:
+            on_done(f"Не удалось извлечь «{target.get_name()}»: {_message(exc)}")
+        return
+
+    on_done("")
+
+
 def find_volume(
     volume_id: str, monitor: Gio.VolumeMonitor | None = None
 ) -> RemovableVolume | None:
@@ -298,6 +375,16 @@ def _find_mounted(
     return None
 
 
+def _find_mounted_by_path(
+    path: Path, monitor: Gio.VolumeMonitor | None
+) -> Gio.Volume | None:
+    for volume in _volumes(monitor) or ():
+        if _mount_path(volume) == path:
+            return volume
+
+    return None
+
+
 def _mounted_entry(volume: Gio.Volume, path: Path) -> MountedVolume | None:
     device = volume.get_identifier(Gio.VOLUME_IDENTIFIER_KIND_UNIX_DEVICE) or ""
     label = volume.get_name() or (Path(device).name if device else "")
@@ -312,6 +399,7 @@ def _mounted_entry(volume: Gio.Volume, path: Path) -> MountedVolume | None:
         label=label,
         drive=drive.get_name() if drive is not None else "",
         device=device,
+        can_stop=drive.can_stop() if drive is not None else False,
     )
 
 

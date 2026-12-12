@@ -409,10 +409,10 @@ def _by_class(root: object, name: str) -> list[object]:
     return [widget for widget in _walk(root) if widget.has_css_class(name)]
 
 
-def _panel(on_select, on_mount=None) -> object:
+def _panel(on_select, on_mount=None, on_unmount=None, on_stop=None) -> object:
     from volna.devices_panel import DevicesPanel
 
-    return DevicesPanel(on_select, on_mount)
+    return DevicesPanel(on_select, on_mount, on_unmount, on_stop)
 
 
 def test_devices_panel_renders_a_row_per_device(gtk_display) -> None:

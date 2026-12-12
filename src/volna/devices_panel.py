@@ -26,8 +26,6 @@ from .views.format import format_size  # noqa: E402
 from .volumes import RemovableVolume  # noqa: E402
 from .widgets import dismiss_on_outside_click  # noqa: E402
 
-_UNMOUNT_HINT = "Правый клик — отмонтировать"
-
 # The usage bar: 3 px tall, the design's salmon fill over a dark track.
 _BAR_WIDTH = px(72)
 _BAR_HEIGHT = px(3)
@@ -63,8 +61,10 @@ class DevicesPanel:
     ``on_select`` receives the path of a mounted row and the window navigates
     the active tab there; ``on_mount`` receives the id of an attached volume
     that has no mount point yet and mounts it; ``on_unmount`` receives the
-    mount point of a row whose volume can be unmounted (design/decisions/
-    panels/devices-unmount.md), offered through the row's context menu.
+    mount point of a row whose volume can be unmounted; ``on_stop`` receives
+    it for a drive that can be safely removed (design/decisions/
+    panels/devices-unmount.md, panels/devices-safely-remove.md). Both actions
+    live in the row's context menu, each with its own tooltip.
     """
 
     def __init__(
@@ -72,11 +72,14 @@ class DevicesPanel:
         on_select: Callable[[Path], None],
         on_mount: Callable[[str], None] | None = None,
         on_unmount: Callable[[Path], None] | None = None,
+        on_stop: Callable[[Path], None] | None = None,
     ) -> None:
         self._on_select = on_select
         self._on_mount = on_mount
         self._on_unmount = on_unmount
+        self._on_stop = on_stop
         self._unmountable: Set[Path] = frozenset()
+        self._stoppable: Set[Path] = frozenset()
         self._menu: Gtk.Popover | None = None
         self._rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self._rows.add_css_class("volna-device-rows")
@@ -93,17 +96,20 @@ class DevicesPanel:
         volumes: Sequence[RemovableVolume] = (),
         *,
         unmountable: Set[Path] = frozenset(),
+        stoppable: Set[Path] = frozenset(),
     ) -> None:
         """Render mounted ``devices``, then attached unmounted ``volumes``.
 
         The mounted rows come first and are sorted by mount point; an empty
-        list renders nothing, not an empty state. ``unmountable`` names the
-        mount points whose context menu offers «Отмонтировать».
+        list renders nothing, not an empty state. ``unmountable`` and
+        ``stoppable`` name the mount points whose context menu offers
+        «Отмонтировать» and «Безопасно извлечь».
         """
         # A rebuild while a row menu is open would leave it anchored to a row
         # that is no longer in the list.
         self._close_menu()
         self._unmountable = frozenset(unmountable)
+        self._stoppable = frozenset(stoppable)
 
         child = self._rows.get_first_child()
         while child is not None:
@@ -122,8 +128,14 @@ class DevicesPanel:
     def _row(self, device: DeviceEntry) -> Gtk.Button:
         summary = _summary(device)
         unmountable = self._on_unmount is not None and device.path in self._unmountable
+        stoppable = self._on_stop is not None and device.path in self._stoppable
+        hints = []
         if unmountable:
-            summary = [*summary, _UNMOUNT_HINT]
+            hints.append("отмонтировать")
+        if stoppable:
+            hints.append("безопасно извлечь")
+        if hints:
+            summary = [*summary, "Правый клик — " + " или ".join(hints)]
         row = Gtk.Button()
         row.add_css_class("volna-device-row")
         row.set_halign(Gtk.Align.FILL)
@@ -149,7 +161,7 @@ class DevicesPanel:
         content.append(self._bar(device.usage))
         row.set_child(content)
         row.connect("clicked", self._on_row_clicked, device.path)
-        if unmountable:
+        if unmountable or stoppable:
             gesture = Gtk.GestureClick()
             gesture.set_button(3)
             gesture.connect("pressed", self._on_right_click, row, device.path)
@@ -174,7 +186,9 @@ class DevicesPanel:
     def _open_menu(
         self, row: Gtk.Widget, path: Path, x: float = 0.0, y: float = 0.0
     ) -> None:
-        if self._on_unmount is None or path not in self._unmountable:
+        unmount = self._on_unmount if path in self._unmountable else None
+        stop = self._on_stop if path in self._stoppable else None
+        if unmount is None and stop is None:
             return
 
         self._close_menu()
@@ -192,24 +206,42 @@ class DevicesPanel:
 
         items = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
         items.add_css_class("volna-menu-box")
-        items.append(
-            self._menu_item(
-                "Отмонтировать",
-                lambda: self._on_unmount(path),  # type: ignore[misc]
+        if unmount is not None:
+            items.append(
+                self._menu_item(
+                    "Отмонтировать",
+                    "Освободить том. Диск останется подключённым.",
+                    lambda: unmount(path),
+                )
             )
-        )
+        if stop is not None:
+            items.append(
+                self._menu_item(
+                    "Безопасно извлечь",
+                    "Отмонтировать все тома привода и снять питание. "
+                    "После этого диск можно отключить.",
+                    lambda: stop(path),
+                )
+            )
         popover.set_child(items)
         popover.connect("closed", self._on_menu_closed)
 
         self._menu = popover
         popover.popup()
 
-    def _menu_item(self, text: str, callback: Callable[[], None]) -> Gtk.Button:
+    def _menu_item(
+        self, text: str, tooltip: str, callback: Callable[[], None]
+    ) -> Gtk.Button:
         button = Gtk.Button()
         button.add_css_class("volna-menu-item")
         label = Gtk.Label(label=text, xalign=0.0)
         label.add_css_class("volna-menu-label")
         button.set_child(label)
+        button.set_tooltip_text(tooltip)
+        button.update_property(
+            [Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+            [text, tooltip],
+        )
         button.connect("clicked", lambda _button: self._activate_menu(callback))
 
         return button

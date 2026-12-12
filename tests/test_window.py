@@ -1663,7 +1663,7 @@ def test_the_mount_operation_cancels_the_gio_mount(
         _close(window)
 
 
-def _unmount_rig(monkeypatch, tmp_path: Path):
+def _unmount_rig(monkeypatch, tmp_path: Path, *, can_stop: bool = False):
     """A mounted USB-like volume plus a window-independent mount record."""
     from volna import sections as sections_mod
     from volna.devices import DeviceEntry, DeviceList
@@ -1672,12 +1672,38 @@ def _unmount_rig(monkeypatch, tmp_path: Path):
     usb = tmp_path / "usb"
     usb.mkdir()
     entry = DeviceEntry(usb, "usb", 42.0, 42, 58, 100)
-    mounted = MountedVolume(usb, "u-1", "usb", "USB disk", "/dev/sdb1")
+    mounted = MountedVolume(
+        usb, "u-1", "usb", "USB disk", "/dev/sdb1", can_stop=can_stop
+    )
     monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList((entry,)))
     monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
     monkeypatch.setattr(sections_mod, "read_mounted_volumes", lambda: [mounted])
     calls = _patch_unmount(monkeypatch, [mounted])
     return usb, mounted, calls
+
+
+def _patch_stop(monkeypatch, drive_name: str, paths) -> list[tuple[object, ...]]:
+    """Record drive stops instead of powering off a device in a widget test."""
+    import volna.window as window_module
+
+    calls: list[tuple[object, ...]] = []
+    monkeypatch.setattr(
+        window_module,
+        "stoppable_drive_mounts",
+        lambda _path: (drive_name, tuple(paths)),
+    )
+
+    def stop(
+        path: Path,
+        operation: object,
+        on_done: object,
+        *,
+        cancellable: object = None,
+    ) -> None:
+        calls.append((path, operation, on_done, cancellable))
+
+    monkeypatch.setattr(window_module, "stop_drive", stop)
+    return calls
 
 
 def _open_unmount_menu(window, path: Path) -> list[object]:
@@ -1730,6 +1756,93 @@ def test_a_row_without_a_volume_has_no_unmount_menu(
         panel._open_menu(row, tmp_path / "not-mounted")
 
         assert panel._menu is None
+    finally:
+        _close(window)
+
+
+def test_the_safe_remove_item_stops_the_drive(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    usb, _mounted, _ = _unmount_rig(monkeypatch, tmp_path, can_stop=True)
+    stop_calls = _patch_stop(monkeypatch, "USB disk", [usb])
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        row = _by_class(window, "volna-device-row")[0]
+        assert "безопасно извлечь" in row.get_tooltip_markup()
+
+        items = _open_unmount_menu(window, usb)
+        texts = [_by_class(item, "volna-menu-label")[0].get_text() for item in items]
+        assert texts == ["Отмонтировать", "Безопасно извлечь"]
+        assert "останется подключённым" in items[0].get_tooltip_text()
+        assert "снять питание" in items[1].get_tooltip_text()
+
+        items[1].emit("clicked")
+
+        assert [call[0] for call in stop_calls] == [usb]
+        operation = window._operations.operations()[-1]
+        assert operation.title == "Извлечение: USB disk"
+        assert operation.state.value == "running"
+        assert operation.cancel is not None
+        assert _status_text(window) == "Извлечение: USB disk…"
+    finally:
+        _close(window)
+
+
+def test_a_stopped_drive_moves_the_tab_out_of_any_of_its_mounts(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    second = tmp_path / "usb2"
+    second.mkdir()
+    usb, _mounted, _ = _unmount_rig(monkeypatch, tmp_path, can_stop=True)
+    stop_calls = _patch_stop(monkeypatch, "USB disk", [usb, second])
+
+    window = _main_window(tmp_path)
+    try:
+        window._navigate_active_tab(second)
+        _pump_seconds(0.1)
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        _open_unmount_menu(window, usb)[1].emit("clicked")
+
+        stop_calls[0][2]("")
+
+        assert window._active_tab.path == tmp_path
+        operation = window._operations.operations()[-1]
+        assert operation.state.value == "done"
+        assert operation.status == "Извлечено"
+        assert str(usb) in operation.detail
+        assert str(second) in operation.detail
+    finally:
+        _close(window)
+
+
+def test_a_failed_drive_stop_reaches_the_journal(
+    gtk_display, monkeypatch, tmp_path: Path
+) -> None:
+    usb, _mounted, _ = _unmount_rig(monkeypatch, tmp_path, can_stop=True)
+    stop_calls = _patch_stop(monkeypatch, "USB disk", [usb])
+
+    window = _main_window(tmp_path)
+    try:
+        window._devices_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        _open_unmount_menu(window, usb)[1].emit("clicked")
+
+        stop_calls[0][2]("Не удалось извлечь «USB disk»: device is busy")
+
+        operation = window._operations.operations()[-1]
+        assert operation.state.value == "failed"
+        assert operation.status == "Не удалось"
+        assert "device is busy" in operation.detail
+        events = [
+            event
+            for event in window._journal.events()
+            if event.source == "devices" and "device is busy" in event.message
+        ]
+        assert len(events) == 1
     finally:
         _close(window)
 

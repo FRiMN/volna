@@ -136,10 +136,13 @@ from .views.format import format_counters, format_size  # noqa: E402
 from .views.item import ListingItem  # noqa: E402
 from .volumes import (  # noqa: E402
     MOUNT_CANCELLED,
+    STOP_CANCELLED,
     UNMOUNT_CANCELLED,
     find_mounted_volume,
     find_volume,
     mount_volume,
+    stop_drive,
+    stoppable_drive_mounts,
     unmount_volume,
 )
 from .watching import WatchFactory  # noqa: E402
@@ -574,6 +577,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._volume_cancellable: Gio.Cancellable | None = None
         self._volume_reply_status = ""
         self._volume_unmount_path: Path | None = None
+        self._volume_stop_paths: tuple[Path, ...] = ()
         self._trash_note: str | None = None
         self._journal = journal or Journal(MemoryJournalStore())
         self._preset_store = preset_store or MemoryPresetStore()
@@ -1532,6 +1536,36 @@ class MainWindow(Gtk.ApplicationWindow):
         )
         self._update_active_status()
 
+    def _stop_drive(self, path: Path) -> None:
+        """Unmount every volume of the drive at ``path`` and cut its power.
+
+        This is what a USB drive needs before the cable is pulled; ``stop``
+        also fails on a busy drive, and there is no force. The operation row
+        and the status bar work exactly like the mount and unmount ones.
+        """
+        if self._volume_job_busy():
+            return
+
+        target = stoppable_drive_mounts(path)
+        if target is None:
+            self._show_status_note("Диск не поддерживает безопасное извлечение")
+            return
+
+        drive_name, mount_paths = target
+        self._start_volume_job(
+            f"Извлечение: {drive_name or Path(path).name}",
+            "Все тома привода",
+            reply_status="Извлечение…",
+        )
+        self._volume_stop_paths = mount_paths
+        stop_drive(
+            path,
+            self._volume_operation,
+            self._on_drive_stopped,
+            cancellable=self._volume_cancellable,
+        )
+        self._update_active_status()
+
     def _volume_job_busy(self) -> bool:
         if self._volume_job is None:
             return False
@@ -1551,6 +1585,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._operations.status(operation.id, "Ожидание ответа")
         self._volume_job = operation
         self._volume_reply_status = reply_status
+        self._volume_stop_paths = ()
         self._volume_cancellable = Gio.Cancellable()
         self._volume_operation = Gtk.MountOperation(parent=self)
         self._volume_operation.connect("reply", self._on_mount_reply)
@@ -1600,6 +1635,47 @@ class MainWindow(Gtk.ApplicationWindow):
         self._navigate_active_tab(path)
         self._on_volumes_changed()
 
+    def _on_drive_stopped(self, error: str) -> None:
+        operation = self._volume_job
+        mount_paths = self._volume_stop_paths
+        self._volume_job = None
+        self._volume_cancellable = None
+        self._volume_operation = None
+        self._volume_stop_paths = ()
+        if self._closing:
+            return
+
+        if operation is not None:
+            if error == STOP_CANCELLED:
+                self._operations.finish(
+                    operation.id, OperationState.CANCELLED, status="Отменено"
+                )
+            elif error:
+                self._operations.finish(
+                    operation.id,
+                    OperationState.FAILED,
+                    status="Не удалось",
+                    detail=error,
+                )
+            else:
+                self._operations.finish(
+                    operation.id,
+                    OperationState.DONE,
+                    status="Извлечено",
+                    detail=", ".join(str(path) for path in mount_paths),
+                )
+
+        if error:
+            self._show_status_note(error)
+            if error != STOP_CANCELLED:
+                self._journal.record(Level.ERROR, "devices", error)
+            return
+
+        for mount_path in mount_paths:
+            self._leave_unmounted(mount_path)
+        self._on_volumes_changed()
+        self._update_active_status()
+
     def _on_volume_unmounted(self, error: str) -> None:
         operation = self._volume_job
         mount_path = self._volume_unmount_path
@@ -1607,6 +1683,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._volume_cancellable = None
         self._volume_operation = None
         self._volume_unmount_path = None
+        self._volume_stop_paths = ()
         if self._closing:
             return
 
@@ -2288,6 +2365,7 @@ class MainWindow(Gtk.ApplicationWindow):
                     self._on_device_select,
                     on_mount=self._mount_volume,
                     on_unmount=self._unmount_volume,
+                    on_stop=self._stop_drive,
                     on_error=self._device_error,
                 ),
                 self._network_section,
@@ -3775,6 +3853,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._volume_cancellable = None
         self._volume_job = None
         self._volume_unmount_path = None
+        self._volume_stop_paths = ()
         self._volume_operation = None
         self._devices_watch.close()
         for section in self._sections.values():

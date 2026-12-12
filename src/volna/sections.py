@@ -351,9 +351,10 @@ class DevicesSection(LeftSection):
         *,
         on_mount: Callable[[str], None] | None = None,
         on_unmount: Callable[[Path], None] | None = None,
+        on_stop: Callable[[Path], None] | None = None,
         on_error: Callable[[str], None] | None = None,
     ) -> None:
-        self.panel = DevicesPanel(on_select, on_mount, on_unmount)
+        self.panel = DevicesPanel(on_select, on_mount, on_unmount, on_stop)
         self._on_error = on_error
         self._reported_error = ""
         super().__init__("devices", self.panel.widget)
@@ -368,6 +369,7 @@ class DevicesSection(LeftSection):
             found.entries,
             read_volumes(),
             unmountable={volume.path for volume in mounted},
+            stoppable={volume.path for volume in mounted if volume.can_stop},
         )
         if found.error and found.error != self._reported_error:
             self._reported_error = found.error

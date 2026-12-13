@@ -111,12 +111,11 @@ def _listing_is_painted(window: object) -> bool:
 
 
 def _window(path: Path, settings: ViewSettings):
-    from volna.window import MainWindow
+    from volna.window import MainWindow, WindowServices, WindowSnapshot
 
     return MainWindow(
-        start_path=path,
-        initial_settings=settings,
-        settings_store=MemoryViewSettingsStore(),
+        snapshot=WindowSnapshot(start_path=path, view=settings),
+        services=WindowServices(settings_store=MemoryViewSettingsStore()),
     )
 
 

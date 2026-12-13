@@ -33,7 +33,7 @@
 | `DirectoryTab`: модель + один вид + `_refresh` | [tab.py:48](../src/volna/tab.py), [tab.py:174](../src/volna/tab.py) | есть; `view_mode` в настройках **не применяется** |
 | Панель «Вид»: модуль + реестр настроек | [view_panel/panel.py](../src/volna/view_panel/panel.py), [view_panel/settings/\_\_init\_\_.py](../src/volna/view_panel/settings/__init__.py) | есть; паттерн «одна настройка = модуль + строка реестра» уже принят |
 | `available(capabilities)` как гейт честного UI | [view_panel/settings/base.py:39](../src/volna/view_panel/settings/base.py) | есть |
-| `MainWindow(capabilities=…)` — composition root | [window.py:153](../src/volna/window.py) | есть; capabilities уже передаются панели и вкладкам |
+| `WindowSnapshot.capabilities` — composition root | [window.py:441](../src/volna/window.py) | есть; capabilities уже передаются панели и вкладкам |
 
 **Вывод.** Реализация не трогает `core/` (режим — политика отображения): разделены рендереры, диспетчер в вкладке и контрол панели.
 
@@ -206,7 +206,7 @@ class DirectoryTab:
 
 **Проверять версию GTK для режимов не нужно.** Горизонтальный `Gtk.ListView`/`Gtk.GridView` (свойство `GtkListBase:orientation`) и `GtkGridView:min-columns/max-columns` существуют **с GTK 4.0** — проверено по исходникам 4.0.0 (`gtk/gtklistbase.c`: `GtkOrientable` + `PROP_ORIENTATION`; `gtk/gtklistview.c` и `gtk/gtkgridview.c` учитывают `orientation`). Значит «Столбцы» не поднимают требование к GTK: минимум приложения — GTK 4.12 ([gtk-floor](decisions/platform/gtk-floor.md)), и задан он не этими режимами.
 
-Проверка версии уже есть в composition root (`main.py`): минимум — GTK 4.12 ([gtk-floor](decisions/platform/gtk-floor.md)). `Gtk.ListView:header-factory` (4.12) в этот минимум входит, но `GridView` заголовков не умеет, поэтому section-API всё равно не используется. Гейт стоит там, где GTK доступен: `display` не импортирует GTK по правилу слоёв, а `MainWindow` уже принимает `capabilities` — меняется только то, кто их собирает.
+Проверка версии уже есть в composition root (`main.py`): минимум — GTK 4.12 ([gtk-floor](decisions/platform/gtk-floor.md)). `Gtk.ListView:header-factory` (4.12) в этот минимум входит, но `GridView` заголовков не умеет, поэтому section-API всё равно не используется. Гейт стоит там, где GTK доступен: `display` не импортирует GTK по правилу слоёв, а capabilities приходят в окно через `WindowSnapshot` — меняется только то, кто их собирает.
 
 ```python
 # main.py (проект)

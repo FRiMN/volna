@@ -31,7 +31,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from functools import partial
 from pathlib import Path
@@ -431,6 +431,66 @@ def _popovers(root: Gtk.Widget) -> Iterator[Gtk.Popover]:
         child = child.get_next_sibling()
 
 
+Restorer = Callable[[Sequence[RestoreTarget]], Sequence[RestoreResult]]
+Emptier = Callable[[str], Sequence[EmptyResult]]
+Deleter = Callable[[Sequence[DeleteTarget], Path, bool], Sequence[DeleteResult]]
+TrashProbe = Callable[[str], bool]
+
+
+@dataclass(frozen=True, slots=True)
+class WindowSnapshot:
+    """The values a window opens with, read once from the settings document.
+
+    Plain data only: the stored view and panel layout, the appearance choices,
+    the startup directory and the platform capabilities. Reading the file,
+    resolving the startup path and creating the stores is the composition
+    root's job (``main.py``); the window applies what it is given.
+    """
+
+    start_path: Path | None = None
+    view: ViewSettings = field(default_factory=ViewSettings)
+    columns: ColumnWidths = field(default_factory=ColumnWidths)
+    panels: PanelState = field(default_factory=PanelState)
+    places_state: PlacesState = field(default_factory=PlacesState)
+    theme: Theme = DEFAULT_THEME
+    file_icons: FileIcons = DEFAULT_FILE_ICONS
+    folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS
+    low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value
+    startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY
+    issues: tuple[str, ...] = ()
+    # The fixed «Места» registry. ``None`` resolves it from XDG at
+    # construction; direct window tests pass a tuple so they stay independent
+    # of this machine's directories.
+    places: Sequence[Place] | None = None
+    capabilities: ViewCapabilities = DEFAULT_CAPABILITIES
+
+
+@dataclass(frozen=True, slots=True)
+class WindowServices:
+    """The live collaborators the window uses, owned by the application.
+
+    Stores, the journal, the theme manager, the shared thumbnailer and the
+    desktop ports. Only the settings store is required: without it the window
+    has nowhere to persist its state, and defaults for the rest would hide
+    that. A direct window test substitutes fakes here instead of relaying
+    twenty keyword arguments.
+    """
+
+    settings_store: ViewSettingsStore
+    preset_store: PresetStore | None = None
+    bookmark_store: BookmarkStore | None = None
+    journal: Journal | None = None
+    theme_manager: ThemeManager | None = None
+    thumbnails: Thumbnailer | None = None
+    watch_factory: WatchFactory | None = None
+    launcher: Launcher | None = None
+    restorer: Restorer | None = None
+    emptier: Emptier | None = None
+    deleter: Deleter | None = None
+    trash_probe: TrashProbe | None = None
+    trash_uri: str = TRASH_URI
+
+
 class MainWindow(Gtk.ApplicationWindow):
     """Main Volna window: chrome, header band, empty panels."""
 
@@ -440,37 +500,11 @@ class MainWindow(Gtk.ApplicationWindow):
     def __init__(
         self,
         *,
-        start_path: Path | None = None,
-        initial_settings: ViewSettings,
-        settings_store: ViewSettingsStore,
-        initial_columns: ColumnWidths | None = None,
-        initial_panels: PanelState | None = None,
-        initial_places: PlacesState | None = None,
-        places: Sequence[Place] | None = None,
-        initial_theme: Theme = DEFAULT_THEME,
-        initial_file_icons: FileIcons = DEFAULT_FILE_ICONS,
-        initial_folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS,
-        initial_low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
-        initial_startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
-        theme_manager: ThemeManager | None = None,
-        capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
-        startup_issues: tuple[str, ...] = (),
-        preset_store: PresetStore | None = None,
-        bookmark_store: BookmarkStore | None = None,
-        journal: Journal | None = None,
-        launcher: Launcher | None = None,
-        restorer: Callable[[Sequence[RestoreTarget]], Sequence[RestoreResult]]
-        | None = None,
-        emptier: Callable[[str], Sequence[EmptyResult]] | None = None,
-        deleter: Callable[[Sequence[DeleteTarget], Path, bool], Sequence[DeleteResult]]
-        | None = None,
-        trash_probe: Callable[[str], bool] | None = None,
-        trash_uri: str = TRASH_URI,
-        thumbnails: Thumbnailer | None = None,
-        watch_factory: WatchFactory | None = None,
-        **kwargs: object,
+        snapshot: WindowSnapshot,
+        services: WindowServices,
+        application: Gtk.Application | None = None,
     ) -> None:
-        super().__init__(**kwargs)
+        super().__init__(application=application)
         self.set_title("Волна")
         self.set_decorated(False)
         self.set_default_size(px(1440), px(900))
@@ -486,20 +520,22 @@ class MainWindow(Gtk.ApplicationWindow):
         self._tab_menu: Gtk.Popover | None = None
         self._active_tab: DirectoryTab | None = None
         self._note_timeout: int | None = None
-        self._capabilities = capabilities
+        self._capabilities = snapshot.capabilities
         # Panel layout is window state, not a view setting: it comes from the
         # last run with the last view (D36, D36b). A file without the key opens
         # both panels on «Места» (design/spec 05 §14). The history entries stay
         # session state (D31): the section is restored, not its contents.
-        panels = (initial_panels or PanelState()).normalized()
+        panels = snapshot.panels.normalized()
         self._left_section = panels.left_section
         self._left_open = panels.left_open
         self._rail_buttons: dict[str, Gtk.Button] = {}
         # «Места» is a fixed registry: the rows and their order are policy,
         # the file only names the hidden ones. ``places`` is injectable so a
         # test does not depend on this machine's XDG directories.
-        self._places = tuple(places) if places is not None else read_places()
-        self._places_state = initial_places or PlacesState()
+        self._places = (
+            tuple(snapshot.places) if snapshot.places is not None else read_places()
+        )
+        self._places_state = snapshot.places_state
         # The reveal animates the editor's width; the active view holds its
         # reflow until the transition settles (see _set_left_open).
         self._reflow_tab: DirectoryTab | None = None
@@ -535,40 +571,40 @@ class MainWindow(Gtk.ApplicationWindow):
         self._status_mount_path: Path | None = None
         self._status_mount: Mount | None = None
         self._status_device_at = 0.0
-        self._initial_settings = initial_settings.normalized(capabilities)
-        self._column_widths = (initial_columns or ColumnWidths()).normalized()
-        self._settings_store = settings_store
-        self._theme = initial_theme
+        self._initial_settings = snapshot.view.normalized(snapshot.capabilities)
+        self._column_widths = snapshot.columns.normalized()
+        self._settings_store = services.settings_store
+        self._theme = snapshot.theme
         # «Иконки типов файлов» is application-wide: every tab gets the same
         # value and the settings window flips it for all of them
         # (design/decisions/view/file-type-icons.md).
-        self._file_icons = initial_file_icons
+        self._file_icons = snapshot.file_icons
         # «Иконки папок»: independent of the file mode, because the folder is
         # the listing's landmark (design/decisions/view/folder-icons.md).
-        self._folder_icons = initial_folder_icons
-        self._low_space_gib = initial_low_space_gib
+        self._folder_icons = snapshot.folder_icons
+        self._low_space_gib = snapshot.low_space_gib
         # «Папка при запуске» is application-wide: the settings window flips
         # it and the choice is persisted with the window state
         # (product/startup-directory.md).
-        self._startup_directory = initial_startup_directory
+        self._startup_directory = snapshot.startup_directory
         # «Последняя папка» remembers the last real directory; the virtual
         # trash is not one, so closing there keeps the previous path instead of
         # erasing it (product/startup-directory.md).
         self._last_directory: str | None = None
-        self._theme_manager = theme_manager
-        self._startup_issues = startup_issues
-        self._launcher = launcher or launch_entry
-        self._restorer = restorer or restore_targets
-        self._emptier = emptier or empty_trash
-        self._deleter = deleter or delete_targets
-        self._trash_probe = trash_probe
-        self._trash_uri = trash_uri
+        self._theme_manager = services.theme_manager
+        self._startup_issues = snapshot.issues
+        self._launcher = services.launcher or launch_entry
+        self._restorer = services.restorer or restore_targets
+        self._emptier = services.emptier or empty_trash
+        self._deleter = services.deleter or delete_targets
+        self._trash_probe = services.trash_probe
+        self._trash_uri = services.trash_uri
         # ``None`` disables live refresh (direct window tests); the composition
         # root passes the Gio factory, like it does for the trash probe.
-        self._watch_factory = watch_factory
+        self._watch_factory = services.watch_factory
         # One generator for the whole application: every tab and both views
         # share its queue and its cached previews (R-COMPOSE).
-        self._thumbnails = thumbnails
+        self._thumbnails = services.thumbnails
         self._trash_job: _TrashJob | None = None
         # Listing deletes have their own job: a trash restore/empty and a file
         # delete are independent operations with independent status text.
@@ -593,19 +629,21 @@ class MainWindow(Gtk.ApplicationWindow):
         self._volume_unmount_path: Path | None = None
         self._volume_stop_paths: tuple[Path, ...] = ()
         self._trash_note: str | None = None
-        self._journal = journal or Journal(MemoryJournalStore())
-        self._preset_store = preset_store or MemoryPresetStore()
+        self._journal = services.journal or Journal(MemoryJournalStore())
+        self._preset_store = services.preset_store or MemoryPresetStore()
         preset_document = self._preset_store.load()
-        self._bookmark_store = bookmark_store or MemoryBookmarkStore()
+        self._bookmark_store = services.bookmark_store or MemoryBookmarkStore()
         bookmark_document = self._bookmark_store.load()
         self._startup_issues = (
-            startup_issues + preset_document.issues + bookmark_document.issues
+            snapshot.issues + preset_document.issues + bookmark_document.issues
         )
         for issue in self._startup_issues:
             self._journal.record(Level.WARNING, "settings", issue)
         self._presets = PresetBook(preset_document.presets)
         self._bookmarks = BookmarkBook(bookmark_document.bookmarks)
-        initial_preset = self._presets.preset_for(self._initial_settings, capabilities)
+        initial_preset = self._presets.preset_for(
+            self._initial_settings, snapshot.capabilities
+        )
         self._presets.select(initial_preset.id if initial_preset is not None else None)
         self._presets_section = PresetsSection(self)
         self._save_dialog = SaveDialog(self)
@@ -632,7 +670,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self.set_child(self._content())
         self._install_popover_guard()
         self.connect("close-request", self._on_close_request)
-        self._open_tab(Path(start_path) if start_path is not None else Path.home())
+        self._open_tab(
+            Path(snapshot.start_path)
+            if snapshot.start_path is not None
+            else Path.home()
+        )
         self._install_trash_monitor()
         self._start_trash_probe()
 

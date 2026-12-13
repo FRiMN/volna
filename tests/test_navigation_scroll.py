@@ -69,13 +69,15 @@ def _settings(mode: ViewMode) -> ViewSettings:
 
 
 def _window(path: Path, mode: ViewMode):
-    from volna.window import MainWindow
+    from volna.window import MainWindow, WindowServices, WindowSnapshot
 
     return MainWindow(
-        start_path=path,
-        initial_settings=_settings(mode),
-        settings_store=MemoryViewSettingsStore(),
-        capabilities=DEFAULT_CAPABILITIES,
+        snapshot=WindowSnapshot(
+            start_path=path,
+            view=_settings(mode),
+            capabilities=DEFAULT_CAPABILITIES,
+        ),
+        services=WindowServices(settings_store=MemoryViewSettingsStore()),
     )
 
 

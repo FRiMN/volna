@@ -80,13 +80,14 @@ def _pump_until(condition: Callable[[], bool], timeout: float = 5.0) -> bool:
 def _window(
     path: Path, *, presets: object = None, settings: ViewSettings | None = None
 ):
-    from volna.window import MainWindow
+    from volna.window import MainWindow, WindowServices, WindowSnapshot
 
     return MainWindow(
-        start_path=path,
-        initial_settings=settings or ViewSettings(),
-        settings_store=MemoryViewSettingsStore(),
-        preset_store=presets or MemoryPresetStore(),
+        snapshot=WindowSnapshot(start_path=path, view=settings or ViewSettings()),
+        services=WindowServices(
+            settings_store=MemoryViewSettingsStore(),
+            preset_store=presets or MemoryPresetStore(),
+        ),
     )
 
 

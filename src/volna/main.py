@@ -21,7 +21,6 @@ from . import size  # noqa: E402
 from .appearance import ThemeManager  # noqa: E402
 from .bookmarks_store import create_bookmark_store  # noqa: E402
 from .display import (  # noqa: E402
-    DEFAULT_CAPABILITIES,
     SettingsPaths,
     ViewSettings,
     create_preset_store,
@@ -48,21 +47,6 @@ class VolnaApplication(Gtk.Application):
 
         self._settings_store = create_store(SettingsPaths.default())
         document = self._settings_store.load()
-        self._initial_settings = (document.view or ViewSettings()).normalized(
-            DEFAULT_CAPABILITIES
-        )
-        self._initial_columns = document.columns
-        self._initial_panels = document.panels
-        self._initial_places = document.places
-        self._initial_theme = document.theme
-        self._initial_file_icons = document.file_icons
-        self._initial_folder_icons = document.folder_icons
-        self._initial_low_space_gib = document.low_space_gib
-        self._startup_directory = document.startup_directory
-        self._startup_path = resolve_startup_path(
-            self._startup_directory, document.last_directory
-        )
-        self._startup_issues = document.issues
         self._theme_manager = ThemeManager()
         self._preset_store = create_preset_store(SettingsPaths.default())
         self._bookmark_store = create_bookmark_store(SettingsPaths.default())
@@ -72,6 +56,37 @@ class VolnaApplication(Gtk.Application):
         # generation reaches the journal (design/decisions/view/thumbnails.md).
         self._thumbnails = Thumbnailer(
             ThumbnailCache(cache_root()), journal=self._journal
+        )
+
+        # One snapshot from one read of the file: what the window opens with.
+        # Resolving the startup path stays here, with the file's own rules
+        # (product/startup-directory.md).
+        from .window import WindowServices, WindowSnapshot
+
+        self._window_snapshot = WindowSnapshot(
+            start_path=resolve_startup_path(
+                document.startup_directory, document.last_directory
+            ),
+            view=document.view or ViewSettings(),
+            columns=document.columns,
+            panels=document.panels,
+            places_state=document.places,
+            theme=document.theme,
+            file_icons=document.file_icons,
+            folder_icons=document.folder_icons,
+            low_space_gib=document.low_space_gib,
+            startup_directory=document.startup_directory,
+            issues=document.issues,
+        )
+        self._window_services = WindowServices(
+            settings_store=self._settings_store,
+            preset_store=self._preset_store,
+            bookmark_store=self._bookmark_store,
+            journal=self._journal,
+            theme_manager=self._theme_manager,
+            thumbnails=self._thumbnails,
+            watch_factory=create_watcher,
+            trash_probe=has_trash_items,
         )
         self._install_excepthook()
         self.set_accels_for_action("win.new-tab", ["<Control>t"])
@@ -131,34 +146,17 @@ class VolnaApplication(Gtk.Application):
                     Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
                 )
             # The palette goes last: a later provider wins a @define-color name.
-            self._theme_manager.install(display, self._initial_theme)
+            self._theme_manager.install(display, self._window_snapshot.theme)
         else:
-            self._theme_manager.apply(self._initial_theme)
+            self._theme_manager.apply(self._window_snapshot.theme)
 
     def _on_activate(self, _application: Gtk.Application) -> None:
         from .window import MainWindow
 
         self.window = MainWindow(
             application=self,
-            start_path=self._startup_path,
-            initial_settings=self._initial_settings,
-            initial_columns=self._initial_columns,
-            initial_panels=self._initial_panels,
-            initial_places=self._initial_places,
-            initial_theme=self._initial_theme,
-            initial_file_icons=self._initial_file_icons,
-            initial_folder_icons=self._initial_folder_icons,
-            initial_low_space_gib=self._initial_low_space_gib,
-            initial_startup_directory=self._startup_directory,
-            theme_manager=self._theme_manager,
-            settings_store=self._settings_store,
-            startup_issues=self._startup_issues,
-            preset_store=self._preset_store,
-            bookmark_store=self._bookmark_store,
-            journal=self._journal,
-            trash_probe=has_trash_items,
-            thumbnails=self._thumbnails,
-            watch_factory=create_watcher,
+            snapshot=self._window_snapshot,
+            services=self._window_services,
         )
         self.window.present()
         if self.screenshot:

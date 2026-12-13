@@ -64,19 +64,19 @@ def _pump_seconds(seconds: float) -> None:
 
 
 def _main_window(path: Path, *, panels: PanelState | None = None, store=None):
-    from volna.display import MemoryViewSettingsStore, ViewSettings
+    from volna.display import MemoryViewSettingsStore
     from volna.launch import LaunchKind, LaunchResult
-    from volna.window import MainWindow
+    from volna.window import MainWindow, WindowServices, WindowSnapshot
 
     def opened(_path, _directory):
         return LaunchResult(LaunchKind.OPENED)
 
     return MainWindow(
-        start_path=path,
-        initial_settings=ViewSettings(),
-        initial_panels=panels,
-        settings_store=store or MemoryViewSettingsStore(),
-        launcher=opened,
+        snapshot=WindowSnapshot(start_path=path, panels=panels or PanelState()),
+        services=WindowServices(
+            settings_store=store or MemoryViewSettingsStore(),
+            launcher=opened,
+        ),
     )
 
 
@@ -252,8 +252,8 @@ def test_the_dividers_look_draggable_and_rest_when_the_panel_is_collapsed(
 def test_the_panel_sizes_survive_a_restart(
     gtk_display, pointer, tmp_path: Path
 ) -> None:
-    from volna.display import JsonViewSettingsStore, SettingsPaths, ViewSettings
-    from volna.window import MainWindow
+    from volna.display import JsonViewSettingsStore, SettingsPaths
+    from volna.window import MainWindow, WindowServices, WindowSnapshot
 
     paths = SettingsPaths(
         directory=tmp_path / "config", file=tmp_path / "config" / "settings.json"
@@ -277,10 +277,8 @@ def test_the_panel_sizes_survive_a_restart(
     # What ``main.py`` does on the next start: the stored document feeds the
     # window, which starts with the saved panel sizes.
     second = MainWindow(
-        start_path=tmp_path,
-        initial_settings=ViewSettings(),
-        settings_store=JsonViewSettingsStore(paths),
-        initial_panels=document.panels,
+        snapshot=WindowSnapshot(start_path=tmp_path, panels=document.panels),
+        services=WindowServices(settings_store=JsonViewSettingsStore(paths)),
     )
     try:
         _present(second)

@@ -322,14 +322,15 @@ class _RecordingStore:
 def test_the_layout_is_shared_by_tabs_and_saved_with_the_last_view(
     gtk_display, tmp_path
 ) -> None:
-    from volna.window import MainWindow
+    from volna.window import MainWindow, WindowServices, WindowSnapshot
 
     store = _RecordingStore()
     window = MainWindow(
-        start_path=tmp_path,
-        initial_settings=ViewSettings(),
-        settings_store=store,
-        initial_columns=ColumnWidths(size=120, date=200),
+        snapshot=WindowSnapshot(
+            start_path=tmp_path,
+            columns=ColumnWidths(size=120, date=200),
+        ),
+        services=WindowServices(settings_store=store),
     )
     try:
         window._open_tab(tmp_path)
@@ -389,13 +390,14 @@ def _show_window(
     *,
     window_size: tuple[int, int] | None = None,
 ):
-    from volna.window import MainWindow
+    from volna.window import MainWindow, WindowServices, WindowSnapshot
 
     window = MainWindow(
-        start_path=tmp_path,
-        initial_settings=ViewSettings(),
-        settings_store=store,
-        initial_columns=columns,
+        snapshot=WindowSnapshot(
+            start_path=tmp_path,
+            columns=columns or ColumnWidths(),
+        ),
+        services=WindowServices(settings_store=store),
     )
     if window_size is not None:
         # The app's minimum window scales with the UI scale; a fractional-scale

@@ -64,17 +64,19 @@ def _window(
     store=None,
     startup_issues: Sequence[str] = (),
 ):
-    from volna.window import MainWindow
+    from volna.window import MainWindow, WindowServices, WindowSnapshot
 
     storage = store or MemoryViewSettingsStore()
     if settings is None:
         settings = storage.load().view or ViewSettings()
 
     return MainWindow(
-        start_path=path,
-        initial_settings=settings,
-        settings_store=storage,
-        startup_issues=tuple(startup_issues),
+        snapshot=WindowSnapshot(
+            start_path=path,
+            view=settings,
+            issues=tuple(startup_issues),
+        ),
+        services=WindowServices(settings_store=storage),
     )
 
 

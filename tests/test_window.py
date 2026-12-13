@@ -230,46 +230,40 @@ def _main_window(
     watch_factory=None,
     settings=None,
 ):
-    from volna.display import MemoryViewSettingsStore, ViewSettings
+    from volna.display import MemoryViewSettingsStore, PanelState, ViewSettings
     from volna.launch import LaunchKind, LaunchResult
-    from volna.window import MainWindow
+    from volna.trash import TRASH_URI
+    from volna.window import MainWindow, WindowServices, WindowSnapshot
 
     def opened(_path, _directory):
         return LaunchResult(LaunchKind.OPENED)
 
-    extra = {}
-    if trash_uri is not None:
-        extra["trash_uri"] = trash_uri
-    if restorer is not None:
-        extra["restorer"] = restorer
-    if emptier is not None:
-        extra["emptier"] = emptier
-    if deleter is not None:
-        extra["deleter"] = deleter
-    if trash_probe is not None:
-        extra["trash_probe"] = trash_probe
-    if places is not None:
-        extra["places"] = places
-    if places_state is not None:
-        extra["initial_places"] = places_state
-    if watch_factory is not None:
-        extra["watch_factory"] = watch_factory
-
     return MainWindow(
-        start_path=path,
-        initial_settings=settings or ViewSettings(),
-        initial_panels=panels,
-        initial_theme=DEFAULT_THEME if theme is None else theme,
-        initial_file_icons=file_icons,
-        initial_folder_icons=folder_icons,
-        theme_manager=theme_manager,
-        bookmark_store=bookmark_store,
-        settings_store=settings_store or MemoryViewSettingsStore(),
-        # Never call the desktop from a widget test: only opener tests may.
-        launcher=launcher or opened,
-        journal=journal,
-        startup_issues=startup_issues,
-        **extra,
+        snapshot=WindowSnapshot(
+            start_path=path,
+            view=settings or ViewSettings(),
+            panels=panels or PanelState(),
+            theme=DEFAULT_THEME if theme is None else theme,
+            file_icons=file_icons,
+            folder_icons=folder_icons,
+            issues=tuple(startup_issues),
+            places=places,
+            places_state=places_state or PlacesState(),
+        ),
+        services=WindowServices(
+            settings_store=settings_store or MemoryViewSettingsStore(),
+            # Never call the desktop from a widget test: only opener tests may.
+            launcher=launcher or opened,
+            journal=journal,
+            bookmark_store=bookmark_store,
+            theme_manager=theme_manager,
+            restorer=restorer,
+            emptier=emptier,
+            deleter=deleter,
+            trash_probe=trash_probe,
+            trash_uri=TRASH_URI if trash_uri is None else trash_uri,
+            watch_factory=watch_factory,
+        ),
     )
 
 
@@ -2474,16 +2468,15 @@ def test_many_operations_scroll_without_growing_the_bottom(
 def test_panel_layout_survives_a_restart(gtk_display, tmp_path: Path) -> None:
     """The next start reopens the panels and their section as left (D36, D36b)."""
     from volna.display import JsonViewSettingsStore, SettingsPaths, ViewSettings
-    from volna.window import MainWindow
+    from volna.window import MainWindow, WindowServices, WindowSnapshot
 
     paths = SettingsPaths(
         directory=tmp_path / "config", file=tmp_path / "config" / "settings.json"
     )
 
     first = MainWindow(
-        start_path=tmp_path,
-        initial_settings=ViewSettings(),
-        settings_store=JsonViewSettingsStore(paths),
+        snapshot=WindowSnapshot(start_path=tmp_path, view=ViewSettings()),
+        services=WindowServices(settings_store=JsonViewSettingsStore(paths)),
     )
     try:
         first.present()
@@ -2515,11 +2508,13 @@ def test_panel_layout_survives_a_restart(gtk_display, tmp_path: Path) -> None:
     # What ``main.py`` does on the next start: the stored document feeds the
     # window, which starts with the saved panel layout.
     second = MainWindow(
-        start_path=tmp_path,
-        initial_settings=document.view or ViewSettings(),
-        settings_store=JsonViewSettingsStore(paths),
-        initial_columns=document.columns,
-        initial_panels=document.panels,
+        snapshot=WindowSnapshot(
+            start_path=tmp_path,
+            view=document.view or ViewSettings(),
+            columns=document.columns,
+            panels=document.panels,
+        ),
+        services=WindowServices(settings_store=JsonViewSettingsStore(paths)),
     )
     try:
         second.present()
@@ -2548,15 +2543,15 @@ def test_restored_files_section_reveals_the_active_directory(
 ) -> None:
     """A restored «Файлы» section opens like a rail click would (D34, D36b)."""
     from volna.display import MemoryViewSettingsStore, PanelState, ViewSettings
-    from volna.window import MainWindow
+    from volna.window import MainWindow, WindowServices, WindowSnapshot
 
     window = MainWindow(
-        start_path=tmp_path,
-        initial_settings=ViewSettings(),
-        settings_store=MemoryViewSettingsStore(),
-        initial_panels=PanelState(
-            left_open=True, left_section="files", bottom_open=True
+        snapshot=WindowSnapshot(
+            start_path=tmp_path,
+            view=ViewSettings(),
+            panels=PanelState(left_open=True, left_section="files", bottom_open=True),
         ),
+        services=WindowServices(settings_store=MemoryViewSettingsStore()),
     )
     try:
         window.present()
@@ -5664,7 +5659,7 @@ def test_active_directory_is_saved_and_reopened(gtk_display, tmp_path: Path) -> 
         ViewSettings,
     )
     from volna.startup import startup_path
-    from volna.window import MainWindow
+    from volna.window import MainWindow, WindowServices, WindowSnapshot
 
     paths = SettingsPaths(
         directory=tmp_path / "config", file=tmp_path / "config" / "settings.json"
@@ -5675,10 +5670,12 @@ def test_active_directory_is_saved_and_reopened(gtk_display, tmp_path: Path) -> 
     nested.mkdir()
 
     first = MainWindow(
-        start_path=work,
-        initial_settings=ViewSettings(),
-        settings_store=JsonViewSettingsStore(paths),
-        initial_startup_directory=StartupDirectory.LAST,
+        snapshot=WindowSnapshot(
+            start_path=work,
+            view=ViewSettings(),
+            startup_directory=StartupDirectory.LAST,
+        ),
+        services=WindowServices(settings_store=JsonViewSettingsStore(paths)),
     )
     try:
         first.present()
@@ -5698,10 +5695,12 @@ def test_active_directory_is_saved_and_reopened(gtk_display, tmp_path: Path) -> 
     assert start == nested
 
     second = MainWindow(
-        start_path=start,
-        initial_settings=document.view or ViewSettings(),
-        settings_store=JsonViewSettingsStore(paths),
-        initial_startup_directory=document.startup_directory,
+        snapshot=WindowSnapshot(
+            start_path=start,
+            view=document.view or ViewSettings(),
+            startup_directory=document.startup_directory,
+        ),
+        services=WindowServices(settings_store=JsonViewSettingsStore(paths)),
     )
     try:
         second.present()

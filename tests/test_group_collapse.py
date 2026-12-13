@@ -114,12 +114,11 @@ def _summaries(root: object) -> list[str]:
 
 
 def _window(path: Path, *, settings: ViewSettings | None = None):
-    from volna.window import MainWindow
+    from volna.window import MainWindow, WindowServices, WindowSnapshot
 
     return MainWindow(
-        start_path=path,
-        initial_settings=settings or ViewSettings(),
-        settings_store=MemoryViewSettingsStore(),
+        snapshot=WindowSnapshot(start_path=path, view=settings or ViewSettings()),
+        services=WindowServices(settings_store=MemoryViewSettingsStore()),
     )
 
 

@@ -47,18 +47,19 @@ def _pump_until(condition, timeout: float = 5.0) -> bool:
 
 
 def _window(path: Path, *, launcher=None):
-    from volna.display import MemoryViewSettingsStore, ViewSettings
+    from volna.display import MemoryViewSettingsStore
     from volna.launch import LaunchKind, LaunchResult
-    from volna.window import MainWindow
+    from volna.window import MainWindow, WindowServices, WindowSnapshot
 
     def opened(_path, _directory):
         return LaunchResult(LaunchKind.OPENED)
 
     return MainWindow(
-        start_path=path,
-        initial_settings=ViewSettings(),
-        settings_store=MemoryViewSettingsStore(),
-        launcher=launcher or opened,
+        snapshot=WindowSnapshot(start_path=path),
+        services=WindowServices(
+            settings_store=MemoryViewSettingsStore(),
+            launcher=launcher or opened,
+        ),
     )
 
 

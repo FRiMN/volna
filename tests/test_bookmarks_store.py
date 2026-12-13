@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 from volna.bookmarks import Bookmark
-from volna.bookmarks_store import (
+from volna.bookmarks.store import (
     JsonBookmarkStore,
     MemoryBookmarkStore,
     create_bookmark_store,

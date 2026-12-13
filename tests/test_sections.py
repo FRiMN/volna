@@ -39,12 +39,12 @@ def _sections():
     from gi.repository import Gtk
 
     from volna.bookmarks import BookmarkBook
-    from volna.bookmarks_store import MemoryBookmarkStore
+    from volna.bookmarks.section import BookmarksSection
+    from volna.bookmarks.store import MemoryBookmarkStore
+    from volna.devices.section import DevicesSection
     from volna.display import PlacesState
     from volna.places import Place
     from volna.sections import (
-        BookmarksSection,
-        DevicesSection,
         FilesSection,
         HistorySection,
         NetworkSection,
@@ -196,8 +196,8 @@ class _SectionRig:
         from gi.repository import Gtk
 
         from volna.bookmarks import BookmarkBook
-        from volna.bookmarks_store import MemoryBookmarkStore
-        from volna.sections import BookmarksSection
+        from volna.bookmarks.section import BookmarksSection
+        from volna.bookmarks.store import MemoryBookmarkStore
 
         self.parent = Gtk.Window()
         self.store = store or MemoryBookmarkStore()
@@ -320,7 +320,7 @@ def test_failed_save_keeps_the_list_and_reports_the_error(
 ) -> None:
     class _FailingStore:
         def load(self):
-            from volna.bookmarks_store import BookmarkDocument
+            from volna.bookmarks.store import BookmarkDocument
 
             return BookmarkDocument()
 

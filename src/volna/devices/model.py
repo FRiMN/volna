@@ -1,6 +1,6 @@
 """Mounted volumes: discovery for the left panel sections «Устройства»/«Сеть».
 
-Pure data, no Gtk: the window renders the entries (``devices_panel``) and turns
+Pure data, no Gtk: the window renders the entries (``devices/panel.py``) and turns
 a row click into a navigation of the active tab. Volume discovery stays here so
 it can be tested without a display.
 

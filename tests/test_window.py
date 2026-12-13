@@ -1155,7 +1155,7 @@ def test_history_follows_the_active_tab(gtk_display, tmp_path: Path) -> None:
 
 def test_editor_star_keeps_and_opens_directories(gtk_display, tmp_path: Path) -> None:
     """The editor star, the rail and a row click form one bookmark flow."""
-    from volna.bookmarks_store import MemoryBookmarkStore
+    from volna.bookmarks.store import MemoryBookmarkStore
     from volna.trash import TRASH_LOCATION
 
     project = tmp_path / "project"
@@ -1243,7 +1243,7 @@ def test_editor_star_keeps_and_opens_directories(gtk_display, tmp_path: Path) ->
 
 
 def test_editor_star_follows_the_active_tab(gtk_display, tmp_path: Path) -> None:
-    from volna.bookmarks_store import MemoryBookmarkStore
+    from volna.bookmarks.store import MemoryBookmarkStore
 
     (tmp_path / "other").mkdir()
     store = MemoryBookmarkStore()
@@ -1271,7 +1271,7 @@ def test_editor_star_follows_the_active_tab(gtk_display, tmp_path: Path) -> None
 
 
 def test_tab_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> None:
-    from volna.bookmarks_store import MemoryBookmarkStore
+    from volna.bookmarks.store import MemoryBookmarkStore
 
     store = MemoryBookmarkStore()
     window = _main_window(tmp_path, bookmark_store=store)
@@ -1306,7 +1306,7 @@ def test_tab_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> None:
 
 
 def test_directory_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> None:
-    from volna.bookmarks_store import MemoryBookmarkStore
+    from volna.bookmarks.store import MemoryBookmarkStore
 
     (tmp_path / "sub").mkdir()
     store = MemoryBookmarkStore()
@@ -1385,8 +1385,11 @@ def test_devices_section_lists_the_mounted_volumes(
     target = tmp_path / "devtarget"
     target.mkdir()
     usb = DeviceEntry(target, "devtarget", 42.0, 42, 58, 100)
-    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList((home, usb)))
+    monkeypatch.setattr(
+        "volna.devices.section.read_devices", lambda: DeviceList((home, usb))
+    )
     monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
+    monkeypatch.setattr("volna.devices.section.read_volumes", lambda: [])
 
     window = _main_window(tmp_path)
     try:
@@ -1409,11 +1412,11 @@ def test_devices_row_click_navigates_the_active_tab(
     target = tmp_path / "devtarget"
     target.mkdir()
     monkeypatch.setattr(
-        sections_mod,
-        "read_devices",
+        "volna.devices.section.read_devices",
         lambda: DeviceList((DeviceEntry(target, "devtarget", 42.0, 42, 58, 100),)),
     )
     monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
+    monkeypatch.setattr("volna.devices.section.read_volumes", lambda: [])
 
     window = _main_window(tmp_path)
     try:
@@ -1430,10 +1433,10 @@ def test_devices_row_click_navigates_the_active_tab(
 def test_a_mount_event_updates_the_devices_section_and_the_places_group(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import devices_watch as watch_module
     from volna import places_rows as rows_module
     from volna import sections as sections_mod
     from volna.devices import DeviceEntry, DeviceList
+    from volna.devices import watch as watch_module
 
     monitor = _FakeMountMonitor()
     monkeypatch.setattr(watch_module, "_platform_monitor", lambda: monitor)
@@ -1442,10 +1445,12 @@ def test_a_mount_event_updates_the_devices_section_and_the_places_group(
     usb = DeviceEntry(tmp_path / "usb", "usb", 42.0, 42, 58, 100)
     volumes = [home]
     monkeypatch.setattr(
-        sections_mod, "read_devices", lambda: DeviceList(tuple(volumes))
+        "volna.devices.section.read_devices",
+        lambda: DeviceList(tuple(volumes)),
     )
     monkeypatch.setattr(rows_module, "read_devices", lambda: DeviceList(tuple(volumes)))
     monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
+    monkeypatch.setattr("volna.devices.section.read_volumes", lambda: [])
 
     window = _main_window(tmp_path)
     try:
@@ -1477,8 +1482,9 @@ def test_an_unmounted_volume_mounts_and_opens_from_the_devices_section(
     from volna.volumes import RemovableVolume
 
     volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
-    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr("volna.devices.section.read_devices", lambda: DeviceList())
     monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    monkeypatch.setattr("volna.devices.section.read_volumes", lambda: [volume])
     calls = _patch_mount(monkeypatch, [volume])
 
     window = _main_window(tmp_path)
@@ -1513,8 +1519,9 @@ def test_an_unmounted_volume_mounts_and_opens_from_the_places_group(
     from volna.volumes import RemovableVolume
 
     volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
-    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr("volna.devices.section.read_devices", lambda: DeviceList())
     monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    monkeypatch.setattr("volna.devices.section.read_volumes", lambda: [volume])
     calls = _patch_mount(monkeypatch, [volume])
 
     window = _main_window(tmp_path)
@@ -1541,8 +1548,9 @@ def test_a_cancelled_volume_mount_is_a_note_not_an_error(
     from volna.volumes import MOUNT_CANCELLED, RemovableVolume
 
     volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
-    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr("volna.devices.section.read_devices", lambda: DeviceList())
     monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    monkeypatch.setattr("volna.devices.section.read_volumes", lambda: [volume])
     calls = _patch_mount(monkeypatch, [volume])
 
     window = _main_window(tmp_path)
@@ -1573,8 +1581,9 @@ def test_a_failed_volume_mount_reaches_the_journal(
     from volna.volumes import RemovableVolume
 
     volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
-    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr("volna.devices.section.read_devices", lambda: DeviceList())
     monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    monkeypatch.setattr("volna.devices.section.read_volumes", lambda: [volume])
     calls = _patch_mount(monkeypatch, [volume])
 
     window = _main_window(tmp_path)
@@ -1607,8 +1616,9 @@ def test_mounting_a_volume_is_a_running_operation(
     from volna.volumes import RemovableVolume
 
     volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
-    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr("volna.devices.section.read_devices", lambda: DeviceList())
     monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    monkeypatch.setattr("volna.devices.section.read_volumes", lambda: [volume])
     _patch_mount(monkeypatch, [volume])
 
     window = _main_window(tmp_path)
@@ -1636,8 +1646,9 @@ def test_the_mount_operation_cancels_the_gio_mount(
     from volna.volumes import RemovableVolume
 
     volume = RemovableVolume("u-1", "stick", "USB disk", "/dev/sdb1")
-    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr("volna.devices.section.read_devices", lambda: DeviceList())
     monkeypatch.setattr(sections_mod, "read_volumes", lambda: [volume])
+    monkeypatch.setattr("volna.devices.section.read_volumes", lambda: [volume])
     calls = _patch_mount(monkeypatch, [volume])
 
     window = _main_window(tmp_path)
@@ -1671,9 +1682,12 @@ def _unmount_rig(monkeypatch, tmp_path: Path, *, can_stop: bool = False):
     mounted = MountedVolume(
         usb, "u-1", "usb", "USB disk", "/dev/sdb1", can_stop=can_stop
     )
-    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList((entry,)))
+    monkeypatch.setattr(
+        "volna.devices.section.read_devices", lambda: DeviceList((entry,))
+    )
     monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
-    monkeypatch.setattr(sections_mod, "read_mounted_volumes", lambda: [mounted])
+    monkeypatch.setattr("volna.devices.section.read_volumes", lambda: [])
+    monkeypatch.setattr("volna.devices.section.read_mounted_volumes", lambda: [mounted])
     calls = _patch_unmount(monkeypatch, [mounted])
     return usb, mounted, calls
 
@@ -1927,16 +1941,17 @@ def test_a_failed_unmount_reaches_the_journal(
 def test_a_volume_event_updates_the_unmounted_rows(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import devices_watch as watch_module
     from volna import sections as sections_mod
     from volna.devices import DeviceList
+    from volna.devices import watch as watch_module
     from volna.volumes import RemovableVolume
 
     monitor = _FakeMountMonitor()
     monkeypatch.setattr(watch_module, "_platform_volume_monitor", lambda: monitor)
-    monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
+    monkeypatch.setattr("volna.devices.section.read_devices", lambda: DeviceList())
     volumes: list[RemovableVolume] = []
     monkeypatch.setattr(sections_mod, "read_volumes", lambda: list(volumes))
+    monkeypatch.setattr("volna.devices.section.read_volumes", lambda: list(volumes))
     monkeypatch.setattr("volna.volume_actions.mount_volume", lambda *_args: None)
 
     window = _main_window(tmp_path)
@@ -1961,7 +1976,7 @@ def test_a_volume_event_updates_the_unmounted_rows(
 def test_a_missing_volume_monitor_reaches_the_journal(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import devices_watch as watch_module
+    from volna.devices import watch as watch_module
 
     monkeypatch.setattr(watch_module, "_platform_volume_monitor", lambda: None)
 
@@ -1985,11 +2000,11 @@ def test_an_unreadable_mount_table_reaches_the_journal_once(
     from volna.devices import DeviceList
 
     monkeypatch.setattr(
-        sections_mod,
-        "read_devices",
+        "volna.devices.section.read_devices",
         lambda: DeviceList(error="Не удалось прочитать список томов"),
     )
     monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
+    monkeypatch.setattr("volna.devices.section.read_volumes", lambda: [])
 
     window = _main_window(tmp_path)
     try:
@@ -2012,7 +2027,7 @@ def test_an_unreadable_mount_table_reaches_the_journal_once(
 def test_a_missing_mount_monitor_reaches_the_journal(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import devices_watch as watch_module
+    from volna.devices import watch as watch_module
 
     monkeypatch.setattr(watch_module, "_platform_monitor", lambda: None)
 
@@ -3668,9 +3683,12 @@ def test_low_space_threshold_is_configurable_and_reaches_the_device_list(
 
     gib = 1024**3
     device = DeviceEntry(Path("/mnt/card"), "card", 85.0, 85 * gib, 15 * gib, 100 * gib)
-    monkeypatch.setattr(sections_module, "read_devices", lambda: DeviceList((device,)))
-    monkeypatch.setattr(sections_module, "read_mounted_volumes", lambda: ())
+    monkeypatch.setattr(
+        "volna.devices.section.read_devices", lambda: DeviceList((device,))
+    )
+    monkeypatch.setattr("volna.devices.section.read_mounted_volumes", lambda: ())
     monkeypatch.setattr(sections_module, "read_volumes", lambda: ())
+    monkeypatch.setattr("volna.devices.section.read_volumes", lambda: ())
 
     store = MemoryViewSettingsStore()
     window = _main_window(tmp_path, settings_store=store)
@@ -5292,6 +5310,7 @@ def _patch_place_groups(monkeypatch, tmp_path: Path) -> tuple[Place, Place]:
     monkeypatch.setattr(sections_mod, "network_rows", lambda: (network,))
     # This machine's real sticks are not part of the fixture.
     monkeypatch.setattr(sections_mod, "read_volumes", lambda: [])
+    monkeypatch.setattr("volna.devices.section.read_volumes", lambda: [])
     return device, network
 
 
@@ -5299,7 +5318,7 @@ def test_places_groups_render_bookmarks_devices_and_network(
     gtk_display, tmp_path: Path, monkeypatch
 ) -> None:
     from volna.bookmarks import Bookmark
-    from volna.bookmarks_store import MemoryBookmarkStore
+    from volna.bookmarks.store import MemoryBookmarkStore
 
     _patch_place_groups(monkeypatch, tmp_path)
     documents = tmp_path / "docs"
@@ -5371,7 +5390,7 @@ def test_settings_switch_a_place_group_off_and_persist(
 def test_a_new_bookmark_appears_in_the_places_group(
     gtk_display, tmp_path: Path, monkeypatch
 ) -> None:
-    from volna.bookmarks_store import MemoryBookmarkStore
+    from volna.bookmarks.store import MemoryBookmarkStore
 
     _patch_place_groups(monkeypatch, tmp_path)
     first = tmp_path / "first"

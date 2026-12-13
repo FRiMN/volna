@@ -17,9 +17,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from .bookmarks import Bookmark
-from .display.files import preserve_invalid, write_atomically
-from .display.store import SettingsPaths
+from ..display.files import preserve_invalid, write_atomically
+from ..display.store import SettingsPaths
+from .model import Bookmark
 
 SCHEMA_VERSION = 1
 BOOKMARKS_FILE_NAME = "bookmarks.json"
@@ -28,7 +28,7 @@ BOOKMARKS_FILE_NAME = "bookmarks.json"
 # hostile file before it is parsed and turned into widgets (R-DECODE).
 MAX_DOCUMENT_BYTES = 1 << 20
 
-_LOG = logging.getLogger("volna.bookmarks_store")
+_LOG = logging.getLogger("volna.bookmarks.store")
 
 _READ_FAILED = "Не удалось прочитать закладки, список пуст"
 _CORRUPT = "Файл закладок повреждён, список пуст"

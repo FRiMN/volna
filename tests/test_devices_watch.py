@@ -61,7 +61,7 @@ def _pump_until(predicate: Callable[[], bool], seconds: float = 1.0) -> bool:
 
 class _Rig:
     def __init__(self, calls: list[None], *, debounce_ms: int = 20):
-        from volna.devices_watch import DeviceWatcher
+        from volna.devices.watch import DeviceWatcher
 
         self.mounts = _FakeMonitor()
         self.volumes = _FakeMonitor()
@@ -160,7 +160,7 @@ def test_close_is_idempotent() -> None:
 
 
 def test_a_missing_platform_monitor_degrades_instead_of_raising(monkeypatch) -> None:
-    import volna.devices_watch as watch_module
+    import volna.devices.watch as watch_module
 
     calls: list[None] = []
     monkeypatch.setattr(watch_module, "_platform_monitor", lambda: None)
@@ -181,7 +181,7 @@ def test_a_missing_platform_monitor_degrades_instead_of_raising(monkeypatch) -> 
 def test_a_missing_volume_monitor_keeps_the_mount_table_watched(
     monkeypatch,
 ) -> None:
-    import volna.devices_watch as watch_module
+    import volna.devices.watch as watch_module
 
     mount_monitor = _FakeMonitor()
     calls: list[None] = []

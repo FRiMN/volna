@@ -1,9 +1,10 @@
-"""Left panel sections: one object per rail section.
+"""Left panel sections that stay with the window.
 
-Each section owns its page widget and the policy of filling it: whether it
-follows the active tab, what happens when the panel opens, and — for «Сеть» —
-the asynchronous discovery and mount lifecycle. :class:`MainWindow` builds the
-rail and the stack and calls these methods; it does not switch on section ids.
+The shared contract lives in :mod:`volna.sections_base`. Here are the fixed
+«Места» registry, «Файлы», «История» and «Сеть»; «Закладки» and «Устройства»
+own their section in :mod:`volna.bookmarks` and :mod:`volna.devices`, next to
+the data they render. :class:`MainWindow` builds the rail and the stack and
+calls these methods; it does not switch on section ids.
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
 import gi
@@ -20,16 +20,8 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import GLib, Gtk  # noqa: E402
 
-from .bookmarks import BookmarkBook, BookmarkError  # noqa: E402
-from .bookmarks_panel import BookmarksPanel  # noqa: E402
-from .bookmarks_store import BookmarkStore  # noqa: E402
-from .devices import read_devices  # noqa: E402
-from .devices_panel import DevicesPanel  # noqa: E402
-from .display import (  # noqa: E402
-    DEFAULT_LOW_SPACE_THRESHOLD,
-    LEFT_SECTIONS,
-    PlacesState,
-)
+from .bookmarks import BookmarkBook  # noqa: E402
+from .display import PlacesState  # noqa: E402
 from .files_panel import FilesPanel  # noqa: E402
 from .history import recent_visits  # noqa: E402
 from .history_panel import HistoryPanel  # noqa: E402
@@ -49,63 +41,12 @@ from .places_rows import (  # noqa: E402
     network_rows,
     unmounted_rows,
 )
+from .sections_base import LeftAction, LeftSection  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
 from .tree import has_hidden_component  # noqa: E402
-from .volumes import read_mounted_volumes, read_volumes  # noqa: E402
+from .volumes import read_volumes  # noqa: E402
 
 _LOG = logging.getLogger("volna.sections")
-
-
-@dataclass(frozen=True)
-class LeftAction:
-    """A header button a section offers; clicking it calls ``activate``.
-
-    ``state`` is for a toggle: it returns the glyph and tooltip that describe
-    the current state, and the window re-applies them after every activation.
-    The section owns the state; the window never switches on an action id.
-    """
-
-    id: str
-    glyph: str
-    tooltip: str
-    activate: Callable[[], None]
-    state: Callable[[], tuple[str, str]] | None = None
-
-
-class LeftSection:
-    """A page of the left panel and the rules for filling it.
-
-    ``follows_tab`` marks a section whose contents depend on the active tab:
-    the window refreshes it on every activation and navigation. ``actions``
-    lists the extra header buttons the section owns, in order; the window
-    builds and shows them, the section decides where they go. Action ids are
-    unique across sections. ``shows_locate`` exposes the header's «reveal
-    active directory» action.
-    """
-
-    id: str
-    widget: Gtk.Widget
-    follows_tab = False
-    shows_locate = False
-    actions: tuple[LeftAction, ...] = ()
-
-    def __init__(self, section_id: str, widget: Gtk.Widget) -> None:
-        self.id = section_id
-        self.widget = widget
-
-    @property
-    def title(self) -> str:
-        return LEFT_SECTIONS[self.id]
-
-    def refresh(self, tab: DirectoryTab | None) -> None:
-        """Fill the page from the current state; empty sections do nothing."""
-
-    def on_open(self, tab: DirectoryTab | None) -> None:
-        """The panel or section just became visible; fill it by default."""
-        self.refresh(tab)
-
-    def close(self) -> None:
-        """Release timers and threads when the window closes."""
 
 
 class PlacesSection(LeftSection):
@@ -231,95 +172,6 @@ class FilesSection(LeftSection):
         return self.panel.reveal(path, focus=focus)
 
 
-class BookmarksSection(LeftSection):
-    """Directories the user keeps, shared by every tab.
-
-    The section owns the list and its store: adding, renaming and removing
-    save immediately, because a bookmark is user data and losing it on a crash
-    would be worse than an extra small write. Clicking a row navigates the
-    active tab; ``follows_tab`` only keeps the current-directory mark fresh.
-    The window owns the editor star and the context menus; every change calls
-    ``on_change`` so those controls show the new state.
-    """
-
-    follows_tab = True
-
-    def __init__(
-        self,
-        book: BookmarkBook,
-        store: BookmarkStore,
-        current_path: Callable[[], Path | None],
-        on_open_path: Callable[[Path], None],
-        on_note: Callable[[str], None],
-        on_error: Callable[[str], None],
-        parent: Gtk.Window,
-        on_change: Callable[[], None] | None = None,
-    ) -> None:
-        self._book = book
-        self._store = store
-        self._current_path = current_path
-        self._on_note = on_note
-        self._on_error = on_error
-        self._on_change = on_change or (lambda: None)
-        self._current: Path | None = None
-        self.panel = BookmarksPanel(parent, on_open_path, self._remove, self._rename)
-        super().__init__("bookmarks", self.panel.widget)
-
-    @property
-    def book(self) -> BookmarkBook:
-        return self._book
-
-    def refresh(self, tab: DirectoryTab | None) -> None:
-        self._current = tab.path if tab is not None else None
-        self.panel.show(self._book.items, self._current)
-
-    def add(self, path: Path) -> None:
-        try:
-            bookmark = self._book.add(path)
-        except BookmarkError as exc:
-            self._on_note(str(exc))
-            return
-
-        self._changed(f"Закладка добавлена: {bookmark.label}")
-
-    def toggle(self, path: Path) -> None:
-        """Keep ``path`` or drop it when it is already kept."""
-        if self._book.find(path) is None:
-            self.add(path)
-        else:
-            self._remove(path)
-
-    def close(self) -> None:
-        self.panel.close()
-
-    def _remove(self, path: Path) -> None:
-        removed = self._book.remove(path)
-        if removed is None:
-            return
-
-        self._changed(f"Закладка удалена: {removed.label}")
-
-    def _rename(self, path: Path, label: str) -> str | None:
-        try:
-            renamed = self._book.rename(path, label)
-        except BookmarkError as exc:
-            return str(exc)
-
-        self._changed(f"Закладка переименована: {renamed.label}")
-        return None
-
-    def _changed(self, note: str) -> None:
-        """Show the new list at once; a failed write leaves it in memory."""
-        if self._store.save(self._book.items):
-            self._on_note(note)
-        else:
-            self._on_error("Не удалось сохранить закладки")
-
-        self._current = self._current_path()
-        self.panel.show(self._book.items, self._current)
-        self._on_change()
-
-
 class HistorySection(LeftSection):
     """Visits of the active tab, newest first."""
 
@@ -335,59 +187,6 @@ class HistorySection(LeftSection):
             return
 
         self.panel.show(recent_visits(tab.history_entries), tab.path)
-
-
-class DevicesSection(LeftSection):
-    """Mounted volumes and their usage, then attached but unmounted volumes.
-
-    The window rebuilds the page when the mount table or the volume set changes
-    (the watcher owns the events, design/decisions/panels/devices-live-update.md
-    and design/decisions/panels/devices-unmounted.md), so this section only
-    reads both sources. An unreadable table empties the mounted rows and is
-    reported once per failure streak, not on every refresh (R-DEGRADE).
-    """
-
-    follows_tab = True
-
-    def __init__(
-        self,
-        on_select: Callable[[Path], None],
-        low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
-        *,
-        on_mount: Callable[[str], None] | None = None,
-        on_unmount: Callable[[Path], None] | None = None,
-        on_stop: Callable[[Path], None] | None = None,
-        on_error: Callable[[str], None] | None = None,
-    ) -> None:
-        self.panel = DevicesPanel(
-            on_select,
-            on_mount,
-            on_unmount,
-            on_stop,
-            low_space_threshold=low_space_gib,
-        )
-        self._on_error = on_error
-        self._reported_error = ""
-        super().__init__("devices", self.panel.widget)
-
-    def close(self) -> None:
-        self.panel.close()
-
-    def refresh(self, _tab: DirectoryTab | None) -> None:
-        found = read_devices()
-        mounted = read_mounted_volumes()
-        self.panel.show(
-            found.entries,
-            read_volumes(),
-            unmountable={volume.path for volume in mounted},
-            stoppable={volume.path for volume in mounted if volume.can_stop},
-        )
-        if found.error and found.error != self._reported_error:
-            self._reported_error = found.error
-            if self._on_error is not None:
-                self._on_error(found.error)
-        elif not found.error:
-            self._reported_error = ""
 
 
 class NetworkSection(LeftSection):

@@ -49,7 +49,7 @@ def _install_fs(
     Each mount gets a distinct device number by default; pass ``devs`` to make
     two points read as one device.
     """
-    import volna.devices as devices
+    import volna.devices.model as devices
 
     usage_pcent = usage_pcent or {point: 50.0 for point in mounts}
     devs = devs if devs is not None else {point: i for i, point in enumerate(mounts)}
@@ -171,7 +171,7 @@ def test_read_devices_skips_an_unreadable_mount(
 def test_read_devices_reports_an_unreadable_mount_table(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import volna.devices as devices
+    import volna.devices.model as devices
 
     monkeypatch.setattr(devices, "_mounts", lambda: None)
 
@@ -184,7 +184,7 @@ def test_read_devices_reports_an_unreadable_mount_table(
 def test_read_devices_keeps_an_empty_table_without_an_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import volna.devices as devices
+    import volna.devices.model as devices
 
     monkeypatch.setattr(devices, "_mounts", lambda: [])
 
@@ -274,7 +274,7 @@ def test_is_network_fs(fstype: str, remote: bool) -> None:
 def test_network_mounts_lists_the_remote_filesystems(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import volna.devices as devices
+    import volna.devices.model as devices
 
     table = [
         devices.Mount("/dev/nvme0n1p5", "/", "btrfs", False),
@@ -297,7 +297,7 @@ def test_network_mounts_lists_the_remote_filesystems(
 def test_network_mounts_are_empty_without_a_mount_table(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import volna.devices as devices
+    import volna.devices.model as devices
 
     monkeypatch.setattr(devices, "_mounts", lambda: None)
 
@@ -307,7 +307,7 @@ def test_network_mounts_are_empty_without_a_mount_table(
 def test_mount_for_returns_none_without_a_mount_table(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import volna.devices as devices
+    import volna.devices.model as devices
 
     monkeypatch.setattr(devices, "_mounts", lambda: None)
 
@@ -410,7 +410,7 @@ def _by_class(root: object, name: str) -> list[object]:
 
 
 def _panel(on_select, on_mount=None, on_unmount=None, on_stop=None, **kwargs) -> object:
-    from volna.devices_panel import DevicesPanel
+    from volna.devices.panel import DevicesPanel
 
     return DevicesPanel(on_select, on_mount, on_unmount, on_stop, **kwargs)
 

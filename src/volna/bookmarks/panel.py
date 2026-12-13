@@ -17,12 +17,12 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
-from .bookmarks import MAX_LABEL_LENGTH, Bookmark  # noqa: E402
-from .dialogs import dialog_button, dialog_card, escape_cancels  # noqa: E402
-from .glyph import icon  # noqa: E402
-from .naming import location_label, tab_icon  # noqa: E402
-from .size import px  # noqa: E402
-from .widgets import dismiss_on_outside_click  # noqa: E402
+from ..dialogs import dialog_button, dialog_card, escape_cancels  # noqa: E402
+from ..glyph import icon  # noqa: E402
+from ..naming import location_label, tab_icon  # noqa: E402
+from ..size import px  # noqa: E402
+from ..widgets import dismiss_on_outside_click  # noqa: E402
+from .model import MAX_LABEL_LENGTH, Bookmark  # noqa: E402
 
 _MENU_HINT = "Правый клик — переименовать или удалить"
 

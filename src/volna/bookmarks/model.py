@@ -12,8 +12,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from .naming import tab_title
-from .trash import is_trash_location
+from ..naming import tab_title
+from ..trash import is_trash_location
 
 MAX_LABEL_LENGTH = 128
 

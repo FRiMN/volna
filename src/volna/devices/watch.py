@@ -31,9 +31,9 @@ gi.require_version("Gio", "2.0")
 
 from gi.repository import Gio, GLib  # noqa: E402
 
-from .volumes import VOLUME_SIGNALS  # noqa: E402
+from ..volumes import VOLUME_SIGNALS  # noqa: E402
 
-_LOG = logging.getLogger("volna.devices_watch")
+_LOG = logging.getLogger("volna.devices.watch")
 
 # One quiet window before the refresh: a mount writes several table lines and
 # the section reads the whole table, so a short pause collapses them into one.

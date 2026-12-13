@@ -40,7 +40,7 @@ UNMOUNT_CANCELLED = "Отмонтирование отменено"
 STOP_CANCELLED = "Извлечение отменено"
 
 #: The volume monitor signals that can add, remove or change a row. Mount
-#: events are not here: the mount table has its own monitor (devices_watch).
+#: events are not here: the mount table has its own monitor (devices/watch.py).
 VOLUME_SIGNALS = (
     "volume-added",
     "volume-removed",

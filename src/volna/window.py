@@ -44,11 +44,12 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from .appearance import ThemeManager  # noqa: E402
-from .bookmarks import BookmarkBook  # noqa: E402
-from .bookmarks_store import BookmarkStore, MemoryBookmarkStore  # noqa: E402
+from .bookmarks import BookmarkBook, BookmarkStore, MemoryBookmarkStore  # noqa: E402
+from .bookmarks.section import BookmarksSection  # noqa: E402
 from .core import Event, ScanState  # noqa: E402
 from .devices import Mount, free_space, mount_for  # noqa: E402
-from .devices_watch import DeviceWatcher  # noqa: E402
+from .devices.section import DevicesSection  # noqa: E402
+from .devices.watch import DeviceWatcher  # noqa: E402
 from .display import (  # noqa: E402
     BOTTOM_MAX_HEIGHT,
     BOTTOM_MIN_HEIGHT,
@@ -101,15 +102,12 @@ from .operations import Operation, OperationBook, OperationState  # noqa: E402
 from .operations_panel import OperationsPanel  # noqa: E402
 from .places import Place, read_places  # noqa: E402
 from .sections import (  # noqa: E402
-    BookmarksSection,
-    DevicesSection,
     FilesSection,
     HistorySection,
-    LeftAction,
-    LeftSection,
     NetworkSection,
     PlacesSection,
 )
+from .sections_base import LeftAction, LeftSection  # noqa: E402
 from .settings_window import SettingsWindow  # noqa: E402
 from .size import px, to_base  # noqa: E402
 from .splitter import PanelSplitter  # noqa: E402

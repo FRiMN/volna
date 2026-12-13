@@ -19,7 +19,7 @@ from gi.repository import Gdk, GLib, Graphene, Gtk  # noqa: E402
 
 from . import size  # noqa: E402
 from .appearance import ThemeManager  # noqa: E402
-from .bookmarks_store import create_bookmark_store  # noqa: E402
+from .bookmarks import create_bookmark_store  # noqa: E402
 from .display import (  # noqa: E402
     SettingsPaths,
     ViewSettings,

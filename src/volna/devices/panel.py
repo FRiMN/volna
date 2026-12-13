@@ -19,13 +19,13 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gdk, Gtk, Pango  # noqa: E402
 
-from .devices import DeviceEntry  # noqa: E402
-from .display.settings import DEFAULT_LOW_SPACE_THRESHOLD, is_low_space  # noqa: E402
-from .glyph import icon  # noqa: E402
-from .size import px  # noqa: E402
-from .views.format import format_size  # noqa: E402
-from .volumes import RemovableVolume  # noqa: E402
-from .widgets import dismiss_on_outside_click  # noqa: E402
+from ..display.settings import DEFAULT_LOW_SPACE_THRESHOLD, is_low_space  # noqa: E402
+from ..glyph import icon  # noqa: E402
+from ..size import px  # noqa: E402
+from ..views.format import format_size  # noqa: E402
+from ..volumes import RemovableVolume  # noqa: E402
+from ..widgets import dismiss_on_outside_click  # noqa: E402
+from .model import DeviceEntry  # noqa: E402
 
 
 def _volume_summary(volume: RemovableVolume) -> list[str]:

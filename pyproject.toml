@@ -104,7 +104,7 @@ module = [
     "volna.glyph",
     "volna.bookmarks.panel",
     "volna.files_panel",
-    "volna.history_panel",
+    "volna.history.panel",
     "volna.journal_panel",
     "volna.settings_window",
     "volna.trash.scan",

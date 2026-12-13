@@ -13,10 +13,10 @@ from pathlib import Path
 
 from gi.repository import GLib, Gtk, Pango
 
-from .glyph import icon
-from .history import RecentVisit
-from .naming import location_label, tab_icon, tab_title
-from .size import px
+from ..glyph import icon
+from ..naming import location_label, tab_icon, tab_title
+from ..size import px
+from .model import RecentVisit
 
 
 class HistoryPanel:

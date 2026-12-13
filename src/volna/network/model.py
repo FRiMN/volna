@@ -32,7 +32,7 @@ gi.require_version("Gio", "2.0")
 
 from gi.repository import Gio, GLib  # noqa: E402
 
-from .devices import network_mounts  # noqa: E402
+from ..devices import network_mounts  # noqa: E402
 
 NETWORK_URI = "network:///"
 

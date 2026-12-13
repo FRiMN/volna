@@ -27,7 +27,7 @@ def _pump(seconds: float = 0.2) -> None:
 def _panel(gtk_display):
     from gi.repository import Gtk
 
-    from volna.operations_panel import OperationsPanel
+    from volna.operations.panel import OperationsPanel
 
     book = OperationBook()
     panel = OperationsPanel(book)

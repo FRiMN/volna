@@ -18,9 +18,9 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk, Pango  # noqa: E402
 
-from .glyph import icon  # noqa: E402
-from .network import NetworkPlace, NetworkView  # noqa: E402
-from .size import px  # noqa: E402
+from ..glyph import icon  # noqa: E402
+from ..size import px  # noqa: E402
+from .model import NetworkPlace, NetworkView  # noqa: E402
 
 
 class NetworkPanel:

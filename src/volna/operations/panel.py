@@ -20,10 +20,10 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import GLib, Gtk  # noqa: E402
 
-from .glyph import icon  # noqa: E402
-from .operations import Operation, OperationBook, OperationState  # noqa: E402
-from .size import px  # noqa: E402
-from .widgets import hbox, label, vbox  # noqa: E402
+from ..glyph import icon  # noqa: E402
+from ..size import px  # noqa: E402
+from ..widgets import hbox, label, vbox  # noqa: E402
+from .model import Operation, OperationBook, OperationState  # noqa: E402
 
 _STATE_CLASS = {
     OperationState.QUEUED: "is-queued",

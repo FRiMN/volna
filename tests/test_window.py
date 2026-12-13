@@ -2046,11 +2046,10 @@ def test_a_missing_mount_monitor_reaches_the_journal(
 def test_network_rail_switches_the_left_panel_section(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import sections as sections_mod
     from volna.network import NetworkView
 
     monkeypatch.setattr(
-        sections_mod, "read_network", lambda _volume=None: NetworkView()
+        "volna.network.section.read_network", lambda _volume=None: NetworkView()
     )
     window = _main_window(tmp_path)
     try:
@@ -2075,7 +2074,6 @@ def test_network_rail_switches_the_left_panel_section(
 def test_network_section_lists_mounted_and_discovered_places(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import sections as sections_mod
     from volna.network import NetworkPlace, NetworkView
 
     share = tmp_path / "share"
@@ -2086,7 +2084,7 @@ def test_network_section_lists_mounted_and_discovered_places(
             NetworkPlace("smb://nas/", "nas", "SMB"),
         )
     )
-    monkeypatch.setattr(sections_mod, "read_network", lambda _volume=None: view)
+    monkeypatch.setattr("volna.network.section.read_network", lambda _volume=None: view)
 
     window = _main_window(tmp_path)
     try:
@@ -2102,7 +2100,6 @@ def test_network_section_lists_mounted_and_discovered_places(
 def test_network_row_click_opens_a_mounted_place(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import sections as sections_mod
     from volna.network import NetworkPlace, NetworkView
 
     share = tmp_path / "share"
@@ -2110,7 +2107,7 @@ def test_network_row_click_opens_a_mounted_place(
     view = NetworkView(
         places=(NetworkPlace(share.as_uri(), "share", "Подключено", share),)
     )
-    monkeypatch.setattr(sections_mod, "read_network", lambda _volume=None: view)
+    monkeypatch.setattr("volna.network.section.read_network", lambda _volume=None: view)
 
     window = _main_window(tmp_path)
     try:
@@ -2127,14 +2124,14 @@ def test_network_row_click_opens_a_mounted_place(
 def test_network_row_click_mounts_and_opens(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import sections as sections_mod
     from volna.network import NetworkPlace, NetworkView
 
     share = tmp_path / "mounted"
     share.mkdir()
     place = NetworkPlace("smb://nas/", "nas", "SMB")
     monkeypatch.setattr(
-        sections_mod, "read_network", lambda _volume=None: NetworkView(places=(place,))
+        "volna.network.section.read_network",
+        lambda _volume=None: NetworkView(places=(place,)),
     )
     calls: list[NetworkPlace] = []
 
@@ -2142,7 +2139,7 @@ def test_network_row_click_mounts_and_opens(
         calls.append(current)
         on_done(share, "")
 
-    monkeypatch.setattr(sections_mod, "mount_place", mount)
+    monkeypatch.setattr("volna.network.section.mount_place", mount)
 
     window = _main_window(tmp_path)
     try:
@@ -2161,11 +2158,10 @@ def test_network_row_click_mounts_and_opens(
 def test_network_mount_error_is_shown_in_the_status_bar(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import sections as sections_mod
     from volna.network import NetworkView
 
     monkeypatch.setattr(
-        sections_mod, "read_network", lambda _volume=None: NetworkView()
+        "volna.network.section.read_network", lambda _volume=None: NetworkView()
     )
     window = _main_window(tmp_path)
     try:
@@ -2181,11 +2177,10 @@ def test_network_mount_error_is_shown_in_the_status_bar(
 def test_network_timeout_stops_the_loading_state(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import sections as sections_mod
     from volna.network import NetworkView
 
     monkeypatch.setattr(
-        sections_mod, "read_network", lambda _volume=None: NetworkView()
+        "volna.network.section.read_network", lambda _volume=None: NetworkView()
     )
     window = _main_window(tmp_path)
     try:
@@ -2205,12 +2200,11 @@ def test_network_timeout_stops_the_loading_state(
 def test_a_restored_network_section_fills_on_startup(
     gtk_display, monkeypatch, tmp_path: Path
 ) -> None:
-    from volna import sections as sections_mod
     from volna.display import PanelState
     from volna.network import NetworkPlace, NetworkView
 
     view = NetworkView(places=(NetworkPlace("smb://nas/", "nas", "SMB"),))
-    monkeypatch.setattr(sections_mod, "read_network", lambda _volume=None: view)
+    monkeypatch.setattr("volna.network.section.read_network", lambda _volume=None: view)
 
     window = _main_window(tmp_path, panels=PanelState(left_section="network"))
     try:

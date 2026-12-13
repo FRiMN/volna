@@ -47,7 +47,7 @@ def _install_sources(
     mounts_error: Exception | None = None,
     gvfs_error: Exception | None = None,
 ) -> None:
-    import volna.network as network
+    import volna.network.model as network
 
     def read_mounts() -> list[object]:
         if mounts_error is not None:
@@ -85,7 +85,7 @@ def test_read_network_puts_mounted_places_first(
 def test_read_network_uses_the_volume_mounts_read_on_the_ui_thread(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import volna.network as network
+    import volna.network.model as network
 
     monkeypatch.setattr(
         network,
@@ -146,7 +146,7 @@ def test_read_network_reports_an_error_when_every_source_fails(
 def test_arrange_prefers_a_mounted_place_over_the_same_uri(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from volna.network import _arrange
+    from volna.network.model import _arrange
 
     mounted = _place("smb://host/share", "share", path=Path("/run/gvfs/share"))
     discovered = _place("smb://host/share", "share (File Sharing)")
@@ -155,7 +155,7 @@ def test_arrange_prefers_a_mounted_place_over_the_same_uri(
 
 
 def test_scheme_detail_names_the_protocol() -> None:
-    from volna.network import _scheme_detail
+    from volna.network.model import _scheme_detail
 
     assert _scheme_detail("smb://host/share") == "SMB"
     assert _scheme_detail("sftp://host/") == "SFTP"
@@ -164,7 +164,7 @@ def test_scheme_detail_names_the_protocol() -> None:
 
 
 def test_read_mounts_builds_a_mounted_place(monkeypatch: pytest.MonkeyPatch) -> None:
-    import volna.network as network
+    import volna.network.model as network
     from volna.devices import Mount
 
     monkeypatch.setattr(
@@ -187,7 +187,7 @@ def test_read_mounts_builds_a_mounted_place(monkeypatch: pytest.MonkeyPatch) -> 
 def test_read_gvfs_maps_target_uris_and_skips_empty_ones(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import volna.network as network
+    import volna.network.model as network
 
     infos = [
         _info("nas (File Sharing)", "smb://nas.local:445/"),
@@ -214,7 +214,7 @@ def test_read_gvfs_maps_target_uris_and_skips_empty_ones(
 
 
 def test_read_remote_mounts_skips_local_mounts() -> None:
-    from volna.network import _read_remote_mounts
+    from volna.network.model import _read_remote_mounts
 
     remote = _mount("share on nas", "smb://nas/share", None)
     local = _mount("home", "file:///home", "/home")
@@ -233,7 +233,7 @@ def test_read_remote_mounts_skips_local_mounts() -> None:
 def test_mount_place_starts_the_volume_mount(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import volna.network as network
+    import volna.network.model as network
 
     calls: list[object] = []
 
@@ -261,7 +261,7 @@ def test_mount_place_starts_the_volume_mount(
 
 
 def test_mounted_reports_the_gvfs_fuse_path() -> None:
-    from volna.network import _mounted
+    from volna.network.model import _mounted
 
     root = "/run/user/1000/gvfs/smb:server=nas/share"
     file = SimpleNamespace(
@@ -283,7 +283,7 @@ def test_mounted_reports_the_gvfs_fuse_path() -> None:
 
 
 def test_mounted_explains_a_missing_gvfs_fuse(monkeypatch: pytest.MonkeyPatch) -> None:
-    from volna.network import _mounted
+    from volna.network.model import _mounted
 
     file = SimpleNamespace(
         mount_enclosing_volume_finish=lambda _result: None,
@@ -313,7 +313,7 @@ def _gio_error(code: object, message: str):
 def test_a_cancelled_credential_dialog_is_not_an_error() -> None:
     from gi.repository import Gio
 
-    from volna.network import _mounted
+    from volna.network.model import _mounted
 
     error = _gio_error(Gio.IOErrorEnum.CANCELLED, "cancelled")
 
@@ -336,7 +336,7 @@ def test_a_cancelled_credential_dialog_is_not_an_error() -> None:
 def test_a_failed_mount_names_the_server_and_the_reason() -> None:
     from gi.repository import Gio
 
-    from volna.network import _mounted
+    from volna.network.model import _mounted
 
     error = _gio_error(Gio.IOErrorEnum.FAILED, "no route to host")
 
@@ -378,7 +378,7 @@ def _texts(root: object, name: str) -> list[str]:
 
 
 def _panel(on_select) -> object:
-    from volna.network_panel import NetworkPanel
+    from volna.network.panel import NetworkPanel
 
     return NetworkPanel(on_select)
 
@@ -408,7 +408,7 @@ def test_network_panel_renders_a_row_per_place(gtk_display) -> None:
 
 
 def test_network_panel_click_reports_the_place(gtk_display) -> None:
-    import volna.network as network
+    import volna.network.model as network
 
     calls: list[network.NetworkPlace] = []
     place = _place("smb://nas/", "nas")

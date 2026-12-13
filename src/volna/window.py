@@ -94,19 +94,16 @@ from .filter_bar import FilterBar  # noqa: E402
 from .filtering import FilterQuery  # noqa: E402
 from .geometry import edge_at as geometry_edge_at  # noqa: E402
 from .glyph import adapt_icon, icon, icon_path  # noqa: E402
+from .history.section import HistorySection  # noqa: E402
 from .journal import Journal, Level, MemoryJournalStore  # noqa: E402
 from .journal_panel import JournalPanel  # noqa: E402
 from .launch import Launcher, LaunchKind  # noqa: E402
 from .launch import activate as launch_entry  # noqa: E402
+from .network.section import NetworkSection  # noqa: E402
 from .operations import Operation, OperationBook, OperationState  # noqa: E402
-from .operations_panel import OperationsPanel  # noqa: E402
+from .operations.panel import OperationsPanel  # noqa: E402
 from .places import Place, read_places  # noqa: E402
-from .sections import (  # noqa: E402
-    FilesSection,
-    HistorySection,
-    NetworkSection,
-    PlacesSection,
-)
+from .sections import FilesSection, PlacesSection  # noqa: E402
 from .sections_base import LeftAction, LeftSection  # noqa: E402
 from .settings_window import SettingsWindow  # noqa: E402
 from .size import px, to_base  # noqa: E402

@@ -43,13 +43,10 @@ def _sections():
     from volna.bookmarks.store import MemoryBookmarkStore
     from volna.devices.section import DevicesSection
     from volna.display import PlacesState
+    from volna.history.section import HistorySection
+    from volna.network.section import NetworkSection
     from volna.places import Place
-    from volna.sections import (
-        FilesSection,
-        HistorySection,
-        NetworkSection,
-        PlacesSection,
-    )
+    from volna.sections import FilesSection, PlacesSection
 
     parent = Gtk.Window()
     place = Place("home", "Домашняя папка", Path("/home/frimm"), "home")
@@ -161,18 +158,19 @@ def test_the_files_hidden_toggle_reports_its_state(gtk_display) -> None:
 def test_network_section_starts_discovery_once_while_loading(
     gtk_display, monkeypatch
 ) -> None:
-    import volna.sections as sections_mod
+    import volna.network.section as network_section
+    from volna.network import NetworkView
 
     calls: list[object] = []
     monkeypatch.setattr(
-        sections_mod,
+        network_section,
         "volume_places",
         lambda: calls.append("volume") or [],
     )
     monkeypatch.setattr(
-        sections_mod,
+        network_section,
         "read_network",
-        lambda _volume=None: calls.append("read") or sections_mod.NetworkView(),
+        lambda _volume=None: calls.append("read") or NetworkView(),
     )
     sections, parent = _sections()
     network = sections[-1]

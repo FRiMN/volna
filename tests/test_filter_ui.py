@@ -279,8 +279,8 @@ def test_bookmark_star_is_the_trailing_control(gtk_display, tmp_path: Path) -> N
     try:
         header = window._filter_bar.get_parent()
         assert header is not None
-        assert header.get_last_child() is window._editor_bookmark
-        assert window._editor_bookmark.get_prev_sibling() is window._filter_bar
+        assert header.get_last_child() is window._bookmarks.star
+        assert window._bookmarks.star.get_prev_sibling() is window._filter_bar
     finally:
         _close(window)
 

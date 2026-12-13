@@ -8,7 +8,7 @@ inactive and the menu stays open.
 
 The section owns only widgets and whether the menu is open. Every rule (names,
 overrides, selection, deletion fallback) and every mutation goes through
-``PresetActions``, which the window implements (design/spec/04 §2, 05 §18, and
+``PresetHost``, which the window implements (design/spec/04 §2, 05 §18, and
 design/view-panel.md §10.1 for the dropdown decision).
 """
 
@@ -40,7 +40,7 @@ _MENU_ROW_PX = 26  # the row height; the list has no extra spacing
 _MENU_CHROME_PX = 220  # panel anchor, margins, popup padding
 
 
-class PresetActions(Protocol):
+class PresetHost(Protocol):
     """What the section asks of the window; no GTK, no storage here."""
 
     def visible_presets(self) -> tuple[Preset, ...]: ...
@@ -63,7 +63,7 @@ class PresetActions(Protocol):
 class PresetsSection:
     """Select field + save button; the preset list is the field's dropdown menu."""
 
-    def __init__(self, actions: PresetActions) -> None:
+    def __init__(self, actions: PresetHost) -> None:
         self._actions = actions
         self._rows: dict[Gtk.ListBoxRow, str] = {}
         self._container, self._body = section(PRESETS_TITLE)
@@ -255,4 +255,4 @@ class PresetsSection:
         self._actions.close_panel()
 
 
-__all__ = ["PRESETS_TITLE", "PresetActions", "PresetsSection", "UNMANAGED_LABEL"]
+__all__ = ["PRESETS_TITLE", "PresetHost", "PresetsSection", "UNMANAGED_LABEL"]

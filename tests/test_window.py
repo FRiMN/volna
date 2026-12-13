@@ -1172,7 +1172,7 @@ def test_editor_star_keeps_and_opens_directories(gtk_display, tmp_path: Path) ->
         )
         assert _by_class(item, "volna-menu-shortcut")[0].get_text() == "Ctrl+B"
 
-        mark = window._editor_bookmark
+        mark = window._bookmarks.star
         assert mark.get_visible()
         assert not mark.has_css_class("is-marked")
         assert mark.get_tooltip_text() == "Добавить в закладки"
@@ -1218,7 +1218,7 @@ def test_editor_star_keeps_and_opens_directories(gtk_display, tmp_path: Path) ->
         assert window._active_tab.path == tmp_path
         assert _bookmark_rows(window)[0].has_css_class("is-current")
 
-        window._bookmarks_section._remove(project)
+        window._bookmarks.section._remove(project)
         _pump_seconds(0.2)
         assert _bookmark_names(window) == [tmp_path.name]
         assert [bookmark.path for bookmark in store.saved] == [tmp_path]
@@ -1254,18 +1254,18 @@ def test_editor_star_follows_the_active_tab(gtk_display, tmp_path: Path) -> None
         first = window._tabs[0]
         assert window.activate_action("win.bookmark-add", None) is True
         _pump_seconds(0.2)
-        assert window._editor_bookmark.has_css_class("is-marked")
+        assert window._bookmarks.star.has_css_class("is-marked")
 
         window.activate_action("win.new-tab", None)
         _pump_seconds(0.2)
         window._navigate_active_tab(tmp_path / "other")
         _pump_seconds(0.2)
-        assert not window._editor_bookmark.has_css_class("is-marked")
+        assert not window._bookmarks.star.has_css_class("is-marked")
 
         window._activate(first)
         _pump_seconds(0.2)
         assert window._active_tab is first
-        assert window._editor_bookmark.has_css_class("is-marked")
+        assert window._bookmarks.star.has_css_class("is-marked")
     finally:
         _close(window)
 
@@ -1280,27 +1280,27 @@ def test_tab_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> None:
         _pump_seconds(0.2)
         tab = window._active_tab
 
-        window._open_tab_menu(tab, window._tab_widgets[tab], 0.0, 0.0)
+        window._bookmarks.open_tab_menu(tab, window._tab_widgets[tab], 0.0, 0.0)
         _pump_seconds(0.2)
-        menu = window._tab_menu
+        menu = window._bookmarks.menu
         assert menu is not None
         labels = _by_class(menu, "volna-menu-label")
         assert [label.get_text() for label in labels] == ["Добавить в закладки"]
         _by_class(menu, "volna-menu-item")[0].emit("clicked")
         _pump_seconds(0.2)
         assert [bookmark.path for bookmark in store.saved] == [tmp_path]
-        assert window._editor_bookmark.has_css_class("is-marked")
+        assert window._bookmarks.star.has_css_class("is-marked")
 
-        window._open_tab_menu(tab, window._tab_widgets[tab], 0.0, 0.0)
+        window._bookmarks.open_tab_menu(tab, window._tab_widgets[tab], 0.0, 0.0)
         _pump_seconds(0.2)
-        menu = window._tab_menu
+        menu = window._bookmarks.menu
         assert menu is not None
         labels = _by_class(menu, "volna-menu-label")
         assert [label.get_text() for label in labels] == ["Удалить из закладок"]
         _by_class(menu, "volna-menu-item")[0].emit("clicked")
         _pump_seconds(0.2)
         assert store.saved == ()
-        assert not window._editor_bookmark.has_css_class("is-marked")
+        assert not window._bookmarks.star.has_css_class("is-marked")
     finally:
         _close(window)
 
@@ -5398,15 +5398,15 @@ def test_a_new_bookmark_appears_in_the_places_group(
         bookmark_store=MemoryBookmarkStore(),
     )
     try:
-        window._toggle_bookmark(first)
+        window._bookmarks.toggle(first)
         _pump_seconds(0.05)
         assert _place_group_names(window)[0] == "first"
 
-        window._toggle_bookmark(second)
+        window._bookmarks.toggle(second)
         _pump_seconds(0.05)
         assert _place_group_names(window)[:2] == ["first", "second"]
 
-        window._toggle_bookmark(first)
+        window._bookmarks.toggle(first)
         _pump_seconds(0.05)
         assert _place_group_names(window)[0] == "second"
     finally:

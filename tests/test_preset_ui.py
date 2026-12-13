@@ -94,7 +94,11 @@ def _window(
 def _close(window: object) -> None:
     # Dialogs are separate transient windows; destroy() does not take them
     # down, and a mapped dialog steals real X clicks from the following tests.
-    for dialog in (window._save_dialog, window._rename_dialog, window._delete_dialog):
+    for dialog in (
+        window._presets.save_dialog,
+        window._presets.rename_dialog,
+        window._presets.delete_dialog,
+    ):
         dialog.close()
     window._on_close_request()
     window.destroy()
@@ -210,7 +214,7 @@ def test_the_field_names_the_preset_that_matches_the_initial_view() -> None:
     try:
         _open_panel(window)
         assert _label_text(window) == "По умолчанию"
-        assert window._presets.selected_id == DEFAULT_PRESET_ID
+        assert window._presets.book.selected_id == DEFAULT_PRESET_ID
     finally:
         _close(window)
 
@@ -220,7 +224,7 @@ def test_the_field_says_manual_when_no_preset_matches() -> None:
     try:
         _open_panel(window)
         assert _label_text(window) == _unmanaged_label()
-        assert window._presets.selected_id is None
+        assert window._presets.book.selected_id is None
     finally:
         _close(window)
 
@@ -331,9 +335,9 @@ def test_returning_to_the_preset_snapshot_names_it_again(window_factory) -> None
 def _open_save(window: object) -> object:
     _by_class(_section(window).widget(), "volna-preset-save")[0].emit("clicked")
     _pump(0.03)
-    assert window._save_dialog.is_open
+    assert window._presets.save_dialog.is_open
 
-    return window._save_dialog
+    return window._presets.save_dialog
 
 
 def _entry(dialog: object) -> object:
@@ -346,7 +350,7 @@ def test_the_save_dialog_suggests_the_current_preset_name_copy() -> None:
     try:
         _open_panel(window)
         _open_save(window)
-        assert _entry(window._save_dialog).get_text() == "По умолчанию (копия)"
+        assert _entry(window._presets.save_dialog).get_text() == "По умолчанию (копия)"
     finally:
         _close(window)
 
@@ -371,7 +375,7 @@ def test_saving_creates_a_custom_preset_and_selects_it(window_factory) -> None:
     _pump(0.03)
 
     assert not dialog.is_open
-    custom = window._presets.custom
+    custom = window._presets.book.custom
     assert [preset.name for preset in custom] == ["Мой вид"]
     assert _label_text(window) == "Мой вид"
     # The dialog hands the panel back to the user.
@@ -382,7 +386,7 @@ def test_a_saved_preset_is_offered_in_the_list(window_factory) -> None:
     window = window_factory(Path("/"))
     _open_panel(window)
     _entry(_open_save(window)).set_text("Мой вид")
-    _dialog_button(window._save_dialog, "Сохранить").emit("clicked")
+    _dialog_button(window._presets.save_dialog, "Сохранить").emit("clicked")
     _pump(0.03)
 
     _open_panel(window)
@@ -417,15 +421,15 @@ def test_saving_with_a_builtin_name_overrides_it_in_the_list(window_factory) -> 
     window = window_factory(Path("/"))
     _open_panel(window)
     _entry(_open_save(window)).set_text("Крупные значки")
-    _dialog_button(window._save_dialog, "Сохранить").emit("clicked")
+    _dialog_button(window._presets.save_dialog, "Сохранить").emit("clicked")
     _pump(0.03)
 
     _open_panel(window)
     _open_menu(window)
 
     assert _menu_names(window) == BUILTIN_NAMES  # same slot, custom behind it
-    assert window._presets.find(DEFAULT_PRESET_ID) is not None
-    assert window._presets.find("large-icons") is None
+    assert window._presets.book.find(DEFAULT_PRESET_ID) is not None
+    assert window._presets.book.find("large-icons") is None
 
 
 def test_cancelling_the_dialog_changes_nothing(window_factory) -> None:
@@ -437,7 +441,7 @@ def test_cancelling_the_dialog_changes_nothing(window_factory) -> None:
     _pump(0.03)
 
     assert not dialog.is_open
-    assert window._presets.custom == ()
+    assert window._presets.book.custom == ()
     assert _label_text(window) == _unmanaged_label()
 
 
@@ -448,7 +452,7 @@ def _saved_window(window_factory) -> object:
     window = window_factory(Path("/"))
     _open_panel(window)
     _entry(_open_save(window)).set_text("Фото")
-    _dialog_button(window._save_dialog, "Сохранить").emit("clicked")
+    _dialog_button(window._presets.save_dialog, "Сохранить").emit("clicked")
     _pump(0.03)
     _open_panel(window)
     _open_menu(window)
@@ -459,9 +463,9 @@ def _open_rename(window: object, name: str) -> object:
     """Click the pencil of ``name`` and return the rename dialog."""
     _by_class(_row(window, name), "volna-preset-act")[0].emit("clicked")
     _pump(0.03)
-    assert window._rename_dialog.is_open
+    assert window._presets.rename_dialog.is_open
 
-    return window._rename_dialog
+    return window._presets.rename_dialog
 
 
 def test_a_custom_preset_gets_rename_and_delete_actions(window_factory) -> None:
@@ -508,7 +512,7 @@ def test_rename_updates_the_name_and_the_field(window_factory) -> None:
     _pump(0.03)
 
     assert not dialog.is_open
-    assert [preset.name for preset in window._presets.custom] == ["Снимки"]
+    assert [preset.name for preset in window._presets.book.custom] == ["Снимки"]
     assert _label_text(window) == "Снимки"
 
 
@@ -536,7 +540,7 @@ def test_rename_rejects_a_builtin_name_and_keeps_the_dialog_open(
     _pump(0.03)
 
     assert dialog.is_open
-    assert [preset.name for preset in window._presets.custom] == ["Фото"]
+    assert [preset.name for preset in window._presets.book.custom] == ["Фото"]
     hint = _by_class(dialog.widget, "volna-preset-hint")
     assert [label.get_text() for label in hint if label.get_visible()] == [
         "Пресет с таким именем уже существует"
@@ -547,7 +551,7 @@ def test_rename_rejects_another_custom_name(window_factory) -> None:
     window = _saved_window(window_factory)
     _open_panel(window)
     _entry(_open_save(window)).set_text("Видео")
-    _dialog_button(window._save_dialog, "Сохранить").emit("clicked")
+    _dialog_button(window._presets.save_dialog, "Сохранить").emit("clicked")
     _pump(0.03)
     _open_panel(window)
     _open_menu(window)
@@ -558,7 +562,7 @@ def test_rename_rejects_another_custom_name(window_factory) -> None:
     _pump(0.03)
 
     assert dialog.is_open
-    assert [preset.name for preset in window._presets.custom] == ["Фото", "Видео"]
+    assert [preset.name for preset in window._presets.book.custom] == ["Фото", "Видео"]
 
 
 def test_rename_confirm_is_disabled_for_an_empty_name(window_factory) -> None:
@@ -572,7 +576,7 @@ def test_rename_confirm_is_disabled_for_an_empty_name(window_factory) -> None:
     _entry(dialog).emit("activate")
     _pump(0.05)
     assert dialog.is_open
-    assert [preset.name for preset in window._presets.custom] == ["Фото"]
+    assert [preset.name for preset in window._presets.book.custom] == ["Фото"]
 
 
 def test_cancelling_rename_keeps_the_old_name(window_factory) -> None:
@@ -584,7 +588,7 @@ def test_cancelling_rename_keeps_the_old_name(window_factory) -> None:
     _pump(0.03)
 
     assert not dialog.is_open
-    assert [preset.name for preset in window._presets.custom] == ["Фото"]
+    assert [preset.name for preset in window._presets.book.custom] == ["Фото"]
     assert _label_text(window) == "Фото"
 
 
@@ -601,7 +605,7 @@ def test_rename_can_be_undone_by_renaming_again(window_factory) -> None:
     _dialog_button(dialog, "Переименовать").emit("clicked")
     _pump(0.03)
 
-    assert [preset.name for preset in window._presets.custom] == ["Фото"]
+    assert [preset.name for preset in window._presets.book.custom] == ["Фото"]
 
 
 # -- deleting ----------------------------------------------------------------
@@ -614,14 +618,14 @@ def test_delete_asks_for_confirmation_with_the_name(window_factory) -> None:
     _by_class(item, "volna-preset-act")[1].emit("clicked")  # the bin
     _pump(0.03)
 
-    dialog = window._delete_dialog
+    dialog = window._presets.delete_dialog
     assert dialog.is_open
     texts = [
         label.get_text()
         for label in _by_class(dialog.widget, "volna-preset-dialog-text")
     ]
     assert texts == ["Пресет «Фото» будет удалён. Это действие нельзя отменить."]
-    assert [preset.name for preset in window._presets.custom] == ["Фото"]
+    assert [preset.name for preset in window._presets.book.custom] == ["Фото"]
 
 
 def test_confirming_delete_removes_the_preset(window_factory) -> None:
@@ -630,11 +634,11 @@ def test_confirming_delete_removes_the_preset(window_factory) -> None:
     _by_class(item, "volna-preset-act")[1].emit("clicked")
     _pump(0.03)
 
-    _dialog_button(window._delete_dialog, "Удалить").emit("clicked")
+    _dialog_button(window._presets.delete_dialog, "Удалить").emit("clicked")
     _pump(0.03)
 
-    assert window._presets.custom == ()
-    assert not window._delete_dialog.is_open
+    assert window._presets.book.custom == ()
+    assert not window._presets.delete_dialog.is_open
 
 
 def test_deleting_the_current_preset_falls_back_to_the_default(
@@ -646,10 +650,10 @@ def test_deleting_the_current_preset_falls_back_to_the_default(
     item = _by_class(_section(window).widget(), "volna-preset-item")[-1]
     _by_class(item, "volna-preset-act")[1].emit("clicked")
     _pump(0.03)
-    _dialog_button(window._delete_dialog, "Удалить").emit("clicked")
+    _dialog_button(window._presets.delete_dialog, "Удалить").emit("clicked")
     _pump(0.03)
 
-    assert window._presets.selected_id == DEFAULT_PRESET_ID
+    assert window._presets.book.selected_id == DEFAULT_PRESET_ID
     assert _label_text(window) == "По умолчанию"
     assert _settings(window).view_mode is ViewMode.COLUMNS
 
@@ -660,10 +664,10 @@ def test_cancelling_delete_keeps_the_preset(window_factory) -> None:
     _by_class(item, "volna-preset-act")[1].emit("clicked")
     _pump(0.03)
 
-    _dialog_button(window._delete_dialog, "Отмена").emit("clicked")
+    _dialog_button(window._presets.delete_dialog, "Отмена").emit("clicked")
     _pump(0.03)
 
-    assert [preset.name for preset in window._presets.custom] == ["Фото"]
+    assert [preset.name for preset in window._presets.book.custom] == ["Фото"]
     assert _label_text(window) == "Фото"
 
 
@@ -671,20 +675,20 @@ def test_deleting_an_override_restores_the_builtin(window_factory) -> None:
     window = window_factory(Path("/"))
     _open_panel(window)
     _entry(_open_save(window)).set_text("Крупные значки")
-    _dialog_button(window._save_dialog, "Сохранить").emit("clicked")
+    _dialog_button(window._presets.save_dialog, "Сохранить").emit("clicked")
     _pump(0.03)
     _open_panel(window)
     _open_menu(window)
-    assert window._presets.find("large-icons") is None
+    assert window._presets.book.find("large-icons") is None
 
     item = _by_class(_section(window).widget(), "volna-preset-item")[1]
     _by_class(item, "volna-preset-act")[1].emit("clicked")
     _pump(0.03)
-    _dialog_button(window._delete_dialog, "Удалить").emit("clicked")
+    _dialog_button(window._presets.delete_dialog, "Удалить").emit("clicked")
     _pump(0.03)
 
-    assert window._presets.find("large-icons") is not None
-    assert window._presets.find("large-icons").builtin
+    assert window._presets.book.find("large-icons") is not None
+    assert window._presets.book.find("large-icons").builtin
 
 
 # -- persistence --------------------------------------------------------------
@@ -699,8 +703,8 @@ def test_custom_presets_survive_a_restart(gtk_display, project_theme, tmp_path) 
     store = JsonPresetStore(_paths(tmp_path))
     first = _window(tmp_path, presets=store)
     try:
-        first._presets.save("Фото", ViewSettings(view_mode=ViewMode.ICONS))
-        first._persist_presets()
+        first._presets.book.save("Фото", ViewSettings(view_mode=ViewMode.ICONS))
+        first._presets.persist()
     finally:
         _close(first)
 
@@ -713,7 +717,7 @@ def test_custom_presets_survive_a_restart(gtk_display, project_theme, tmp_path) 
 
     second = _window(tmp_path, presets=JsonPresetStore(_paths(tmp_path)))
     try:
-        assert [preset.name for preset in second._presets.custom] == ["Фото"]
+        assert [preset.name for preset in second._presets.book.custom] == ["Фото"]
     finally:
         _close(second)
 
@@ -724,8 +728,8 @@ def test_presets_are_stored_separately_from_the_last_view(
     store = JsonPresetStore(_paths(tmp_path))
     window = _window(tmp_path, presets=store)
     try:
-        window._presets.save("Фото", ViewSettings())
-        window._persist_presets()
+        window._presets.book.save("Фото", ViewSettings())
+        window._presets.persist()
     finally:
         _close(window)
 
@@ -742,9 +746,11 @@ def test_broken_presets_file_does_not_block_start_up(
 
     window = _window(tmp_path, presets=JsonPresetStore(paths))
     try:
-        assert window._presets.custom == ()
+        assert window._presets.book.custom == ()
         assert window._startup_issues
-        assert [preset.name for preset in window._presets.presets()] == BUILTIN_NAMES
+        assert [
+            preset.name for preset in window._presets.book.presets()
+        ] == BUILTIN_NAMES
     finally:
         _close(window)
 
@@ -758,7 +764,7 @@ def test_a_preloaded_custom_preset_matching_the_view_is_named(
     try:
         _open_panel(window)
         assert _label_text(window) == "Фото"
-        assert window._presets.selected_id == "custom-a"
+        assert window._presets.book.selected_id == "custom-a"
     finally:
         _close(window)
 
@@ -825,7 +831,7 @@ def test_escape_cancels_the_save_dialog(window_factory) -> None:
     assert _press_key(_entry(dialog), Gdk.KEY_Escape)
 
     assert not dialog.is_open
-    assert window._presets.custom == ()
+    assert window._presets.book.custom == ()
 
 
 def test_enter_in_the_entry_saves_the_preset(window_factory) -> None:
@@ -838,7 +844,7 @@ def test_enter_in_the_entry_saves_the_preset(window_factory) -> None:
     _pump(0.03)
 
     assert not dialog.is_open
-    assert [preset.name for preset in window._presets.custom] == ["С клавиатуры"]
+    assert [preset.name for preset in window._presets.book.custom] == ["С клавиатуры"]
 
 
 def _press_return() -> None:
@@ -881,9 +887,9 @@ def _press_return() -> None:
 def _open_delete(window: object, name: str) -> object:
     _by_class(_row(window, name), "volna-preset-act")[1].emit("clicked")
     _pump(0.3)
-    assert window._delete_dialog.is_open
+    assert window._presets.delete_dialog.is_open
 
-    return window._delete_dialog
+    return window._presets.delete_dialog
 
 
 def test_the_delete_dialog_focuses_the_confirm_button(window_factory) -> None:
@@ -898,12 +904,12 @@ def test_enter_confirms_the_deletion(window_factory) -> None:
     """Reported bug: Enter closed the dialog and deleted nothing."""
     window = _saved_window(window_factory)
     dialog = _open_delete(window, "Фото")
-    assert [preset.name for preset in window._presets.custom] == ["Фото"]
+    assert [preset.name for preset in window._presets.book.custom] == ["Фото"]
 
     _press_return()
 
     assert not dialog.is_open
-    assert window._presets.custom == ()
+    assert window._presets.book.custom == ()
 
 
 def test_escape_closes_the_delete_dialog_without_deleting(window_factory) -> None:
@@ -912,11 +918,11 @@ def test_escape_closes_the_delete_dialog_without_deleting(window_factory) -> Non
     _by_class(item, "volna-preset-act")[1].emit("clicked")
     _pump(0.03)
 
-    window._delete_dialog.cancel()
+    window._presets.delete_dialog.cancel()
     _pump(0.05)
 
-    assert not window._delete_dialog.is_open
-    assert [preset.name for preset in window._presets.custom] == ["Фото"]
+    assert not window._presets.delete_dialog.is_open
+    assert [preset.name for preset in window._presets.book.custom] == ["Фото"]
 
 
 def test_a_read_only_store_keeps_presets_in_memory_and_says_so(
@@ -935,10 +941,10 @@ def test_a_read_only_store_keeps_presets_in_memory_and_says_so(
     try:
         _open_panel(window)
         _entry(_open_save(window)).set_text("В памяти")
-        _dialog_button(window._save_dialog, "Сохранить").emit("clicked")
+        _dialog_button(window._presets.save_dialog, "Сохранить").emit("clicked")
         _pump(0.03)
 
-        assert [preset.name for preset in window._presets.custom] == ["В памяти"]
+        assert [preset.name for preset in window._presets.book.custom] == ["В памяти"]
         status = _by_class(window, "volna-status")[0].get_text()
         assert "не сохранено" in status
         assert "В памяти" in status
@@ -1004,7 +1010,7 @@ def _twelve_presets(window: object) -> list[str]:
     names = []
     for index in range(1, 13):
         name = f"Пресет {index:02d}"
-        window._presets.save(name, ViewSettings(zoom=80))
+        window._presets.book.save(name, ViewSettings(zoom=80))
         names.append(name)
     window._view_panel.sync()
     return names
@@ -1046,7 +1052,7 @@ def test_a_row_action_does_not_apply_the_preset(window_factory) -> None:
     _pump(0.2)
 
     assert _settings(window) == before, "renaming must not apply the preset"
-    assert window._rename_dialog.is_open
+    assert window._presets.rename_dialog.is_open
     assert _menu_names(window)  # rows survive
 
 
@@ -1058,8 +1064,8 @@ def test_the_row_actions_open_the_rename_and_delete_dialogs(window_factory) -> N
     actions[1].emit("clicked")  # the bin
     _pump(0.2)
 
-    assert window._delete_dialog.is_open
-    assert [preset.name for preset in window._presets.custom] == ["Фото"]
+    assert window._presets.delete_dialog.is_open
+    assert [preset.name for preset in window._presets.book.custom] == ["Фото"]
 
 
 def test_a_custom_preset_with_a_builtin_snapshot_is_named_by_itself(
@@ -1072,9 +1078,9 @@ def test_a_custom_preset_with_a_builtin_snapshot_is_named_by_itself(
 
     # «Крупные значки» and a copy of it hold the same snapshot of settings.
     _apply(window, "Крупные значки")
-    window._presets.save("Моя копия", _settings(window))
+    window._presets.book.save("Моя копия", _settings(window))
     window._view_panel.sync()
-    window.apply_preset(window._presets.custom[-1].id)
+    window._presets.apply_preset(window._presets.book.custom[-1].id)
     _pump(0.03)
 
     assert _label_text(window) == "Моя копия"
@@ -1085,7 +1091,7 @@ def test_a_custom_preset_with_a_builtin_snapshot_is_named_by_itself(
 
 def _many_presets(window: object, count: int = 40) -> None:
     for index in range(1, count + 1):
-        window._presets.save(
+        window._presets.book.save(
             f"Пресет {index:02d}", ViewSettings(zoom=80 + (index % 13) * 10)
         )
     window._view_panel.sync()

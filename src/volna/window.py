@@ -45,7 +45,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from .appearance import ThemeManager  # noqa: E402
 from .bookmarks import BookmarkBook, BookmarkStore, MemoryBookmarkStore  # noqa: E402
-from .bookmarks.section import BookmarksSection  # noqa: E402
+from .bookmarks.actions import BookmarkActions  # noqa: E402
 from .core import Event, ScanState  # noqa: E402
 from .devices import Mount, free_space, mount_for  # noqa: E402
 from .devices.section import DevicesSection  # noqa: E402
@@ -53,12 +53,10 @@ from .devices.watch import DeviceWatcher  # noqa: E402
 from .display import (  # noqa: E402
     BOTTOM_MAX_HEIGHT,
     BOTTOM_MIN_HEIGHT,
-    BUILTIN_PRESETS,
     DEFAULT_CAPABILITIES,
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
     DEFAULT_LOW_SPACE_THRESHOLD,
-    DEFAULT_PRESET_ID,
     DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
     LEFT_MAX_WIDTH,
@@ -70,16 +68,13 @@ from .display import (  # noqa: E402
     MemoryPresetStore,
     PanelState,
     PlacesState,
-    Preset,
     PresetBook,
-    PresetError,
     PresetStore,
     StartupDirectory,
     Theme,
     ViewCapabilities,
     ViewSettings,
     ViewSettingsStore,
-    settings_fields,
 )
 from .files.delete import (  # noqa: E402
     DeleteKind,
@@ -103,6 +98,7 @@ from .network.section import NetworkSection  # noqa: E402
 from .operations import Operation, OperationBook, OperationState  # noqa: E402
 from .operations.panel import OperationsPanel  # noqa: E402
 from .places import Place, read_places  # noqa: E402
+from .preset_actions import PresetActions  # noqa: E402
 from .sections import FilesSection, PlacesSection  # noqa: E402
 from .sections_base import LeftAction, LeftSection  # noqa: E402
 from .settings_window import SettingsWindow  # noqa: E402
@@ -119,12 +115,6 @@ from .trash.restore import (  # noqa: E402
 )
 from .trash_actions import TrashActions  # noqa: E402
 from .view_panel import ViewPanel  # noqa: E402
-from .view_panel.preset_dialogs import (  # noqa: E402
-    DeleteDialog,
-    RenameDialog,
-    SaveDialog,
-)
-from .view_panel.presets import PresetsSection  # noqa: E402
 from .views.format import format_counters, format_size  # noqa: E402
 from .views.item import ListingItem  # noqa: E402
 from .volume_actions import VolumeActions  # noqa: E402
@@ -483,7 +473,6 @@ class MainWindow(Gtk.ApplicationWindow):
         self._tab_close_buttons: dict[DirectoryTab, Gtk.Button] = {}
         self._tab_title_labels: dict[DirectoryTab, Gtk.Label] = {}
         self._tab_icons: dict[DirectoryTab, Gtk.Image] = {}
-        self._tab_menu: Gtk.Popover | None = None
         self._active_tab: DirectoryTab | None = None
         self._note_timeout: int | None = None
         self._capabilities = snapshot.capabilities
@@ -573,25 +562,30 @@ class MainWindow(Gtk.ApplicationWindow):
         self._file_note: str | None = None
         self._closing = False
         self._journal = services.journal or Journal(MemoryJournalStore())
-        self._preset_store = services.preset_store or MemoryPresetStore()
-        preset_document = self._preset_store.load()
-        self._bookmark_store = services.bookmark_store or MemoryBookmarkStore()
-        bookmark_document = self._bookmark_store.load()
+        preset_store = services.preset_store or MemoryPresetStore()
+        preset_document = preset_store.load()
+        bookmark_store = services.bookmark_store or MemoryBookmarkStore()
+        bookmark_document = bookmark_store.load()
         self._startup_issues = (
             snapshot.issues + preset_document.issues + bookmark_document.issues
         )
         for issue in self._startup_issues:
             self._journal.record(Level.WARNING, "settings", issue)
-        self._presets = PresetBook(preset_document.presets)
-        self._bookmarks = BookmarkBook(bookmark_document.bookmarks)
-        initial_preset = self._presets.preset_for(
-            self._initial_settings, snapshot.capabilities
+        self._presets = PresetActions(
+            self,
+            parent=self,
+            book=PresetBook(preset_document.presets),
+            store=preset_store,
+            journal=self._journal,
+            capabilities=snapshot.capabilities,
         )
-        self._presets.select(initial_preset.id if initial_preset is not None else None)
-        self._presets_section = PresetsSection(self)
-        self._save_dialog = SaveDialog(self)
-        self._rename_dialog = RenameDialog(self)
-        self._delete_dialog = DeleteDialog(self)
+        self._bookmarks = BookmarkActions(
+            self,
+            parent=self,
+            book=BookmarkBook(bookmark_document.bookmarks),
+            store=bookmark_store,
+            journal=self._journal,
+        )
         self._file_delete_dialog = FileDeleteDialog(self)
         self._settings_window: SettingsWindow | None = None
         self._guarded_popovers: set[Gtk.Popover] = set()
@@ -741,82 +735,8 @@ class MainWindow(Gtk.ApplicationWindow):
             settings=self._current_view_settings,
             update=self._update_view_settings,
             capabilities=self._capabilities,
-            presets=self._presets_section,
+            presets=self._presets.section,
         )
-
-    # -- presets (PresetActions) ------------------------------------------
-
-    def visible_presets(self) -> tuple[Preset, ...]:
-        return self._presets.presets()
-
-    def active_preset(self) -> Preset | None:
-        """The preset the field names: the selection first, then any match.
-
-        Two presets can hold the same snapshot (a custom copy of a built-in);
-        the one the user picked must win over the first one in the list.
-        """
-        settings = self._current_view_settings()
-        applied = self._presets.applied(settings, self._capabilities)
-        if applied is not None:
-            return applied
-
-        return self._presets.preset_for(settings, self._capabilities)
-
-    def apply_preset(self, preset_id: str) -> None:
-        preset = self._presets.find(preset_id)
-        tab = self._active_tab
-        if preset is None or tab is None:
-            return
-
-        self._update_view_settings(**settings_fields(preset.settings))
-        self._presets.select(preset_id)
-        self._view_panel.sync()
-
-    def open_rename_dialog(self, preset_id: str) -> None:
-        preset = self._presets.find(preset_id)
-        if preset is None or preset.builtin:
-            return
-
-        self._rename_dialog.open(
-            preset.name,
-            on_save=lambda name: self._rename_preset(preset_id, name),
-            on_done=self._panel_restore(),
-        )
-
-    def close_panel(self) -> None:
-        self._view_panel.close()
-
-    def _rename_preset(self, preset_id: str, name: str) -> str | None:
-        try:
-            renamed = self._presets.rename(preset_id, name)
-        except PresetError as exc:
-            return str(exc)
-
-        self._view_panel.sync()
-        self._report_preset_saved(f"Пресет переименован: {renamed.name}")
-        return None
-
-    def open_save_dialog(self) -> None:
-        current = self._current_view_settings()
-        active = self._presets.preset_for(current, self._capabilities)
-        suggested = f"{active.name} (копия)" if active is not None else "Мой вид"
-        existing = [preset.name for preset in self._presets.presets()]
-        self._save_dialog.open(
-            suggested,
-            existing,
-            on_save=lambda name: self._save_preset(name, current),
-            on_done=self._panel_restore(),
-        )
-
-    def _save_preset(self, name: str, settings: ViewSettings) -> str | None:
-        try:
-            saved = self._presets.save(name, settings)
-        except PresetError as exc:
-            return str(exc)
-
-        self._view_panel.sync()
-        self._report_preset_saved(f"Пресет сохранён: {saved.name}")
-        return None
 
     def _install_popover_guard(self) -> None:
         """Close the modeless settings window when a main-window popup opens.
@@ -957,72 +877,6 @@ class MainWindow(Gtk.ApplicationWindow):
         if self._active_tab is not None:
             self._save_settings()
 
-    def open_delete_dialog(self, preset_id: str) -> None:
-        preset = self._presets.find(preset_id)
-        if preset is None or preset.builtin:
-            return
-
-        self._delete_dialog.open(
-            preset.name,
-            on_confirm=lambda: self._delete_preset(preset_id),
-            on_done=self._panel_restore(),
-        )
-
-    def _delete_preset(self, preset_id: str) -> None:
-        preset = self._presets.find(preset_id)
-        if preset is None:
-            return
-
-        was_selected = self._presets.delete(preset_id)
-        if was_selected:
-            self._presets.select(DEFAULT_PRESET_ID)
-            default = BUILTIN_PRESETS[0]
-            self._update_view_settings(**settings_fields(default.settings))
-
-        self._view_panel.sync()
-        self._report_preset_saved(f"Пресет удалён: {preset.name}")
-
-    def _panel_restore(self) -> Callable[[], None]:
-        """Close the panel for a dialog and hand it back when the dialog ends.
-
-        The popover holds a grab, so an open dialog could not take keyboard
-        focus. The preset menu is restored too: the action came from a row in
-        it. The menu is a child popover, so it waits for the panel to be shown.
-        """
-        menu_was_open = self._presets_section.menu_open
-        self._view_panel.close()
-
-        def restore() -> None:
-            self._view_panel.open()
-            if menu_was_open:
-                GLib.idle_add(self._reopen_preset_menu)
-
-        return restore
-
-    def _reopen_preset_menu(self) -> bool:
-        self._presets_section.open_menu()
-        return False
-
-    def _persist_presets(self) -> bool:
-        saved = self._preset_store.save(self._presets.custom)
-        if not saved:
-            _LOG.warning("cannot save presets; they stay in memory")
-            self._journal.record(
-                Level.WARNING,
-                "settings",
-                "Не удалось сохранить пресеты",
-                "изменения останутся только в памяти",
-            )
-        return saved
-
-    def _report_preset_saved(self, done: str) -> None:
-        """Announce the change, but never claim a write that did not happen."""
-        if self._persist_presets():
-            self._show_status_note(done)
-            return
-
-        self._show_status_note(f"{done} (не сохранено: изменения только в памяти)")
-
     def _current_view_settings(self) -> ViewSettings:
         tab = self._active_tab
         return tab.view_settings if tab is not None else self._initial_settings
@@ -1034,7 +888,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         applied = tab.update_view_settings(**changes)
         if applied:
-            self._forget_selection_if_manual()
+            self._presets.forget_manual_selection()
         return applied
 
     def _on_column_widths(self, widths: ColumnWidths) -> None:
@@ -1046,17 +900,6 @@ class MainWindow(Gtk.ApplicationWindow):
         self._column_widths = widths
         for tab in self._tabs:
             tab.apply_column_widths(widths)
-
-    def _forget_selection_if_manual(self) -> None:
-        """A manual change to the snapshot ends the selection (design §18.3)."""
-        if self._presets.selected() is None:
-            return
-
-        if (
-            self._presets.applied(self._current_view_settings(), self._capabilities)
-            is None
-        ):
-            self._presets.clear_selection()
 
     def _path_widget(self) -> Gtk.Box:
         wrapper = hbox(0)
@@ -1496,16 +1339,6 @@ class MainWindow(Gtk.ApplicationWindow):
         self._journal.record(Level.ERROR, "network", text)
         self._show_status_note(text)
 
-    def _bookmark_error(self, text: str) -> None:
-        """A bookmark change that only reached memory: say so and keep the trace."""
-        self._journal.record(
-            Level.WARNING,
-            "bookmarks",
-            text,
-            "изменения останутся только в памяти",
-        )
-        self._show_status_note(text)
-
     def _on_volumes_changed(self) -> None:
         """The mount table changed: rebuild the rows that show volumes."""
         self._places_section.refresh_devices()
@@ -1517,7 +1350,7 @@ class MainWindow(Gtk.ApplicationWindow):
             Level.WARNING, "devices", message, "/proc/mounts недоступен для чтения"
         )
 
-    # -- operation hosts (see volume_actions.py, trash_actions.py) ------
+    # -- feature hosts (volume, trash, presets, bookmarks) ---------------
 
     @property
     def closing(self) -> bool:
@@ -1543,6 +1376,27 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def open_trash(self) -> None:
         self._navigate_active_tab(TRASH_LOCATION)
+
+    def current_path(self) -> Path | None:
+        return self._nav_current_path()
+
+    def bookmarks_changed(self) -> None:
+        self._places_section.refresh_bookmarks()
+
+    def current_settings(self) -> ViewSettings:
+        return self._current_view_settings()
+
+    def apply_settings(self, **changes: object) -> bool:
+        return self._update_view_settings(**changes)
+
+    def close_view_panel(self) -> None:
+        self._view_panel.close()
+
+    def open_view_panel(self) -> None:
+        self._view_panel.open()
+
+    def sync_view_panel(self) -> None:
+        self._view_panel.sync()
 
     def leave_unmounted(self, mount_path: Path | None) -> None:
         tab = self._active_tab
@@ -1577,7 +1431,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._path_label.set_text(tab.location_label)
         self._refresh_tab_widget(tab)
         self._sync_filter_controls(tab)
-        self._update_editor_bookmark()
+        self._bookmarks.refresh()
         self._update_nav_buttons()
         self._update_active_status()
         # The tree marks the active tab's directory on every switch and
@@ -2010,44 +1864,6 @@ class MainWindow(Gtk.ApplicationWindow):
         title.set_width_chars(min(len(text), 18))
         title.set_max_width_chars(18)
 
-    # -- bookmarks (editor star and the tab menu) --------------------------
-
-    def _toggle_bookmark(self, path: Path) -> None:
-        """Add or remove ``path``; the section refreshes the panel and the star."""
-        self._bookmarks_section.toggle(path)
-
-    def _is_path_bookmarked(self, path: Path) -> bool:
-        return self._bookmarks.find(path) is not None
-
-    def _sync_bookmark_state(self) -> None:
-        """Repaint the editor star and the bookmark group after a change."""
-        self._update_editor_bookmark()
-        self._places_section.refresh_bookmarks()
-
-    def _update_editor_bookmark(self) -> None:
-        """Paint the active directory's star; the trash has no local path."""
-        tab = self._active_tab
-        button = self._editor_bookmark
-        if tab is None or is_trash_location(tab.path):
-            button.set_visible(False)
-            return
-
-        button.set_visible(True)
-        marked = self._is_path_bookmarked(tab.path)
-        button.set_child(icon("star-filled" if marked else "star", px(16)))
-        text = "Удалить из закладок" if marked else "Добавить в закладки"
-        button.set_tooltip_text(text)
-        button.update_property([Gtk.AccessibleProperty.LABEL], [text])
-        if marked:
-            button.add_css_class("is-marked")
-        else:
-            button.remove_css_class("is-marked")
-
-    def _toggle_active_bookmark(self) -> None:
-        tab = self._active_tab
-        if tab is not None and not is_trash_location(tab.path):
-            self._toggle_bookmark(tab.path)
-
     def _on_tab_right_click(
         self,
         gesture: Gtk.GestureClick,
@@ -2060,62 +1876,7 @@ class MainWindow(Gtk.ApplicationWindow):
         del n_press
         # Claim the press: the tab is clickable and must not activate.
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-        self._open_tab_menu(tab, widget, x, y)
-
-    def _open_tab_menu(
-        self, tab: DirectoryTab, widget: Gtk.Widget, x: float, y: float
-    ) -> None:
-        self._close_tab_menu()
-        # The trash has no local path to keep, so its menu would have no action.
-        if is_trash_location(tab.path):
-            return
-
-        popover = Gtk.Popover()
-        popover.add_css_class("volna-menu")
-        popover.set_has_arrow(False)
-        dismiss_on_outside_click(popover)
-        popover.set_parent(widget)
-        rect = Gdk.Rectangle()
-        rect.x = int(x)
-        rect.y = int(y)
-        rect.width = 1
-        rect.height = 1
-        popover.set_pointing_to(rect)
-
-        menu = vbox(px(2))
-        menu.add_css_class("volna-menu-box")
-        marked = self._is_path_bookmarked(tab.path)
-        text = "Удалить из закладок" if marked else "Добавить в закладки"
-        button = Gtk.Button()
-        button.add_css_class("volna-menu-item")
-        button.set_child(label(text, "volna-menu-label"))
-        button.connect("clicked", lambda _button: self._activate_tab_menu(tab))
-        menu.append(button)
-        popover.set_child(menu)
-        popover.connect("closed", self._on_tab_menu_closed)
-
-        self._tab_menu = popover
-        popover.popup()
-
-    def _activate_tab_menu(self, tab: DirectoryTab) -> None:
-        self._close_tab_menu()
-        self._toggle_bookmark(tab.path)
-
-    def _on_tab_menu_closed(self, popover: Gtk.Popover) -> None:
-        if popover is self._tab_menu:
-            self._tab_menu = None
-        if popover.get_parent() is not None:
-            popover.unparent()
-
-    def _close_tab_menu(self) -> None:
-        popover = self._tab_menu
-        if popover is None:
-            return
-
-        self._tab_menu = None
-        popover.popdown()
-        if popover.get_parent() is not None:
-            popover.unparent()
+        self._bookmarks.open_tab_menu(tab, widget, x, y)
 
     def _workspace(self) -> Gtk.Box:
         workspace = hbox(0)
@@ -2139,20 +1900,10 @@ class MainWindow(Gtk.ApplicationWindow):
             self._places,
             self._places_state,
             self._navigate_active_tab,
-            self._bookmarks,
+            self._bookmarks.book,
             on_mount=self._volumes.mount,
         )
         self._files_section = FilesSection(self._on_file_select)
-        self._bookmarks_section = BookmarksSection(
-            self._bookmarks,
-            self._bookmark_store,
-            self._nav_current_path,
-            self._navigate_active_tab,
-            self._show_status_note,
-            self._bookmark_error,
-            self,
-            on_change=self._sync_bookmark_state,
-        )
         self._network_section = NetworkSection(
             self._navigate_active_tab,
             self._show_status_note,
@@ -2164,7 +1915,7 @@ class MainWindow(Gtk.ApplicationWindow):
             for section in (
                 self._places_section,
                 self._files_section,
-                self._bookmarks_section,
+                self._bookmarks.section,
                 HistorySection(self._on_history_select),
                 DevicesSection(
                     self._on_device_select,
@@ -2263,14 +2014,12 @@ class MainWindow(Gtk.ApplicationWindow):
 
         # The star is the toolbar's last control: the filter keeps the free
         # width, and the bookmark action finishes the row at the window edge.
-        self._editor_bookmark = Gtk.Button()
-        self._editor_bookmark.add_css_class("volna-editor-bookmark")
-        self._editor_bookmark.set_valign(Gtk.Align.CENTER)
-        self._editor_bookmark.set_margin_end(px(8))
-        self._editor_bookmark.connect(
-            "clicked", lambda _button: self._toggle_active_bookmark()
-        )
-        editor_header.append(self._editor_bookmark)
+        bookmark_star = Gtk.Button()
+        bookmark_star.add_css_class("volna-editor-bookmark")
+        bookmark_star.set_valign(Gtk.Align.CENTER)
+        bookmark_star.set_margin_end(px(8))
+        editor_header.append(bookmark_star)
+        self._bookmarks.attach_star(bookmark_star)
 
         self._stack = Gtk.Stack()
         self._stack.set_vexpand(True)
@@ -2791,9 +2540,9 @@ class MainWindow(Gtk.ApplicationWindow):
         focus_filter.connect("activate", self._on_focus_filter_action)
         self.add_action(focus_filter)
 
-        self._bookmark_action = Gio.SimpleAction.new("bookmark-add", None)
-        self._bookmark_action.connect("activate", self._on_bookmark_add_action)
-        self.add_action(self._bookmark_action)
+        bookmark_action = Gio.SimpleAction.new("bookmark-add", None)
+        bookmark_action.connect("activate", self._on_bookmark_add_action)
+        self.add_action(bookmark_action)
 
         reload_action = Gio.SimpleAction.new("reload", None)
         reload_action.connect("activate", self._on_reload_action)
@@ -2809,9 +2558,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._filter_bar.focus()
 
     def _on_bookmark_add_action(self, *_args: object) -> None:
-        path = self._nav_current_path()
-        if path is not None:
-            self._bookmarks_section.add(path)
+        self._bookmarks.add_current()
 
     def _on_reload_action(self, *_args: object) -> None:
         """Re-read the active directory in place, without a scan or a flash.
@@ -2846,8 +2593,8 @@ class MainWindow(Gtk.ApplicationWindow):
             on_file_activated=self._on_file_activated,
             on_restore=self._trash.request_restore,
             on_delete=self._request_delete,
-            on_bookmark_toggle=self._toggle_bookmark,
-            is_bookmarked=self._is_path_bookmarked,
+            on_bookmark_toggle=self._bookmarks.toggle,
+            is_bookmarked=self._bookmarks.is_bookmarked,
             trash_uri=self._trash.uri,
             thumbnails=self._thumbnails,
             file_icons=self._file_icons,
@@ -2886,7 +2633,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._remember_directory(tab)
         self._stack.set_visible_child(tab.widget)
         tab.set_active(True)
-        self._update_editor_bookmark()
+        self._bookmarks.refresh()
         if self._path_stack.get_visible_child_name() == "edit":
             self._cancel_path_edit()
         self._path_label.set_text(tab.location_label)
@@ -2948,7 +2695,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         index = self._tabs.index(tab)
         was_active = tab is self._active_tab
-        self._close_tab_menu()
+        self._bookmarks.close_menu()
         self._tabs.pop(index)
         self._stack.remove(tab.widget)
         self._tab_strip.remove(self._tab_widgets.pop(tab))
@@ -3112,7 +2859,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._reflow_timeout = None
         self._reflow_tab = None
 
-        self._close_tab_menu()
+        self._bookmarks.close()
         self._trash.close()
         self._file_delete_dialog.close()
         self._view_panel.close()

@@ -32,7 +32,6 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
-from enum import Enum
 from functools import partial
 from pathlib import Path
 
@@ -117,17 +116,13 @@ from .splitter import PanelSplitter  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
 from .thumbnails import Thumbnailer  # noqa: E402
 from .trash import TRASH_LOCATION, TRASH_URI, is_trash_location  # noqa: E402
-from .trash.dialog import EmptyTrashDialog, RestoreDialog  # noqa: E402
-from .trash.empty import EmptyResult, empty_summary, empty_trash  # noqa: E402
+from .trash.empty import EmptyResult, empty_trash  # noqa: E402
 from .trash.restore import (  # noqa: E402
-    RestoreOutcome,
     RestoreResult,
     RestoreTarget,
-    original_path,
-    restore_summary,
     restore_targets,
-    restore_title,
 )
+from .trash_actions import TrashActions  # noqa: E402
 from .view_panel import ViewPanel  # noqa: E402
 from .view_panel.preset_dialogs import (  # noqa: E402
     DeleteDialog,
@@ -162,11 +157,6 @@ _STATUS_DEVICE_SECONDS = 1.0
 _LOG = logging.getLogger("volna.window")
 
 
-class _TrashJob(Enum):
-    RESTORE = "restore"
-    EMPTY = "empty"
-
-
 @dataclass(frozen=True, slots=True)
 class _DeleteRequest:
     """One queued delete: the operation row and the work it stands for."""
@@ -175,15 +165,6 @@ class _DeleteRequest:
     targets: tuple[DeleteTarget, ...]
     directory: Path
     permanent: bool
-
-
-@dataclass(frozen=True, slots=True)
-class _RestoreRequest:
-    """One queued restore: the operation row and the trash tab that asked."""
-
-    operation_id: int
-    targets: tuple[RestoreTarget, ...]
-    source_tab: DirectoryTab | None
 
 
 def _downloads_path() -> Path:
@@ -584,31 +565,18 @@ class MainWindow(Gtk.ApplicationWindow):
         self._theme_manager = services.theme_manager
         self._startup_issues = snapshot.issues
         self._launcher = services.launcher or launch_entry
-        self._restorer = services.restorer or restore_targets
-        self._emptier = services.emptier or empty_trash
         self._deleter = services.deleter or delete_targets
-        self._trash_probe = services.trash_probe
-        self._trash_uri = services.trash_uri
         # ``None`` disables live refresh (direct window tests); the composition
         # root passes the Gio factory, like it does for the trash probe.
         self._watch_factory = services.watch_factory
         # One generator for the whole application: every tab and both views
         # share its queue and its cached previews (R-COMPOSE).
         self._thumbnails = services.thumbnails
-        self._trash_job: _TrashJob | None = None
         # Listing deletes have their own job: a trash restore/empty and a file
         # delete are independent operations with independent status text.
         self._file_job = False
         self._file_note: str | None = None
-        self._trash_has_items: bool | None = None
-        self._trash_probe_running = False
-        self._trash_probe_pending = False
-        self._trash_probe_generation = 0
-        self._trash_icon_name = "trash"
-        self._trash_monitor: Gio.FileMonitor | None = None
-        self._trash_refresh_timeout: int | None = None
         self._closing = False
-        self._trash_note: str | None = None
         self._journal = services.journal or Journal(MemoryJournalStore())
         self._preset_store = services.preset_store or MemoryPresetStore()
         preset_document = self._preset_store.load()
@@ -630,8 +598,6 @@ class MainWindow(Gtk.ApplicationWindow):
         self._rename_dialog = RenameDialog(self)
         self._delete_dialog = DeleteDialog(self)
         self._file_delete_dialog = FileDeleteDialog(self)
-        self._restore_dialog = RestoreDialog(self)
-        self._empty_dialog = EmptyTrashDialog(self)
         self._settings_window: SettingsWindow | None = None
         self._guarded_popovers: set[Gtk.Popover] = set()
         self._view_panel = self._create_view_panel()
@@ -648,8 +614,17 @@ class MainWindow(Gtk.ApplicationWindow):
             operations=self._operations,
             journal=self._journal,
         )
+        self._trash = TrashActions(
+            self,
+            parent=self,
+            operations=self._operations,
+            journal=self._journal,
+            restorer=services.restorer or restore_targets,
+            emptier=services.emptier or empty_trash,
+            probe=services.trash_probe,
+            trash_uri=services.trash_uri,
+        )
         self._delete_queue: deque[_DeleteRequest] = deque()
-        self._restore_queue: deque[_RestoreRequest] = deque()
         self._bottom_view = "ops"
 
         self._install_actions()
@@ -661,8 +636,7 @@ class MainWindow(Gtk.ApplicationWindow):
             if snapshot.start_path is not None
             else Path.home()
         )
-        self._install_trash_monitor()
-        self._start_trash_probe()
+        self._trash.start()
 
     # -- chrome -------------------------------------------------------
 
@@ -1474,7 +1448,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._finish_delete_operation(operation_id, results, permanent)
         if not permanent:
-            self._start_trash_probe()
+            self._trash.refresh()
         self._file_note = note
         self._pump_delete_queue()
         self._update_active_status()
@@ -1548,7 +1522,7 @@ class MainWindow(Gtk.ApplicationWindow):
             Level.WARNING, "devices", message, "/proc/mounts недоступен для чтения"
         )
 
-    # -- volume host (see volume_actions.py) ----------------------------
+    # -- operation hosts (see volume_actions.py, trash_actions.py) ------
 
     @property
     def closing(self) -> bool:
@@ -1565,6 +1539,15 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def navigate(self, path: Path) -> None:
         self._navigate_active_tab(path)
+
+    def active_tab(self) -> DirectoryTab | None:
+        return self._active_tab
+
+    def tabs(self) -> Sequence[DirectoryTab]:
+        return self._tabs
+
+    def open_trash(self) -> None:
+        self._navigate_active_tab(TRASH_LOCATION)
 
     def leave_unmounted(self, mount_path: Path | None) -> None:
         tab = self._active_tab
@@ -2252,34 +2235,31 @@ class MainWindow(Gtk.ApplicationWindow):
         self._counts_label.set_margin_start(px(12))
         editor_header.append(self._counts_label)
 
-        self._restore_all_button = Gtk.Button(label="Восстановить всё")
-        self._restore_all_button.add_css_class("volna-trash-action")
-        self._restore_all_button.set_valign(Gtk.Align.CENTER)
-        self._restore_all_button.set_margin_end(px(8))
-        self._restore_all_button.set_tooltip_text("Восстановить все объекты из корзины")
-        self._restore_all_button.update_property(
+        restore_all = Gtk.Button(label="Восстановить всё")
+        restore_all.add_css_class("volna-trash-action")
+        restore_all.set_valign(Gtk.Align.CENTER)
+        restore_all.set_margin_end(px(8))
+        restore_all.set_tooltip_text("Восстановить все объекты из корзины")
+        restore_all.update_property(
             [Gtk.AccessibleProperty.LABEL],
             ["Восстановить все объекты из корзины"],
         )
-        self._restore_all_button.set_visible(False)
-        self._restore_all_button.connect("clicked", lambda _button: self._restore_all())
-        editor_header.append(self._restore_all_button)
+        restore_all.set_visible(False)
+        editor_header.append(restore_all)
 
-        self._empty_trash_button = Gtk.Button(label="Очистить корзину")
-        self._empty_trash_button.add_css_class("volna-trash-action")
-        self._empty_trash_button.add_css_class("is-danger")
-        self._empty_trash_button.set_valign(Gtk.Align.CENTER)
-        self._empty_trash_button.set_margin_end(px(8))
-        self._empty_trash_button.set_tooltip_text(
-            "Удалить все объекты из корзины безвозвратно"
-        )
-        self._empty_trash_button.update_property(
+        empty_trash = Gtk.Button(label="Очистить корзину")
+        empty_trash.add_css_class("volna-trash-action")
+        empty_trash.add_css_class("is-danger")
+        empty_trash.set_valign(Gtk.Align.CENTER)
+        empty_trash.set_margin_end(px(8))
+        empty_trash.set_tooltip_text("Удалить все объекты из корзины безвозвратно")
+        empty_trash.update_property(
             [Gtk.AccessibleProperty.LABEL],
             ["Удалить все объекты из корзины безвозвратно"],
         )
-        self._empty_trash_button.set_visible(False)
-        self._empty_trash_button.connect("clicked", lambda _button: self._empty_all())
-        editor_header.append(self._empty_trash_button)
+        empty_trash.set_visible(False)
+        editor_header.append(empty_trash)
+        self._trash.attach_actions(restore_all, empty_trash)
 
         # The filter takes the free width; counts and the trash actions keep
         # the left side, and the bookmark star finishes the row at the edge.
@@ -2412,187 +2392,6 @@ class MainWindow(Gtk.ApplicationWindow):
             tab.release_reflow()
 
         return False
-
-    def _on_trash_clicked(self) -> None:
-        """Open the virtual trash location in the active tab.
-
-        A window always has an active tab after construction: ``__init__``
-        opens the first one and ``_close_tab`` refuses to close the last one;
-        ``_navigate_active_tab`` is the shared guard for the rest.
-        """
-        self._navigate_active_tab(TRASH_LOCATION)
-
-    def _build_trash_menu(self) -> None:
-        popover = Gtk.Popover()
-        popover.add_css_class("volna-menu")
-        popover.set_has_arrow(False)
-        popover.set_parent(self._trash_rail_button)
-
-        items = vbox(px(2))
-        items.add_css_class("volna-menu-box")
-        items.append(self._trash_menu_item("Открыть корзину", self._on_trash_clicked))
-        self._trash_empty_menu_item = self._trash_menu_item(
-            "Очистить корзину", self._confirm_empty
-        )
-        items.append(self._trash_empty_menu_item)
-        popover.set_child(items)
-        self._trash_menu = popover
-
-    def _trash_menu_item(
-        self,
-        text: str,
-        callback: Callable[[], None],
-    ) -> Gtk.Button:
-        button = Gtk.Button()
-        button.add_css_class("volna-menu-item")
-        button.set_child(label(text, "volna-menu-label"))
-        button.connect(
-            "clicked",
-            lambda _button: self._activate_trash_menu(callback),
-        )
-        return button
-
-    def _activate_trash_menu(self, callback: Callable[[], None]) -> None:
-        self._trash_menu.popdown()
-        callback()
-
-    def _on_trash_right_click(
-        self,
-        gesture: Gtk.GestureClick,
-        n_press: int,
-        x: float,
-        y: float,
-    ) -> None:
-        del n_press, x, y
-        # Claim the press so the rail button does not also treat it as a click.
-        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-        self._open_trash_menu()
-
-    def _open_trash_menu(self) -> None:
-        if not self._trash_menu.get_visible():
-            self._trash_menu.popup()
-
-    def _install_trash_monitor(self) -> None:
-        """Watch ``trash:///`` so the rail icon follows external changes.
-
-        The monitor only schedules the same cheap probe used at startup; the
-        probe owns the state transition and the generation counter. If GVfs
-        does not support monitoring, the icon still refreshes on startup and
-        after our own operations.
-        """
-        if self._trash_probe is None:
-            return
-
-        try:
-            monitor = Gio.File.new_for_uri(self._trash_uri).monitor_directory(
-                Gio.FileMonitorFlags.NONE,
-                None,
-            )
-        except GLib.Error as exc:
-            _LOG.warning("cannot monitor the trash: %r", exc.message)
-            self._journal.record(
-                Level.WARNING,
-                "app",
-                "Не удалось следить за корзиной",
-                exc.message,
-            )
-            return
-
-        monitor.connect("changed", self._on_trash_monitor_changed)
-        self._trash_monitor = monitor
-
-    def _on_trash_monitor_changed(self, *_args: object) -> None:
-        if self._closing or self._trash_refresh_timeout is not None:
-            return
-        self._trash_refresh_timeout = GLib.timeout_add(
-            250,
-            self._refresh_trash_from_monitor,
-        )
-
-    def _refresh_trash_from_monitor(self) -> bool:
-        self._trash_refresh_timeout = None
-        if not self._closing:
-            self._start_trash_probe()
-        return False
-
-    def _start_trash_probe(self) -> None:
-        """Refresh the rail icon from ``trash:///`` without blocking the UI."""
-        probe = self._trash_probe
-        if probe is None or self._closing:
-            return
-
-        self._trash_probe_generation += 1
-        generation = self._trash_probe_generation
-        if self._trash_probe_running:
-            # The running probe may have read the trash before the action that
-            # asked for this refresh; start again when it finishes.
-            self._trash_probe_pending = True
-            return
-
-        self._trash_probe_running = True
-        threading.Thread(
-            target=self._run_trash_probe,
-            args=(probe, generation),
-            name="volna-trash-presence",
-            daemon=True,
-        ).start()
-
-    def _run_trash_probe(
-        self,
-        probe: Callable[[str], bool],
-        generation: int,
-    ) -> None:
-        try:
-            has_items: bool | None = probe(self._trash_uri)
-        except Exception:  # noqa: BLE001 — the icon keeps its last known state
-            _LOG.debug("trash presence check failed", exc_info=True)
-            has_items = None
-
-        GLib.idle_add(self._on_trash_presence, has_items, generation)
-
-    def _on_trash_presence(
-        self,
-        has_items: bool | None,
-        generation: int,
-    ) -> bool:
-        self._trash_probe_running = False
-        if (
-            not self._closing
-            and generation == self._trash_probe_generation
-            and has_items is not None
-        ):
-            # A ready trash tab is fresher than a probe started before it
-            # opened.
-            tab = self._active_tab
-            if not (
-                tab is not None
-                and is_trash_location(tab.path)
-                and tab.model.state is ScanState.READY
-            ):
-                self._set_trash_has_items(has_items)
-
-        if self._trash_probe_pending:
-            self._trash_probe_pending = False
-            self._start_trash_probe()
-        return False
-
-    def _set_trash_has_items(self, has_items: bool) -> None:
-        if self._trash_has_items is has_items:
-            return
-
-        self._trash_has_items = has_items
-        self._sync_trash_icon()
-
-    def _sync_trash_icon(self) -> None:
-        """Use the filled glyph when the trash has at least one object."""
-        name = "trash-full" if self._trash_has_items is True else "trash"
-        if name == self._trash_icon_name:
-            return
-
-        self._trash_icon_name = name
-        self._trash_icon.set_from_file(str(icon_path(name, px(20))))
-        self._trash_icon.set_pixel_size(px(20))
-        adapt_icon(self._trash_icon, name)
 
     def _on_rail_clicked(self, section: str) -> None:
         """A rail button: show its section, or hide the panel already showing it."""
@@ -2830,27 +2629,18 @@ class MainWindow(Gtk.ApplicationWindow):
         # «Корзина» is a place, not a panel section: it navigates the active
         # tab instead of switching the left stack, so it is not in
         # ``_rail_buttons`` and never gets ``is-active``.
-        self._trash_rail_button = icon_button(
+        trash_button = icon_button(
             "trash",
             "Открыть корзину",
-            self._on_trash_clicked,
+            self._trash.open,
             size=px(32),
             icon_size=px(20),
             extra_class="volna-rail-btn",
         )
-        rail.append(self._trash_rail_button)
-        trash_icon = self._trash_rail_button.get_child()
+        rail.append(trash_button)
+        trash_icon = trash_button.get_child()
         assert isinstance(trash_icon, Gtk.Image)
-        self._trash_icon = trash_icon
-        self._build_trash_menu()
-
-        # A right click on «Корзина» is the place for the trash actions; the
-        # left click stays the quick way to open the location.
-        gesture = Gtk.GestureClick()
-        gesture.set_button(3)
-        gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        gesture.connect("pressed", self._on_trash_right_click)
-        self._trash_rail_button.add_controller(gesture)
+        self._trash.attach_rail(trash_button, trash_icon)
 
         # Keep the named buttons the tests and the panel header reach for.
         self._places_rail_button = self._rail_buttons["places"]
@@ -3059,11 +2849,11 @@ class MainWindow(Gtk.ApplicationWindow):
             column_widths=self._column_widths,
             on_column_widths=self._on_column_widths,
             on_file_activated=self._on_file_activated,
-            on_restore=self._request_restore,
+            on_restore=self._trash.request_restore,
             on_delete=self._request_delete,
             on_bookmark_toggle=self._toggle_bookmark,
             is_bookmarked=self._is_path_bookmarked,
-            trash_uri=self._trash_uri,
+            trash_uri=self._trash.uri,
             thumbnails=self._thumbnails,
             file_icons=self._file_icons,
             folder_icons=self._folder_icons,
@@ -3198,17 +2988,15 @@ class MainWindow(Gtk.ApplicationWindow):
         self._counts_label.set_text(format_counters(tab.model.counters()))
         self._update_filter_count(tab)
         self._update_status_device()
-        self._sync_trash_buttons()
-        if is_trash_location(tab.path) and tab.model.state is ScanState.READY:
-            self._set_trash_has_items(bool(tab.model.all_entries()))
+        self._trash.sync(tab)
 
         if self._file_job:
             self._status_label.set_text("Удаление…")
             return
-        if self._trash_job is _TrashJob.RESTORE:
+        if self._trash.restoring:
             self._status_label.set_text("Восстановление…")
             return
-        if self._trash_job is _TrashJob.EMPTY:
+        if self._trash.emptying:
             self._status_label.set_text("Очистка…")
             return
         volume = self._volumes.job
@@ -3222,10 +3010,9 @@ class MainWindow(Gtk.ApplicationWindow):
                 self._file_note = None
                 self._show_status_note(note)
                 return
-            if self._trash_note is not None:
-                note = self._trash_note
-                self._trash_note = None
-                self._show_status_note(note)
+            trash_note = self._trash.take_note()
+            if trash_note is not None:
+                self._show_status_note(trash_note)
                 return
 
         if tab.model.state is ScanState.READY and self._startup_issues:
@@ -3275,366 +3062,6 @@ class MainWindow(Gtk.ApplicationWindow):
             tab.filter_match_count, counters.folders + counters.files
         )
 
-    def _sync_trash_buttons(self) -> None:
-        """Show the trash actions only while the active tab is the trash."""
-        tab = self._active_tab
-        trash = tab is not None and is_trash_location(tab.path)
-        self._restore_all_button.set_visible(trash)
-        self._empty_trash_button.set_visible(trash)
-        self._trash_empty_menu_item.set_sensitive(self._trash_job is None)
-        if tab is None or not trash:
-            return
-
-        enabled = (
-            self._trash_job is None
-            and tab.model.state is ScanState.READY
-            and bool(tab.model.all_entries())
-        )
-        self._restore_all_button.set_sensitive(enabled)
-        self._empty_trash_button.set_sensitive(enabled)
-
-    def _restore_all(self) -> None:
-        """The editor-header action: every item in the trash, hidden included."""
-        tab = self._active_tab
-        if tab is None or not is_trash_location(tab.path) or self._closing:
-            return
-        if tab.model.state is not ScanState.READY:
-            return
-
-        entries = tab.model.all_entries()
-        if not entries:
-            return
-
-        targets = tuple(
-            RestoreTarget(
-                uri=entry.path,
-                name=entry.name,
-                origin=entry.origin,
-                is_dir=entry.is_dir,
-            )
-            for entry in entries
-        )
-        hidden = len(entries) - len(tab.model.entries())
-        self._confirm_restore(targets, hidden=hidden, bulk=True)
-
-    def _request_restore(self, items: Sequence[ListingItem]) -> None:
-        """A tab's item context menu asks for a restore; confirm first."""
-        if self._closing or not items:
-            return
-
-        targets = tuple(
-            RestoreTarget(
-                uri=item.path,
-                name=item.name,
-                origin=item.origin,
-                is_dir=item.is_dir,
-            )
-            for item in items
-        )
-        self._confirm_restore(targets)
-
-    def _confirm_restore(
-        self,
-        targets: Sequence[RestoreTarget],
-        *,
-        hidden: int = 0,
-        bulk: bool = False,
-    ) -> None:
-        if self._closing or not targets:
-            return
-
-        invalid = sum(1 for target in targets if original_path(target.origin) is None)
-
-        if not bulk and len(targets) == 1:
-            target = targets[0]
-            origin = original_path(target.origin)
-            self._restore_dialog.open_single(
-                name=target.name,
-                origin=str(origin) if origin is not None else None,
-                is_dir=target.is_dir,
-                on_confirm=partial(self._start_restore, targets),
-            )
-            return
-
-        self._restore_dialog.open_all(
-            count=len(targets),
-            hidden=hidden,
-            invalid=invalid,
-            on_confirm=partial(self._start_restore, targets),
-        )
-
-    def _start_restore(self, targets: Sequence[RestoreTarget]) -> None:
-        """Queue one restore; a second request waits its turn."""
-        if self._closing or not targets:
-            return
-
-        queued = tuple(targets)
-        operation = self._operations.add(
-            "back",
-            restore_title(queued),
-            total=len(queued),
-        )
-        self._restore_queue.append(
-            _RestoreRequest(operation.id, queued, self._active_tab)
-        )
-        self._pump_restore_queue()
-
-    def _pump_restore_queue(self) -> None:
-        if self._trash_job is not None or self._closing or not self._restore_queue:
-            return
-
-        request = self._restore_queue.popleft()
-        self._trash_job = _TrashJob.RESTORE
-        self._operations.start(request.operation_id)
-        self._update_active_status()
-        threading.Thread(
-            target=self._run_restore,
-            args=(request,),
-            name="volna-restore",
-            daemon=True,
-        ).start()
-
-    def _run_restore(self, request: _RestoreRequest) -> None:
-        """Restore one target at a time so the row's counter can move."""
-        results: list[RestoreResult] = []
-        for index, target in enumerate(request.targets, start=1):
-            try:
-                results.extend(self._restorer((target,)))
-            except Exception as exc:  # noqa: BLE001 — one target, not the batch
-                _LOG.exception("restore failed")
-                results.append(RestoreResult(target, RestoreOutcome.FAILED, str(exc)))
-            GLib.idle_add(self._on_operation_progress, request.operation_id, index)
-
-        GLib.idle_add(
-            self._on_restore_done,
-            request.operation_id,
-            tuple(results),
-            request.source_tab,
-        )
-
-    def _on_restore_done(
-        self,
-        operation_id: int,
-        results: Sequence[RestoreResult],
-        source_tab: DirectoryTab | None,
-    ) -> bool:
-        if self._closing:
-            return False
-
-        self._trash_job = None
-        if source_tab is not None and is_trash_location(source_tab.path):
-            source_tab.reload()
-
-        for result in results:
-            if result.restored:
-                continue
-            _LOG.warning(
-                "restore %r -> %r failed: %r",
-                result.target.name,
-                result.target.origin,
-                result.error,
-            )
-
-        failures = [result for result in results if not result.restored]
-        if not failures:
-            level = Level.INFO
-        elif len(failures) < len(results):
-            level = Level.WARNING
-        else:
-            level = Level.ERROR
-        detail = ""
-        if len(results) == 1 and failures:
-            detail = failures[0].error or ""
-        note = restore_summary(results)
-        self._journal.record(level, "trash", note, detail)
-        if len(results) > 1:
-            for result in failures:
-                self._journal.record(
-                    Level.ERROR,
-                    "trash",
-                    f"Не удалось восстановить: {result.target.name}",
-                    result.error or "",
-                )
-
-        self._finish_restore_operation(operation_id, results, note)
-        self._trash_note = note
-        self._pump_restore_queue()
-        self._update_active_status()
-        self._start_trash_probe()
-        return False
-
-    def _finish_restore_operation(
-        self,
-        operation_id: int,
-        results: Sequence[RestoreResult],
-        note: str,
-    ) -> None:
-        failures = [result for result in results if not result.restored]
-        if not results:
-            state = OperationState.FAILED
-            status = "Не удалось"
-        elif not failures:
-            state = OperationState.DONE
-            status = "Готово"
-        elif len(failures) < len(results):
-            state = OperationState.PARTIAL
-            status = "Частично"
-        else:
-            state = OperationState.FAILED
-            status = "Не удалось"
-
-        detail = note
-        reasons = "\n".join(result.error or "" for result in failures if result.error)
-        if reasons:
-            detail = f"{detail}\n{reasons}"
-        self._operations.finish(operation_id, state, status=status, detail=detail)
-
-    def _empty_all(self) -> None:
-        """The editor-header action: delete every trashed object permanently."""
-        tab = self._active_tab
-        if tab is None or not is_trash_location(tab.path):
-            return
-        if self._trash_job is not None:
-            return
-        if tab.model.state is not ScanState.READY:
-            return
-        if not tab.model.all_entries():
-            return
-
-        self._confirm_empty()
-
-    def _confirm_empty(self) -> None:
-        if self._trash_job is not None or self._empty_dialog.is_open:
-            return
-
-        tab = self._active_tab
-        if (
-            tab is not None
-            and is_trash_location(tab.path)
-            and tab.model.state is ScanState.READY
-            and not tab.model.all_entries()
-        ):
-            self._show_status_note("Корзина уже пуста")
-            return
-
-        self._empty_dialog.open(on_confirm=self._start_empty)
-
-    def _start_empty(self) -> None:
-        if self._trash_job is not None or self._closing:
-            return
-
-        operation = self._operations.add("trash", "Очистка корзины", total=1)
-        self._trash_job = _TrashJob.EMPTY
-        self._operations.start(operation.id)
-        self._update_active_status()
-        threading.Thread(
-            target=self._run_empty,
-            args=(operation.id,),
-            name="volna-empty-trash",
-            daemon=True,
-        ).start()
-
-    def _run_empty(self, operation_id: int) -> None:
-        results: tuple[EmptyResult, ...] | None
-        failure = ""
-        try:
-            results = tuple(self._emptier(self._trash_uri))
-        except Exception as exc:  # noqa: BLE001 — surfaced as a status note
-            _LOG.exception("empty trash failed")
-            note = "Не удалось очистить корзину"
-            results = None
-            failure = str(exc)
-        else:
-            for result in results:
-                if result.removed:
-                    continue
-                _LOG.warning(
-                    "empty trash %r failed: %r",
-                    result.target.name,
-                    result.error,
-                )
-            note = empty_summary(results)
-
-        GLib.idle_add(self._on_empty_done, operation_id, note, results, failure)
-
-    def _on_empty_done(
-        self,
-        operation_id: int,
-        note: str,
-        results: Sequence[EmptyResult] | None,
-        failure: str = "",
-    ) -> bool:
-        if self._closing:
-            return False
-
-        self._trash_job = None
-        for tab in self._tabs:
-            if is_trash_location(tab.path):
-                tab.reload()
-
-        if results is None:
-            self._journal.record(Level.ERROR, "trash", note, failure)
-        else:
-            failures = [result for result in results if not result.removed]
-            if not failures:
-                level = Level.INFO
-            elif len(failures) < len(results):
-                level = Level.WARNING
-            else:
-                level = Level.ERROR
-            detail = ""
-            if len(results) == 1 and failures:
-                detail = failures[0].error or ""
-            self._journal.record(level, "trash", note, detail)
-            if len(results) > 1:
-                for result in failures:
-                    self._journal.record(
-                        Level.ERROR,
-                        "trash",
-                        f"Не удалось удалить: {result.target.name}",
-                        result.error or "",
-                    )
-
-        self._finish_empty_operation(operation_id, note, results, failure)
-        self._trash_note = note
-        self._pump_restore_queue()
-        self._update_active_status()
-        self._start_trash_probe()
-        return False
-
-    def _finish_empty_operation(
-        self,
-        operation_id: int,
-        note: str,
-        results: Sequence[EmptyResult] | None,
-        failure: str,
-    ) -> None:
-        if results is None:
-            self._operations.finish(
-                operation_id,
-                OperationState.FAILED,
-                status="Не удалось",
-                detail=failure or note,
-            )
-            return
-
-        failures = [result for result in results if not result.removed]
-        if not failures:
-            state = OperationState.DONE
-            status = "Готово"
-        elif len(failures) < len(results):
-            state = OperationState.PARTIAL
-            status = "Частично"
-        else:
-            state = OperationState.FAILED
-            status = "Не удалось"
-
-        detail = note
-        reasons = "\n".join(result.error or "" for result in failures if result.error)
-        if reasons:
-            detail = f"{detail}\n{reasons}"
-        self._operations.finish(operation_id, state, status=status, detail=detail)
-
     def _update_status_device(self) -> None:
         """Show the active directory's filesystem: free space and device node."""
         tab = self._active_tab
@@ -3677,6 +3104,7 @@ class MainWindow(Gtk.ApplicationWindow):
     def _on_close_request(self, *_args: object) -> bool:
         self._closing = True
         self._volumes.close()
+        self._trash.close()
         self._devices_watch.close()
         for section in self._sections.values():
             section.close()
@@ -3688,16 +3116,9 @@ class MainWindow(Gtk.ApplicationWindow):
             GLib.source_remove(self._reflow_timeout)
             self._reflow_timeout = None
         self._reflow_tab = None
-        if self._trash_refresh_timeout is not None:
-            GLib.source_remove(self._trash_refresh_timeout)
-            self._trash_refresh_timeout = None
-        if self._trash_monitor is not None:
-            self._trash_monitor.cancel()
-            self._trash_monitor = None
 
         self._close_tab_menu()
-        self._restore_dialog.close()
-        self._empty_dialog.close()
+        self._trash.close()
         self._file_delete_dialog.close()
         self._view_panel.close()
         if self._thumbnails is not None:

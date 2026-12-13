@@ -301,7 +301,7 @@ def _status_text(window: object) -> str:
 
 
 def _trash_icon_name(window: object) -> str:
-    file = window._trash_icon.get_property("file")
+    file = window._trash.icon.get_property("file")
     assert file is not None
     return Path(file if isinstance(file, str) else file.get_path()).name
 
@@ -3944,7 +3944,7 @@ def test_trash_rail_opens_the_virtual_location(gtk_display, tmp_path: Path) -> N
         window.present()
         _pump_seconds(0.2)
 
-        window._trash_rail_button.emit("clicked")
+        window._trash.rail_button.emit("clicked")
         tab = window._active_tab
         assert tab is not None
         assert _pump_until(lambda: tab.model.state is ScanState.READY)
@@ -3961,23 +3961,23 @@ def test_trash_rail_opens_the_virtual_location(gtk_display, tmp_path: Path) -> N
         assert len(tab.history_entries) == before_up
         assert window._left_section == "places"
         assert window._places_rail_button.has_css_class("is-active")
-        assert not window._trash_rail_button.has_css_class("is-active")
+        assert not window._trash.rail_button.has_css_class("is-active")
         assert [entry.name for entry in tab.model.entries()] == ["deleted.txt"]
         assert not window._status_free.get_visible()
         assert not window._status_device.get_visible()
-        assert window._restore_all_button.get_visible()
-        assert window._restore_all_button.get_sensitive()
-        assert window._empty_trash_button.get_visible()
-        assert window._empty_trash_button.get_sensitive()
+        assert window._trash.restore_all_button.get_visible()
+        assert window._trash.restore_all_button.get_sensitive()
+        assert window._trash.empty_button.get_visible()
+        assert window._trash.empty_button.get_sensitive()
 
         before = len(tab.history_entries)
-        window._trash_rail_button.emit("clicked")
+        window._trash.rail_button.emit("clicked")
         assert len(tab.history_entries) == before
 
         window._back_button.emit("clicked")
         assert window._active_tab.path == start
-        assert not window._restore_all_button.get_visible()
-        assert not window._empty_trash_button.get_visible()
+        assert not window._trash.restore_all_button.get_visible()
+        assert not window._trash.empty_button.get_visible()
     finally:
         _close(window)
 
@@ -3994,7 +3994,7 @@ def test_trash_path_edit_accepts_the_uri_and_leaves_it(
 
     window = _main_window(start, trash_uri=trash.as_uri())
     try:
-        window._trash_rail_button.emit("clicked")
+        window._trash.rail_button.emit("clicked")
         assert window._active_tab.path == TRASH_LOCATION
 
         window._start_path_edit()
@@ -4017,7 +4017,7 @@ def test_trash_scan_error_uses_the_trash_status(gtk_display, tmp_path: Path) -> 
 
     window = _main_window(tmp_path, trash_uri=(tmp_path / "missing").as_uri())
     try:
-        window._trash_rail_button.emit("clicked")
+        window._trash.rail_button.emit("clicked")
         tab = window._active_tab
         assert tab is not None
         assert _pump_until(lambda: tab.model.state is ScanState.ERROR)
@@ -4051,7 +4051,7 @@ def test_restore_all_confirms_and_restores_every_item(
     window = _main_window(tmp_path, trash_uri=trash.as_uri(), restorer=restorer)
     try:
         window.present()
-        window._trash_rail_button.emit("clicked")
+        window._trash.rail_button.emit("clicked")
         tab = window._active_tab
         assert tab is not None
         assert _pump_until(lambda: tab.model.state is ScanState.READY)
@@ -4059,15 +4059,17 @@ def test_restore_all_confirms_and_restores_every_item(
         for entry in tab.model.all_entries():
             entry.origin = str(tmp_path / "restored" / entry.name)
 
-        window._restore_all_button.emit("clicked")
-        assert window._restore_dialog.is_open
-        text = _by_class(window._restore_dialog.widget, "volna-preset-dialog-text")[0]
+        window._trash.restore_all_button.emit("clicked")
+        assert window._trash.restore_dialog.is_open
+        text = _by_class(
+            window._trash.restore_dialog.widget, "volna-preset-dialog-text"
+        )[0]
         assert "Будет восстановлено объектов: 3" in text.get_text()
         assert "скрытых: 1" in text.get_text()
         assert 'weight="600"' in text.get_label()
         assert ">3</span>" in text.get_label()
 
-        _dialog_button(window._restore_dialog.widget, "Восстановить всё").emit(
+        _dialog_button(window._trash.restore_dialog.widget, "Восстановить всё").emit(
             "clicked"
         )
         assert _pump_until(lambda: len(calls) == 3)
@@ -4077,7 +4079,7 @@ def test_restore_all_confirms_and_restores_every_item(
             ".hidden",
         }
         assert _pump_until(lambda: _status_text(window) == "Восстановлено: 3")
-        assert not window._restore_dialog.is_open
+        assert not window._trash.restore_dialog.is_open
         operations = window._operations_panel.rows
         assert len(operations) == 1
         assert operations[0].operation.state is OperationState.DONE
@@ -4107,7 +4109,7 @@ def test_context_menu_restores_one_item(gtk_display, tmp_path: Path) -> None:
     window = _main_window(tmp_path, trash_uri=trash.as_uri(), restorer=restorer)
     try:
         window.present()
-        window._trash_rail_button.emit("clicked")
+        window._trash.rail_button.emit("clicked")
         tab = window._active_tab
         assert tab is not None
         assert _pump_until(lambda: tab.model.state is ScanState.READY)
@@ -4126,11 +4128,15 @@ def test_context_menu_restores_one_item(gtk_display, tmp_path: Path) -> None:
         menu[0].emit("clicked")
         _pump_seconds(0.2)
 
-        assert window._restore_dialog.is_open
-        text = _by_class(window._restore_dialog.widget, "volna-preset-dialog-text")[0]
+        assert window._trash.restore_dialog.is_open
+        text = _by_class(
+            window._trash.restore_dialog.widget, "volna-preset-dialog-text"
+        )[0]
         assert str(tmp_path / "restored" / "a.txt") in text.get_text()
         assert 'font_family="monospace"' in text.get_label()
-        _dialog_button(window._restore_dialog.widget, "Восстановить").emit("clicked")
+        _dialog_button(window._trash.restore_dialog.widget, "Восстановить").emit(
+            "clicked"
+        )
         assert _pump_until(lambda: bool(calls))
         assert calls[0][0].name == "a.txt"
         assert _pump_until(lambda: _status_text(window) == "Восстановлено: a.txt")
@@ -4169,7 +4175,7 @@ def test_a_second_restore_waits_in_the_operations_queue(
     window = _main_window(tmp_path, trash_uri=trash.as_uri(), restorer=restorer)
     try:
         window.present()
-        window._trash_rail_button.emit("clicked")
+        window._trash.rail_button.emit("clicked")
         tab = window._active_tab
         assert tab is not None
         assert _pump_until(lambda: tab.model.state is ScanState.READY)
@@ -4182,8 +4188,8 @@ def test_a_second_restore_waits_in_the_operations_queue(
             )
             for name in ("a.txt", "b.txt")
         )
-        window._start_restore((targets[0],))
-        window._start_restore((targets[1],))
+        window._trash.start_restore((targets[0],))
+        window._trash.start_restore((targets[1],))
 
         assert _pump_until(lambda: len(window._operations_panel.rows) == 2)
         first, second = window._operations_panel.rows
@@ -4221,17 +4227,17 @@ def test_restore_cancel_does_not_run(gtk_display, tmp_path: Path) -> None:
     window = _main_window(tmp_path, trash_uri=trash.as_uri(), restorer=restorer)
     try:
         window.present()
-        window._trash_rail_button.emit("clicked")
+        window._trash.rail_button.emit("clicked")
         tab = window._active_tab
         assert tab is not None
         assert _pump_until(lambda: tab.model.state is ScanState.READY)
         for entry in tab.model.all_entries():
             entry.origin = str(tmp_path / "restored" / entry.name)
 
-        window._restore_all_button.emit("clicked")
-        assert window._restore_dialog.is_open
-        _dialog_button(window._restore_dialog.widget, "Отмена").emit("clicked")
-        assert not window._restore_dialog.is_open
+        window._trash.restore_all_button.emit("clicked")
+        assert window._trash.restore_dialog.is_open
+        _dialog_button(window._trash.restore_dialog.widget, "Отмена").emit("clicked")
+        assert not window._trash.restore_dialog.is_open
         _pump_seconds(0.2)
         assert calls == []
     finally:
@@ -4250,18 +4256,22 @@ def test_restore_all_without_origins_disables_confirm(
     window = _main_window(tmp_path, trash_uri=trash.as_uri())
     try:
         window.present()
-        window._trash_rail_button.emit("clicked")
+        window._trash.rail_button.emit("clicked")
         tab = window._active_tab
         assert tab is not None
         assert _pump_until(lambda: tab.model.state is ScanState.READY)
 
-        window._restore_all_button.emit("clicked")
-        assert window._restore_dialog.is_open
-        text = _by_class(window._restore_dialog.widget, "volna-preset-dialog-text")[0]
+        window._trash.restore_all_button.emit("clicked")
+        assert window._trash.restore_dialog.is_open
+        text = _by_class(
+            window._trash.restore_dialog.widget, "volna-preset-dialog-text"
+        )[0]
         assert "Без корректного исходного пути: 1" in text.get_text()
-        confirm = _dialog_button(window._restore_dialog.widget, "Восстановить всё")
+        confirm = _dialog_button(
+            window._trash.restore_dialog.widget, "Восстановить всё"
+        )
         assert not confirm.get_sensitive()
-        window._restore_dialog.cancel()
+        window._trash.restore_dialog.cancel()
     finally:
         _close(window)
 
@@ -4356,18 +4366,20 @@ def test_empty_trash_confirms_and_removes_every_item(
     window = _main_window(start, trash_uri=trash.as_uri(), emptier=emptier)
     try:
         window.present()
-        window._trash_rail_button.emit("clicked")
+        window._trash.rail_button.emit("clicked")
         tab = window._active_tab
         assert tab is not None
         assert _pump_until(lambda: tab.model.state is ScanState.READY)
         assert _trash_icon_name(window) == "trash-full.svg"
 
-        window._empty_trash_button.emit("clicked")
-        assert window._empty_dialog.is_open
-        text = _by_class(window._empty_dialog.widget, "volna-preset-dialog-text")[0]
+        window._trash.empty_button.emit("clicked")
+        assert window._trash.empty_dialog.is_open
+        text = _by_class(window._trash.empty_dialog.widget, "volna-preset-dialog-text")[
+            0
+        ]
         assert "безвозвратно" in text.get_text()
         assert "нельзя отменить" in text.get_text()
-        confirm = _dialog_button(window._empty_dialog.widget, "Очистить корзину")
+        confirm = _dialog_button(window._trash.empty_dialog.widget, "Очистить корзину")
         assert confirm.has_css_class("is-danger")
 
         confirm.emit("clicked")
@@ -4377,8 +4389,8 @@ def test_empty_trash_confirms_and_removes_every_item(
         assert _pump_until(
             lambda: tab.model.state is ScanState.READY and not tab.model.all_entries()
         )
-        assert not window._empty_dialog.is_open
-        assert not window._empty_trash_button.get_sensitive()
+        assert not window._trash.empty_dialog.is_open
+        assert not window._trash.empty_button.get_sensitive()
         assert _pump_until(lambda: _trash_icon_name(window) == "trash.svg")
         operations = window._operations_panel.rows
         assert len(operations) == 1
@@ -4404,15 +4416,15 @@ def test_empty_trash_cancel_does_not_run(gtk_display, tmp_path: Path) -> None:
     window = _main_window(tmp_path, trash_uri=trash.as_uri(), emptier=emptier)
     try:
         window.present()
-        window._trash_rail_button.emit("clicked")
+        window._trash.rail_button.emit("clicked")
         tab = window._active_tab
         assert tab is not None
         assert _pump_until(lambda: tab.model.state is ScanState.READY)
 
-        window._empty_trash_button.emit("clicked")
-        assert window._empty_dialog.is_open
-        _dialog_button(window._empty_dialog.widget, "Отмена").emit("clicked")
-        assert not window._empty_dialog.is_open
+        window._trash.empty_button.emit("clicked")
+        assert window._trash.empty_dialog.is_open
+        _dialog_button(window._trash.empty_dialog.widget, "Отмена").emit("clicked")
+        assert not window._trash.empty_dialog.is_open
         _pump_seconds(0.2)
         assert calls == []
     finally:
@@ -4438,19 +4450,21 @@ def test_trash_menu_empties_from_another_tab(gtk_display, tmp_path: Path) -> Non
         assert window._active_tab is not None
         assert window._active_tab.path == start
 
-        window._open_trash_menu()
-        assert _pump_until(lambda: window._trash_menu.get_visible())
+        window._trash.open_menu()
+        assert _pump_until(lambda: window._trash.menu.get_visible())
         labels = [
             item.get_child().get_text()
-            for item in _by_class(window._trash_menu, "volna-menu-item")
+            for item in _by_class(window._trash.menu, "volna-menu-item")
         ]
         assert labels == ["Открыть корзину", "Очистить корзину"]
 
-        empty_item = _by_class(window._trash_menu, "volna-menu-item")[1]
+        empty_item = _by_class(window._trash.menu, "volna-menu-item")[1]
         empty_item.emit("clicked")
         _pump_seconds(0.2)
-        assert window._empty_dialog.is_open
-        _dialog_button(window._empty_dialog.widget, "Очистить корзину").emit("clicked")
+        assert window._trash.empty_dialog.is_open
+        _dialog_button(window._trash.empty_dialog.widget, "Очистить корзину").emit(
+            "clicked"
+        )
 
         assert _pump_until(lambda: bool(calls))
         assert _pump_until(lambda: _status_text(window) == "Корзина очищена: 1")
@@ -4473,18 +4487,20 @@ def test_empty_trash_failure_keeps_the_status_note(gtk_display, tmp_path: Path) 
     window = _main_window(tmp_path, trash_uri=trash.as_uri(), emptier=emptier)
     try:
         window.present()
-        window._trash_rail_button.emit("clicked")
+        window._trash.rail_button.emit("clicked")
         tab = window._active_tab
         assert tab is not None
         assert _pump_until(lambda: tab.model.state is ScanState.READY)
 
-        window._empty_trash_button.emit("clicked")
-        _dialog_button(window._empty_dialog.widget, "Очистить корзину").emit("clicked")
+        window._trash.empty_button.emit("clicked")
+        _dialog_button(window._trash.empty_dialog.widget, "Очистить корзину").emit(
+            "clicked"
+        )
 
         assert _pump_until(
             lambda: _status_text(window) == "Не удалось очистить корзину"
         )
-        assert window._empty_dialog.is_open is False
+        assert window._trash.empty_dialog.is_open is False
     finally:
         _close(window)
 
@@ -5732,7 +5748,7 @@ def test_closing_in_the_trash_keeps_the_last_real_directory(
     try:
         window.present()
         _pump_seconds(0.1)
-        window._trash_rail_button.emit("clicked")
+        window._trash.rail_button.emit("clicked")
         _pump_seconds(0.1)
         assert is_trash_location(window._active_tab.path)
     finally:

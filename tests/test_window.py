@@ -3720,10 +3720,10 @@ def test_low_space_threshold_is_configurable_and_reaches_the_device_list(
         _close(window)
 
 
-def test_settings_window_has_appearance_and_places_tabs(
+def test_settings_window_has_appearance_behavior_and_places_tabs(
     gtk_display, tmp_path: Path
 ) -> None:
-    """The long «Места» list lives on its own tab, not under the theme."""
+    """Each scope has its own tab: appearance, startup and the long «Места»."""
     window = _main_window(tmp_path)
     try:
         window.present()
@@ -3736,6 +3736,7 @@ def test_settings_window_has_appearance_and_places_tabs(
         tabs = settings._settings_tabs
         assert [page.get_title() for page in tabs.get_pages()] == [
             "Оформление",
+            "Поведение",
             "Места",
         ]
         assert settings._settings_switcher.get_stack() is tabs
@@ -5603,3 +5604,141 @@ def test_status_free_space_is_not_requeried_on_every_patch(
         assert len(calls) == 1
     finally:
         _close(window)
+
+
+def test_settings_window_offers_startup_directory_choice(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.display import (
+        DEFAULT_STARTUP_DIRECTORY,
+        MemoryViewSettingsStore,
+        StartupDirectory,
+    )
+
+    store = MemoryViewSettingsStore()
+    window = _main_window(tmp_path, settings_store=store)
+    try:
+        window.present()
+        _pump_seconds(0.1)
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+
+        settings = window._settings_window
+        assert settings is not None
+        tabs = settings._settings_tabs
+        assert "behavior" in [page.get_name() for page in tabs.get_pages()]
+        tabs.set_visible_child_name("behavior")
+        _pump_seconds(0.05)
+
+        select = settings._startup_directory_select
+        labels = [
+            label.get_text()
+            for label in _by_class(select.widget, "volna-select-item-name")
+        ]
+        assert labels == [mode.label for mode in StartupDirectory]
+        assert select.current is DEFAULT_STARTUP_DIRECTORY
+
+        _choose_mode(select, StartupDirectory.LAST)
+        _pump_seconds(0.05)
+        assert window._startup_directory is StartupDirectory.LAST
+        assert store.load().startup_directory is StartupDirectory.LAST
+        assert select.value.get_text() == StartupDirectory.LAST.label
+
+        settings.close()
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.05)
+        reopened = window._settings_window
+        assert reopened is not None
+        assert reopened._startup_directory is StartupDirectory.LAST
+        assert reopened._startup_directory_select.current is StartupDirectory.LAST
+    finally:
+        _close(window)
+
+
+def test_active_directory_is_saved_and_reopened(gtk_display, tmp_path: Path) -> None:
+    """With «Последняя папка» the next window opens where the last one closed."""
+    from volna.display import (
+        JsonViewSettingsStore,
+        SettingsPaths,
+        StartupDirectory,
+        ViewSettings,
+    )
+    from volna.startup import startup_path
+    from volna.window import MainWindow
+
+    paths = SettingsPaths(
+        directory=tmp_path / "config", file=tmp_path / "config" / "settings.json"
+    )
+    work = tmp_path / "work"
+    work.mkdir()
+    nested = work / "nested"
+    nested.mkdir()
+
+    first = MainWindow(
+        start_path=work,
+        initial_settings=ViewSettings(),
+        settings_store=JsonViewSettingsStore(paths),
+        initial_startup_directory=StartupDirectory.LAST,
+    )
+    try:
+        first.present()
+        _pump_seconds(0.1)
+        first._open_tab(nested)
+        _pump_seconds(0.1)
+        assert first._active_tab.path == nested
+        first._on_close_request()
+    finally:
+        first.destroy()
+
+    document = JsonViewSettingsStore(paths).load()
+    assert document.startup_directory is StartupDirectory.LAST
+    assert document.last_directory == str(nested)
+
+    start = startup_path(document.startup_directory, document.last_directory)
+    assert start == nested
+
+    second = MainWindow(
+        start_path=start,
+        initial_settings=document.view or ViewSettings(),
+        settings_store=JsonViewSettingsStore(paths),
+        initial_startup_directory=document.startup_directory,
+    )
+    try:
+        second.present()
+        _pump_seconds(0.1)
+        assert second._active_tab.path == nested
+    finally:
+        _close(second)
+
+
+def test_closing_in_the_trash_keeps_the_last_real_directory(
+    gtk_display, tmp_path: Path
+) -> None:
+    """The virtual trash is not a directory: it must not erase the memory."""
+    from volna.display import JsonViewSettingsStore, SettingsPaths
+    from volna.trash import is_trash_location
+
+    paths = SettingsPaths(
+        directory=tmp_path / "config", file=tmp_path / "config" / "settings.json"
+    )
+    work = tmp_path / "work"
+    work.mkdir()
+    trash = tmp_path / "trash"
+    trash.mkdir()
+
+    window = _main_window(
+        work,
+        trash_uri=trash.as_uri(),
+        settings_store=JsonViewSettingsStore(paths),
+    )
+    try:
+        window.present()
+        _pump_seconds(0.1)
+        window._trash_rail_button.emit("clicked")
+        _pump_seconds(0.1)
+        assert is_trash_location(window._active_tab.path)
+    finally:
+        _close(window)
+
+    document = JsonViewSettingsStore(paths).load()
+    assert document.last_directory == str(work)

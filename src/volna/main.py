@@ -29,6 +29,7 @@ from .display import (  # noqa: E402
 )
 from .journal import Journal, Level, create_journal_store  # noqa: E402
 from .requirements import gtk_requirement, gtk_version_supported  # noqa: E402
+from .startup import startup_path as resolve_startup_path  # noqa: E402
 from .thumbnails import ThumbnailCache, Thumbnailer, cache_root  # noqa: E402
 from .trash.scan import has_trash_items  # noqa: E402
 from .watching import create_watcher  # noqa: E402
@@ -57,6 +58,10 @@ class VolnaApplication(Gtk.Application):
         self._initial_file_icons = document.file_icons
         self._initial_folder_icons = document.folder_icons
         self._initial_low_space_gib = document.low_space_gib
+        self._startup_directory = document.startup_directory
+        self._startup_path = resolve_startup_path(
+            self._startup_directory, document.last_directory
+        )
         self._startup_issues = document.issues
         self._theme_manager = ThemeManager()
         self._preset_store = create_preset_store(SettingsPaths.default())
@@ -135,6 +140,7 @@ class VolnaApplication(Gtk.Application):
 
         self.window = MainWindow(
             application=self,
+            start_path=self._startup_path,
             initial_settings=self._initial_settings,
             initial_columns=self._initial_columns,
             initial_panels=self._initial_panels,
@@ -143,6 +149,7 @@ class VolnaApplication(Gtk.Application):
             initial_file_icons=self._initial_file_icons,
             initial_folder_icons=self._initial_folder_icons,
             initial_low_space_gib=self._initial_low_space_gib,
+            initial_startup_directory=self._startup_directory,
             theme_manager=self._theme_manager,
             settings_store=self._settings_store,
             startup_issues=self._startup_issues,

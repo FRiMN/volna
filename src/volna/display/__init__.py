@@ -57,6 +57,7 @@ from .settings import (
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
     DEFAULT_LOW_SPACE_THRESHOLD,
+    DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
     DEFAULT_VIEW_SETTINGS,
     LOW_SPACE_THRESHOLDS,
@@ -66,6 +67,7 @@ from .settings import (
     FileIcons,
     FolderIcons,
     LowSpaceThreshold,
+    StartupDirectory,
     Theme,
     ThemeSource,
     ViewCapabilities,
@@ -75,6 +77,7 @@ from .settings import (
     folder_icons_from_value,
     is_low_space,
     low_space_threshold_from_value,
+    startup_directory_from_value,
     theme_from_value,
 )
 from .store import (
@@ -115,6 +118,7 @@ __all__ = [
     "DEFAULT_LEFT_WIDTH",
     "DEFAULT_PRESET_ID",
     "DEFAULT_SIZE_WIDTH",
+    "DEFAULT_STARTUP_DIRECTORY",
     "DEFAULT_THEME",
     "DEFAULT_VIEW_SETTINGS",
     "DEFAULT_ZOOM",
@@ -155,6 +159,7 @@ __all__ = [
     "SettingsPaths",
     "SizeGrouping",
     "SortKey",
+    "StartupDirectory",
     "Theme",
     "ThemeSource",
     "theme_from_value",
@@ -178,6 +183,7 @@ __all__ = [
     "low_space_threshold_from_value",
     "settings_fields",
     "snap_zoom",
+    "startup_directory_from_value",
     "strategy_for",
     "tile_icon_size",
 ]

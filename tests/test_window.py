@@ -4812,20 +4812,18 @@ def test_shift_context_menu_deletes_permanently_after_confirmation(
         _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
         _pump_seconds(0.1)
 
-        assert window._file_delete_dialog.is_open
-        text = _by_class(window._file_delete_dialog.widget, "volna-preset-dialog-text")[
-            0
-        ]
+        assert window._deletes.dialog.is_open
+        text = _by_class(window._deletes.dialog.widget, "volna-preset-dialog-text")[0]
         assert "безвозвратно" in text.get_text()
         assert "нельзя отменить" in text.get_text()
-        _dialog_button(window._file_delete_dialog.widget, "Отмена").emit("clicked")
+        _dialog_button(window._deletes.dialog.widget, "Отмена").emit("clicked")
         _pump_seconds(0.1)
         assert calls == []
 
         assert tab._on_item_context(item, 10.0, 10.0, shift=True)
         _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
         _pump_seconds(0.1)
-        _dialog_button(window._file_delete_dialog.widget, "Удалить").emit("clicked")
+        _dialog_button(window._deletes.dialog.widget, "Удалить").emit("clicked")
 
         assert _pump_until(lambda: bool(calls))
         assert calls[0][2] is True
@@ -4856,7 +4854,7 @@ def test_a_delete_is_listed_in_the_operations_panel(
         window.present()
         _ready_tab(window)
         target = DeleteTarget(tmp_path / "a.txt", "a.txt", False)
-        window._start_delete((target,), tmp_path, False)
+        window._deletes.start((target,), tmp_path, False)
 
         assert started.wait(5)
         row = window._operations_panel.rows[0]
@@ -4906,10 +4904,10 @@ def test_a_second_delete_waits_in_the_operations_queue(
     try:
         window.present()
         _ready_tab(window)
-        window._start_delete(
+        window._deletes.start(
             (DeleteTarget(tmp_path / "a.txt", "a.txt", False),), tmp_path, False
         )
-        window._start_delete(
+        window._deletes.start(
             (DeleteTarget(tmp_path / "b.txt", "b.txt", False),), tmp_path, False
         )
 
@@ -5017,7 +5015,7 @@ def test_permanent_delete_dialog_keeps_cancel_as_the_safe_default(
         _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
         _pump_seconds(0.1)
 
-        dialog = window._file_delete_dialog
+        dialog = window._deletes.dialog
         assert dialog.is_open
         assert dialog._root.get_default_widget() is dialog._cancel_button
         assert calls == []
@@ -5071,7 +5069,7 @@ def test_permanent_delete_runs_the_real_backend(gtk_display, tmp_path: Path) -> 
         assert tab._on_item_context(item, 10.0, 10.0, shift=True)
         _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
         _pump_seconds(0.1)
-        _dialog_button(window._file_delete_dialog.widget, "Удалить").emit("clicked")
+        _dialog_button(window._deletes.dialog.widget, "Удалить").emit("clicked")
 
         assert _pump_until(lambda: not file.exists())
         assert _pump_until(lambda: _status_text(window) == "Удалено: a.txt")

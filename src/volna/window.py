@@ -27,9 +27,7 @@ from __future__ import annotations
 
 import logging
 import os
-import threading
 import time
-from collections import deque
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -47,6 +45,7 @@ from .appearance import ThemeManager  # noqa: E402
 from .bookmarks import BookmarkBook, BookmarkStore, MemoryBookmarkStore  # noqa: E402
 from .bookmarks.actions import BookmarkActions  # noqa: E402
 from .core import Event, ScanState  # noqa: E402
+from .delete_actions import DeleteActions  # noqa: E402
 from .devices import Mount, free_space, mount_for  # noqa: E402
 from .devices.section import DevicesSection  # noqa: E402
 from .devices.watch import DeviceWatcher  # noqa: E402
@@ -77,14 +76,10 @@ from .display import (  # noqa: E402
     ViewSettingsStore,
 )
 from .files.delete import (  # noqa: E402
-    DeleteKind,
     DeleteResult,
     DeleteTarget,
-    delete_summary,
     delete_targets,
-    delete_title,
 )
-from .files.dialog import FileDeleteDialog  # noqa: E402
 from .filter_bar import FilterBar  # noqa: E402
 from .filtering import FilterQuery  # noqa: E402
 from .glyph import icon  # noqa: E402
@@ -94,7 +89,7 @@ from .journal_panel import JournalPanel  # noqa: E402
 from .launch import Launcher, LaunchKind  # noqa: E402
 from .launch import activate as launch_entry  # noqa: E402
 from .network.section import NetworkSection  # noqa: E402
-from .operations import Operation, OperationBook, OperationState  # noqa: E402
+from .operations import Operation, OperationBook  # noqa: E402
 from .operations.panel import OperationsPanel  # noqa: E402
 from .path_bar import PathBar  # noqa: E402
 from .places import Place, read_places  # noqa: E402
@@ -120,7 +115,6 @@ from .trash.restore import (  # noqa: E402
 from .trash_actions import TrashActions  # noqa: E402
 from .view_panel import ViewPanel  # noqa: E402
 from .views.format import format_counters, format_size  # noqa: E402
-from .views.item import ListingItem  # noqa: E402
 from .volume_actions import VolumeActions  # noqa: E402
 from .watching import WatchFactory  # noqa: E402
 from .widgets import (  # noqa: E402
@@ -138,16 +132,6 @@ from .widgets import (  # noqa: E402
 _STATUS_DEVICE_SECONDS = 1.0
 
 _LOG = logging.getLogger("volna.window")
-
-
-@dataclass(frozen=True, slots=True)
-class _DeleteRequest:
-    """One queued delete: the operation row and the work it stands for."""
-
-    operation_id: int
-    targets: tuple[DeleteTarget, ...]
-    directory: Path
-    permanent: bool
 
 
 def _downloads_path() -> Path:
@@ -356,17 +340,12 @@ class MainWindow(Gtk.ApplicationWindow):
         self._theme_manager = services.theme_manager
         self._startup_issues = snapshot.issues
         self._launcher = services.launcher or launch_entry
-        self._deleter = services.deleter or delete_targets
         # ``None`` disables live refresh (direct window tests); the composition
         # root passes the Gio factory, like it does for the trash probe.
         self._watch_factory = services.watch_factory
         # One generator for the whole application: every tab and both views
         # share its queue and its cached previews (R-COMPOSE).
         self._thumbnails = services.thumbnails
-        # Listing deletes have their own job: a trash restore/empty and a file
-        # delete are independent operations with independent status text.
-        self._file_job = False
-        self._file_note: str | None = None
         self._closing = False
         self._journal = services.journal or Journal(MemoryJournalStore())
         preset_store = services.preset_store or MemoryPresetStore()
@@ -393,7 +372,6 @@ class MainWindow(Gtk.ApplicationWindow):
             store=bookmark_store,
             journal=self._journal,
         )
-        self._file_delete_dialog = FileDeleteDialog(self)
         self._settings_window: SettingsWindow | None = None
         self._guarded_popovers: set[Gtk.Popover] = set()
         self._view_panel = self._create_view_panel()
@@ -420,7 +398,15 @@ class MainWindow(Gtk.ApplicationWindow):
             probe=services.trash_probe,
             trash_uri=services.trash_uri,
         )
-        self._delete_queue: deque[_DeleteRequest] = deque()
+        # Listing deletes have their own job: a trash restore/empty and a file
+        # delete are independent operations with independent status text.
+        self._deletes = DeleteActions(
+            self,
+            parent=self,
+            operations=self._operations,
+            journal=self._journal,
+            deleter=services.deleter or delete_targets,
+        )
         self._bottom_view = "ops"
 
         self._install_actions()
@@ -719,174 +705,6 @@ class MainWindow(Gtk.ApplicationWindow):
             )
             self._show_status_note(f"Не удалось запустить: {path.name}")
 
-    def _request_delete(
-        self,
-        items: Sequence[ListingItem],
-        permanent: bool,
-    ) -> None:
-        """A tab's item menu asks to delete; confirm the irreversible path."""
-        source = self._active_tab
-        if source is None or not items:
-            return
-        if is_trash_location(source.path):
-            return
-
-        targets = tuple(
-            DeleteTarget(Path(item.path), item.name, item.is_dir) for item in items
-        )
-        # The menu belongs to this listing; a stale row must not delete a path
-        # outside the directory the user was looking at.
-        if any(target.path.parent != source.path for target in targets):
-            return
-
-        if permanent:
-            self._file_delete_dialog.open_single(
-                name=targets[0].name,
-                is_dir=targets[0].is_dir,
-                on_confirm=partial(
-                    self._start_delete,
-                    targets,
-                    source.path,
-                    permanent,
-                ),
-            )
-            return
-
-        self._start_delete(targets, source.path, permanent)
-
-    def _start_delete(
-        self,
-        targets: Sequence[DeleteTarget],
-        directory: Path,
-        permanent: bool,
-    ) -> None:
-        """Queue one delete as an operation; a second request waits its turn."""
-        if self._closing or not targets:
-            return
-
-        queued = tuple(targets)
-        operation = self._operations.add(
-            "trash",
-            delete_title(queued),
-            total=len(queued),
-            detail=os.fspath(directory),
-        )
-        self._delete_queue.append(
-            _DeleteRequest(operation.id, queued, directory, permanent)
-        )
-        self._pump_delete_queue()
-
-    def _pump_delete_queue(self) -> None:
-        if self._file_job or self._closing or not self._delete_queue:
-            return
-
-        request = self._delete_queue.popleft()
-        self._file_job = True
-        self._operations.start(request.operation_id)
-        self._update_active_status()
-        threading.Thread(
-            target=self._run_delete,
-            args=(request,),
-            name="volna-delete",
-            daemon=True,
-        ).start()
-
-    def _run_delete(self, request: _DeleteRequest) -> None:
-        """Delete one target at a time so the row's counter can move."""
-        results: list[DeleteResult] = []
-        for index, target in enumerate(request.targets, start=1):
-            try:
-                results.extend(
-                    self._deleter(
-                        (target,),
-                        request.directory,
-                        request.permanent,
-                    )
-                )
-            except Exception as exc:  # noqa: BLE001 — one target, not the batch
-                _LOG.exception("delete failed")
-                results.append(DeleteResult(target, DeleteKind.FAILED, str(exc)))
-            GLib.idle_add(self._on_operation_progress, request.operation_id, index)
-
-        GLib.idle_add(
-            self._on_delete_done,
-            request.operation_id,
-            tuple(results),
-            request.directory,
-            request.permanent,
-        )
-
-    def _on_operation_progress(self, operation_id: int, done: int) -> bool:
-        if not self._closing:
-            self._operations.progress(operation_id, done)
-        return False
-
-    def _on_delete_done(
-        self,
-        operation_id: int,
-        results: Sequence[DeleteResult],
-        directory: Path,
-        permanent: bool,
-    ) -> bool:
-        if self._closing:
-            return False
-
-        self._file_job = False
-        removed = {os.fspath(result.target.path) for result in results if result.done}
-        for tab in self._tabs:
-            if tab.path == directory:
-                tab.forget_entries(removed)
-
-        failures = [result for result in results if not result.done]
-        if not failures:
-            level = Level.INFO
-        elif len(failures) < len(results):
-            level = Level.WARNING
-        else:
-            level = Level.ERROR
-        detail = (failures[0].error or "") if len(results) == 1 and failures else ""
-        note = delete_summary(results, permanent)
-        self._journal.record(level, "files", note, detail)
-        if len(results) > 1:
-            for result in failures:
-                self._journal.record(
-                    Level.ERROR,
-                    "files",
-                    f"Не удалось удалить: {result.target.name}",
-                    result.error or "",
-                )
-
-        self._finish_delete_operation(operation_id, results, permanent)
-        if not permanent:
-            self._trash.refresh()
-        self._file_note = note
-        self._pump_delete_queue()
-        self._update_active_status()
-        return False
-
-    def _finish_delete_operation(
-        self,
-        operation_id: int,
-        results: Sequence[DeleteResult],
-        permanent: bool,
-    ) -> None:
-        failures = [result for result in results if not result.done]
-        if not results:
-            state = OperationState.FAILED
-            status = "Не удалось"
-        elif not failures:
-            state = OperationState.DONE
-            status = "Удалено" if permanent else "В корзину"
-        elif len(failures) < len(results):
-            state = OperationState.PARTIAL
-            status = "Частично"
-        else:
-            state = OperationState.FAILED
-            status = "Не удалось"
-
-        detail = "\n".join(result.error or "" for result in failures if result.error)
-        self._operations.finish(operation_id, state, status=status, detail=detail)
-
     def _record_scan_error(self, tab: DirectoryTab, error: BaseException) -> None:
         """One failed read is one journal row; the status bar stays generic."""
         if is_trash_location(tab.path):
@@ -927,6 +745,9 @@ class MainWindow(Gtk.ApplicationWindow):
     @property
     def closing(self) -> bool:
         return self._closing
+
+    def trash_changed(self) -> None:
+        self._trash.refresh()
 
     def note(self, text: str) -> None:
         self._show_status_note(text)
@@ -1850,7 +1671,7 @@ class MainWindow(Gtk.ApplicationWindow):
             on_column_widths=self._on_column_widths,
             on_file_activated=self._on_file_activated,
             on_restore=self._trash.request_restore,
-            on_delete=self._request_delete,
+            on_delete=self._deletes.request,
             on_bookmark_toggle=self._bookmarks.toggle,
             is_bookmarked=self._bookmarks.is_bookmarked,
             trash_uri=self._trash.uri,
@@ -1946,7 +1767,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._update_status_device()
         self._trash.sync(tab)
 
-        if self._file_job:
+        if self._deletes.busy:
             self._status_label.set_text("Удаление…")
             return
         if self._trash.restoring:
@@ -1961,10 +1782,9 @@ class MainWindow(Gtk.ApplicationWindow):
             return
 
         if tab.model.state in (ScanState.READY, ScanState.ERROR):
-            if self._file_note is not None:
-                note = self._file_note
-                self._file_note = None
-                self._show_status_note(note)
+            delete_note = self._deletes.take_note()
+            if delete_note is not None:
+                self._show_status_note(delete_note)
                 return
             trash_note = self._trash.take_note()
             if trash_note is not None:
@@ -2075,7 +1895,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._bookmarks.close()
         self._trash.close()
-        self._file_delete_dialog.close()
+        self._deletes.close()
         self._view_panel.close()
         if self._thumbnails is not None:
             self._thumbnails.close()

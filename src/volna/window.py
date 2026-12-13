@@ -88,7 +88,7 @@ from .files.dialog import FileDeleteDialog  # noqa: E402
 from .filter_bar import FilterBar  # noqa: E402
 from .filtering import FilterQuery  # noqa: E402
 from .geometry import edge_at as geometry_edge_at  # noqa: E402
-from .glyph import adapt_icon, icon, icon_path  # noqa: E402
+from .glyph import icon  # noqa: E402
 from .history.section import HistorySection  # noqa: E402
 from .journal import Journal, Level, MemoryJournalStore  # noqa: E402
 from .journal_panel import JournalPanel  # noqa: E402
@@ -107,6 +107,7 @@ from .settings_window import SettingsWindow  # noqa: E402
 from .size import px, to_base  # noqa: E402
 from .splitter import PanelSplitter  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
+from .tabs import TabStrip  # noqa: E402
 from .thumbnails import Thumbnailer  # noqa: E402
 from .trash import TRASH_LOCATION, TRASH_URI, is_trash_location  # noqa: E402
 from .trash.empty import EmptyResult, empty_trash  # noqa: E402
@@ -312,10 +313,6 @@ class MainWindow(Gtk.ApplicationWindow):
         self.add_css_class("volna-window")
 
         self._tabs: list[DirectoryTab] = []
-        self._tab_widgets: dict[DirectoryTab, Gtk.Box] = {}
-        self._tab_close_buttons: dict[DirectoryTab, Gtk.Button] = {}
-        self._tab_title_labels: dict[DirectoryTab, Gtk.Label] = {}
-        self._tab_icons: dict[DirectoryTab, Gtk.Image] = {}
         self._active_tab: DirectoryTab | None = None
         self._note_timeout: int | None = None
         self._capabilities = snapshot.capabilities
@@ -1170,19 +1167,7 @@ class MainWindow(Gtk.ApplicationWindow):
         )
 
     def _refresh_tab_widget(self, tab: DirectoryTab) -> None:
-        title = self._tab_title_labels.get(tab)
-        if title is not None:
-            self._configure_tab_title(title, tab.title)
-
-        tab_icon = self._tab_icons.get(tab)
-        if tab_icon is not None:
-            tab_icon.set_from_file(str(self._tab_icon_file(tab)))
-            tab_icon.set_pixel_size(px(16))
-            adapt_icon(tab_icon, tab.icon_name)
-
-        widget = self._tab_widgets.get(tab)
-        if widget is not None:
-            widget.set_tooltip_text(tab.location_label)
+        self._tab_bar.refresh(tab)
 
     def _show_status_note(self, text: str) -> None:
         self._status_label.set_text(text)
@@ -1522,80 +1507,15 @@ class MainWindow(Gtk.ApplicationWindow):
         self._left_header_revealer.set_child(left)
         self._left_header_revealer.set_reveal_child(self._left_open)
 
-        tabs = hbox(0)
-        tabs.add_css_class("volna-tab-strip")
-        tabs.set_hexpand(True)
-        self._tab_strip = tabs
-
-        # Unbounded tabs must not widen the window: scroll the strip
-        # horizontally instead of clipping the last tabs.
-        tab_scroll = Gtk.ScrolledWindow()
-        tab_scroll.add_css_class("volna-tab-scroll")
-        tab_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
-        tab_scroll.set_propagate_natural_height(True)
-        tab_scroll.set_hexpand(True)
-        tab_scroll.set_child(tabs)
-        self._tab_scroll = tab_scroll
+        self._tab_bar = TabStrip(
+            on_activate=self._activate,
+            on_close=self._close_tab,
+            on_context_menu=self._bookmarks.open_tab_menu,
+        )
 
         band.append(self._left_header_revealer)
-        band.append(tab_scroll)
+        band.append(self._tab_bar)
         return band
-
-    def _tab_widget(self, tab: DirectoryTab) -> Gtk.Box:
-        widget = hbox(px(6))
-        widget.add_css_class("volna-tab")
-        widget.set_tooltip_text(tab.location_label)
-
-        tab_icon = icon(tab.icon_name, px(16))
-        self._tab_icons[tab] = tab_icon
-        widget.append(tab_icon)
-
-        title = label(tab.title, "volna-tab-label", ellipsize=True)
-        self._configure_tab_title(title, tab.title)
-        self._tab_title_labels[tab] = title
-        widget.append(title)
-
-        close = Gtk.Button()
-        close.add_css_class("volna-tab-close")
-        close.set_child(icon("close", px(12)))
-        close.set_valign(Gtk.Align.CENTER)
-        close.set_tooltip_text("Закрыть вкладку")
-        close.connect("clicked", lambda _button, current=tab: self._close_tab(current))
-        self._tab_close_buttons[tab] = close
-        widget.append(close)
-
-        menu = Gtk.GestureClick()
-        menu.set_button(3)
-        menu.connect("pressed", self._on_tab_right_click, tab, widget)
-        widget.add_controller(menu)
-
-        make_clickable(widget, lambda: self._activate(tab))
-        return widget
-
-    def _tab_icon_file(self, tab: DirectoryTab) -> Path:
-        return icon_path(tab.icon_name, px(16))
-
-    def _configure_tab_title(self, title: Gtk.Label, text: str) -> None:
-        title.set_text(text)
-        # width-chars keeps the label from collapsing to its "…" minimum when
-        # many tabs compete for space; that minimum is what makes the scrolled
-        # tab strip show its horizontal scrollbar instead of squeezing tabs.
-        title.set_width_chars(min(len(text), 18))
-        title.set_max_width_chars(18)
-
-    def _on_tab_right_click(
-        self,
-        gesture: Gtk.GestureClick,
-        n_press: int,
-        x: float,
-        y: float,
-        tab: DirectoryTab,
-        widget: Gtk.Widget,
-    ) -> None:
-        del n_press
-        # Claim the press: the tab is clickable and must not activate.
-        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-        self._bookmarks.open_tab_menu(tab, widget, x, y)
 
     def _workspace(self) -> Gtk.Box:
         workspace = hbox(0)
@@ -2230,17 +2150,14 @@ class MainWindow(Gtk.ApplicationWindow):
         initial = not self._tabs
         self._tabs.append(tab)
         self._stack.add_child(tab.widget)
-
-        widget = self._tab_widget(tab)
-        self._tab_widgets[tab] = widget
-        self._tab_strip.append(widget)
+        self._tab_bar.add(tab)
 
         self._activate(tab, initial=initial)
         self._refresh_tab_controls()
         return tab
 
     def _activate(self, tab: DirectoryTab, *, initial: bool = False) -> None:
-        if tab not in self._tab_widgets:
+        if tab not in self._tabs:
             return
 
         # The outgoing tab captures its reading position while it is still
@@ -2254,11 +2171,7 @@ class MainWindow(Gtk.ApplicationWindow):
         tab.set_active(True)
         self._bookmarks.refresh()
         self._path.show_location(tab.location_label)
-        for current, widget in self._tab_widgets.items():
-            if current is tab:
-                widget.add_css_class("is-active")
-            else:
-                widget.remove_css_class("is-active")
+        self._tab_bar.set_active(tab)
         tab.ensure_loaded()
         self._sync_filter_controls(tab)
         self._update_active_status()
@@ -2269,38 +2182,7 @@ class MainWindow(Gtk.ApplicationWindow):
         if initial or section.follows_tab:
             section.refresh(tab)
             self._sync_left_action_states()
-        self._reveal_tab(tab)
-
-    def _reveal_tab(self, tab: DirectoryTab) -> None:
-        if not self.get_visible():
-            return
-        # The tab is laid out only after this turn: scroll on the next idle so
-        # its allocation is known.
-        GLib.idle_add(self._scroll_tab_into_view, tab, 0)
-
-    def _scroll_tab_into_view(self, tab: DirectoryTab, attempts: int) -> bool:
-        widget = self._tab_widgets.get(tab)
-        if widget is None or widget.get_root() is not self or widget.get_width() == 0:
-            if attempts < 5:
-                GLib.idle_add(self._scroll_tab_into_view, tab, attempts + 1)
-            return False
-
-        ok, bounds = widget.compute_bounds(self._tab_strip)
-        if not ok:
-            return False
-
-        adjustment = self._tab_scroll.get_hadjustment()
-        if adjustment is None:
-            return False
-        value = adjustment.get_value()
-        page = adjustment.get_page_size()
-        left = bounds.get_x()
-        right = left + bounds.get_width()
-        if left < value:
-            adjustment.set_value(left)
-        elif right > value + page:
-            adjustment.set_value(min(right - page, adjustment.get_upper() - page))
-        return False
+        self._tab_bar.scroll_into_view(tab)
 
     def _close_active_tab(self) -> None:
         if self._active_tab is not None:
@@ -2315,10 +2197,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._bookmarks.close_menu()
         self._tabs.pop(index)
         self._stack.remove(tab.widget)
-        self._tab_strip.remove(self._tab_widgets.pop(tab))
-        self._tab_close_buttons.pop(tab)
-        self._tab_title_labels.pop(tab)
-        self._tab_icons.pop(tab)
+        self._tab_bar.remove(tab)
         tab.close()
 
         if was_active:
@@ -2327,8 +2206,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _refresh_tab_controls(self) -> None:
         can_close = len(self._tabs) > 1
-        for button in self._tab_close_buttons.values():
-            button.set_visible(can_close)
+        self._tab_bar.set_closable(can_close)
         self._close_action.set_enabled(can_close)
         self._close_menu_item.set_sensitive(can_close)
         self._update_nav_buttons()

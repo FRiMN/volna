@@ -509,7 +509,7 @@ def test_directory_row_activation_opens_the_directory(
 
         assert window._active_tab.path == child
         assert _path_label(window) == str(child)
-        assert window._tab_title_labels[window._active_tab].get_text() == "child"
+        assert window._tab_bar.title(window._active_tab) == "child"
         assert window._back_button.get_sensitive()
         assert window._up_button.get_sensitive()
         assert not window._fwd_button.get_sensitive()
@@ -672,7 +672,7 @@ def test_up_navigates_to_the_parent_and_back_returns(
 
         assert window._active_tab.path == tmp_path
         assert _path_label(window) == str(tmp_path)
-        assert window._tab_title_labels[window._active_tab].get_text() == tmp_path.name
+        assert window._tab_bar.title(window._active_tab) == tmp_path.name
         assert window._back_button.get_sensitive()
 
         window._back_button.emit("clicked")
@@ -1267,7 +1267,7 @@ def test_tab_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> None:
         _pump_seconds(0.2)
         tab = window._active_tab
 
-        window._bookmarks.open_tab_menu(tab, window._tab_widgets[tab], 0.0, 0.0)
+        window._bookmarks.open_tab_menu(tab, window._tab_bar.widget(tab), 0.0, 0.0)
         _pump_seconds(0.2)
         menu = window._bookmarks.menu
         assert menu is not None
@@ -1278,7 +1278,7 @@ def test_tab_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> None:
         assert [bookmark.path for bookmark in store.saved] == [tmp_path]
         assert window._bookmarks.star.has_css_class("is-marked")
 
-        window._bookmarks.open_tab_menu(tab, window._tab_widgets[tab], 0.0, 0.0)
+        window._bookmarks.open_tab_menu(tab, window._tab_bar.widget(tab), 0.0, 0.0)
         _pump_seconds(0.2)
         menu = window._bookmarks.menu
         assert menu is not None

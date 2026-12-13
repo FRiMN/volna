@@ -159,3 +159,31 @@ def make_clickable(widget: Gtk.Widget, callback: Callable[[], None]) -> None:
     cursor = Gdk.Cursor.new_from_name("pointer", None)
     if cursor is not None:
         widget.set_cursor(cursor)
+
+
+TITLEBAR_FREE = "volna-titlebar-free"
+
+
+def titlebar_free_space(widget: Gtk.Widget) -> Gtk.Widget:
+    """Mark an empty part of the header that keeps the window menu (#20)."""
+    widget.add_css_class(TITLEBAR_FREE)
+    return widget
+
+
+def vertical_separator() -> Gtk.Box:
+    separator = Gtk.Box()
+    separator.add_css_class("volna-sep")
+    separator.set_size_request(1, px(20))
+    separator.set_valign(Gtk.Align.CENTER)
+    separator.set_margin_start(px(6))
+    separator.set_margin_end(px(6))
+    return separator
+
+
+def nav_button(
+    name: str,
+    tooltip: str,
+    callback: Callable[[], None],
+) -> Gtk.Button:
+    """Toolbar navigation button: a hit area around one glyph."""
+    return icon_button(name, tooltip, callback)

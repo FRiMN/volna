@@ -101,6 +101,7 @@ module = [
     "volna.rail",
     "volna.path_bar",
     "volna.tabs",
+    "volna.toolbar",
     "volna.splitter",
     "volna.tab",
     "volna.filter_bar",

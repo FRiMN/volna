@@ -461,12 +461,12 @@ def test_navigation_buttons_start_with_a_clean_history(
 ) -> None:
     window = _main_window(tmp_path)
     try:
-        assert not window._back_button.get_sensitive()
-        assert not window._fwd_button.get_sensitive()
-        assert window._up_button.get_sensitive()
-        assert window._back_button.get_tooltip_text() == "Назад"
-        assert window._fwd_button.get_tooltip_text() == "Вперёд"
-        assert window._up_button.get_tooltip_text() == "В родительскую папку"
+        assert not window._toolbar.back.get_sensitive()
+        assert not window._toolbar.forward.get_sensitive()
+        assert window._toolbar.up.get_sensitive()
+        assert window._toolbar.back.get_tooltip_text() == "Назад"
+        assert window._toolbar.forward.get_tooltip_text() == "Вперёд"
+        assert window._toolbar.up.get_tooltip_text() == "В родительскую папку"
 
         import gi
 
@@ -474,9 +474,9 @@ def test_navigation_buttons_start_with_a_clean_history(
         from gi.repository import Gtk
 
         for button in (
-            window._back_button,
-            window._fwd_button,
-            window._up_button,
+            window._toolbar.back,
+            window._toolbar.forward,
+            window._toolbar.up,
         ):
             assert Gtk.test_accessible_has_property(
                 button, Gtk.AccessibleProperty.LABEL
@@ -488,8 +488,8 @@ def test_navigation_buttons_start_with_a_clean_history(
 def test_up_is_disabled_at_the_filesystem_root(gtk_display) -> None:
     window = _main_window(Path("/"))
     try:
-        assert not window._up_button.get_sensitive()
-        assert not window._back_button.get_sensitive()
+        assert not window._toolbar.up.get_sensitive()
+        assert not window._toolbar.back.get_sensitive()
     finally:
         _close(window)
 
@@ -510,9 +510,9 @@ def test_directory_row_activation_opens_the_directory(
         assert window._active_tab.path == child
         assert _path_label(window) == str(child)
         assert window._tab_bar.title(window._active_tab) == "child"
-        assert window._back_button.get_sensitive()
-        assert window._up_button.get_sensitive()
-        assert not window._fwd_button.get_sensitive()
+        assert window._toolbar.back.get_sensitive()
+        assert window._toolbar.up.get_sensitive()
+        assert not window._toolbar.forward.get_sensitive()
     finally:
         _close(window)
 
@@ -555,7 +555,7 @@ def test_file_row_activation_opens_the_file(gtk_display, tmp_path: Path) -> None
         assert launched == [(note, tmp_path)]
         assert window._active_tab.path == tmp_path
         assert _path_label(window) == str(tmp_path)
-        assert not window._back_button.get_sensitive()
+        assert not window._toolbar.back.get_sensitive()
     finally:
         _close(window)
 
@@ -615,23 +615,23 @@ def test_back_and_forward_walk_the_navigation_history(
 
         _activate_listed_row(window, "grand")
         assert window._active_tab.path == grand
-        assert window._back_button.get_sensitive()
-        assert not window._fwd_button.get_sensitive()
+        assert window._toolbar.back.get_sensitive()
+        assert not window._toolbar.forward.get_sensitive()
 
-        window._back_button.emit("clicked")
+        window._toolbar.back.emit("clicked")
         assert window._active_tab.path == child
         assert _path_label(window) == str(child)
-        assert window._fwd_button.get_sensitive()
+        assert window._toolbar.forward.get_sensitive()
 
-        window._back_button.emit("clicked")
+        window._toolbar.back.emit("clicked")
         assert window._active_tab.path == tmp_path
-        assert not window._back_button.get_sensitive()
+        assert not window._toolbar.back.get_sensitive()
 
-        window._fwd_button.emit("clicked")
+        window._toolbar.forward.emit("clicked")
         assert window._active_tab.path == child
-        window._fwd_button.emit("clicked")
+        window._toolbar.forward.emit("clicked")
         assert window._active_tab.path == grand
-        assert not window._fwd_button.get_sensitive()
+        assert not window._toolbar.forward.get_sensitive()
     finally:
         _close(window)
 
@@ -646,14 +646,14 @@ def test_new_navigation_after_back_drops_the_forward_branch(
     try:
         window.present()
         _activate_listed_row(window, "first")
-        window._back_button.emit("clicked")
+        window._toolbar.back.emit("clicked")
         assert window._active_tab.path == tmp_path
-        assert window._fwd_button.get_sensitive()
+        assert window._toolbar.forward.get_sensitive()
 
         _activate_listed_row(window, "second")
 
         assert window._active_tab.path == tmp_path / "second"
-        assert not window._fwd_button.get_sensitive()
+        assert not window._toolbar.forward.get_sensitive()
     finally:
         _close(window)
 
@@ -666,16 +666,16 @@ def test_up_navigates_to_the_parent_and_back_returns(
 
     window = _main_window(child)
     try:
-        assert window._up_button.get_sensitive()
+        assert window._toolbar.up.get_sensitive()
 
-        window._up_button.emit("clicked")
+        window._toolbar.up.emit("clicked")
 
         assert window._active_tab.path == tmp_path
         assert _path_label(window) == str(tmp_path)
         assert window._tab_bar.title(window._active_tab) == tmp_path.name
-        assert window._back_button.get_sensitive()
+        assert window._toolbar.back.get_sensitive()
 
-        window._back_button.emit("clicked")
+        window._toolbar.back.emit("clicked")
         assert window._active_tab.path == child
         assert _path_label(window) == str(child)
     finally:
@@ -694,19 +694,19 @@ def test_history_is_kept_per_tab(gtk_display, tmp_path: Path) -> None:
         window._open_tab(second)
         window._activate(window._tabs[0])
         window._navigate_active_tab(first / "nested")
-        assert window._back_button.get_sensitive()
+        assert window._toolbar.back.get_sensitive()
 
         window._activate(window._tabs[1])
-        assert not window._back_button.get_sensitive()
-        assert not window._fwd_button.get_sensitive()
+        assert not window._toolbar.back.get_sensitive()
+        assert not window._toolbar.forward.get_sensitive()
 
         window.present()
         _activate_listed_row(window, "inside")
         assert window._tabs[1].path == second / "inside"
 
         window._activate(window._tabs[0])
-        assert window._back_button.get_sensitive()
-        window._back_button.emit("clicked")
+        assert window._toolbar.back.get_sensitive()
+        window._toolbar.back.emit("clicked")
         assert window._tabs[0].path == first
 
         assert window._tabs[1].path == second / "inside"
@@ -727,9 +727,9 @@ def test_path_edit_records_a_history_entry(gtk_display, tmp_path: Path) -> None:
         window._path.entry.emit("activate")
 
         assert window._active_tab.path == second
-        assert window._back_button.get_sensitive()
+        assert window._toolbar.back.get_sensitive()
 
-        window._back_button.emit("clicked")
+        window._toolbar.back.emit("clicked")
         assert window._active_tab.path == first
         assert _path_label(window) == str(first)
     finally:
@@ -3382,10 +3382,10 @@ def _header_controls(window) -> dict[str, object]:
     window_buttons = _by_class(window, "volna-win")
     assert len(window_buttons) == 3
     return {
-        "main menu": window._menu_button,
-        "back": window._back_button,
-        "forward": window._fwd_button,
-        "up": window._up_button,
+        "main menu": window._toolbar.menu_button,
+        "back": window._toolbar.back,
+        "forward": window._toolbar.forward,
+        "up": window._toolbar.up,
         "view": window._view_panel.trigger(),
         "path": window._path,
         "path chevron": window._path.nav_menu.button,
@@ -3944,7 +3944,7 @@ def test_trash_rail_opens_the_virtual_location(gtk_display, tmp_path: Path) -> N
         assert _path_label(window) == TRASH_URI
         assert tab.title == "Корзина"
         assert tab.icon_name == "trash"
-        assert not window._up_button.get_sensitive()
+        assert not window._toolbar.up.get_sensitive()
         before_up = len(tab.history_entries)
         assert not tab.go_up()
         assert tab.path == TRASH_LOCATION
@@ -3964,7 +3964,7 @@ def test_trash_rail_opens_the_virtual_location(gtk_display, tmp_path: Path) -> N
         window._trash.rail_button.emit("clicked")
         assert len(tab.history_entries) == before
 
-        window._back_button.emit("clicked")
+        window._toolbar.back.emit("clicked")
         assert window._active_tab.path == start
         assert not window._trash.restore_all_button.get_visible()
         assert not window._trash.empty_button.get_visible()

@@ -109,6 +109,7 @@ from .splitter import PanelSplitter  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
 from .tabs import TabStrip  # noqa: E402
 from .thumbnails import Thumbnailer  # noqa: E402
+from .toolbar import TOOLBAR_HEIGHT, Toolbar  # noqa: E402
 from .trash import TRASH_LOCATION, TRASH_URI, is_trash_location  # noqa: E402
 from .trash.empty import EmptyResult, empty_trash  # noqa: E402
 from .trash.restore import (  # noqa: E402
@@ -123,18 +124,13 @@ from .views.item import ListingItem  # noqa: E402
 from .volume_actions import VolumeActions  # noqa: E402
 from .watching import WatchFactory  # noqa: E402
 from .widgets import (  # noqa: E402
+    TITLEBAR_FREE,
     dismiss_on_outside_click,
     hbox,
     icon_button,
-    icon_stub,
     label,
-    make_clickable,
     vbox,
 )
-
-# Header areas without a control: Gtk.WindowHandle may open the window menu
-# there (issue #20). Every other header widget is a control and must not.
-_TITLEBAR_FREE = "volna-titlebar-free"
 
 # The status bar's free-space query is a statvfs call; live refresh can invoke
 # the status update several times a second, so the device block is refreshed at
@@ -178,12 +174,6 @@ def _status_text(state: ScanState, *, trash: bool = False) -> str:
     return "Готово."
 
 
-def titlebar_free_space(widget: Gtk.Widget) -> Gtk.Widget:
-    """Mark an empty part of the header that keeps the window menu (#20)."""
-    widget.add_css_class(_TITLEBAR_FREE)
-    return widget
-
-
 def _inside_entry(widget: Gtk.Widget) -> bool:
     node: Gtk.Widget | None = widget
     while node is not None:
@@ -200,25 +190,6 @@ def _inside(widget: Gtk.Widget, ancestor: Gtk.Widget) -> bool:
             return True
         node = node.get_parent()
     return False
-
-
-def vertical_separator() -> Gtk.Box:
-    separator = Gtk.Box()
-    separator.add_css_class("volna-sep")
-    separator.set_size_request(1, px(20))
-    separator.set_valign(Gtk.Align.CENTER)
-    separator.set_margin_start(px(6))
-    separator.set_margin_end(px(6))
-    return separator
-
-
-def nav_button(
-    name: str,
-    tooltip: str,
-    callback: Callable[[], None],
-) -> Gtk.Button:
-    """Toolbar navigation button: a hit area around one glyph."""
-    return icon_button(name, tooltip, callback)
 
 
 def _popovers(root: Gtk.Widget) -> Iterator[Gtk.Popover]:
@@ -293,9 +264,6 @@ class WindowServices:
 
 class MainWindow(Gtk.ApplicationWindow):
     """Main Volna window: chrome, header band, empty panels."""
-
-    _toolbar_height = px(40)
-    _window_button_width = px(40)
 
     def __init__(
         self,
@@ -467,108 +435,6 @@ class MainWindow(Gtk.ApplicationWindow):
         self._trash.start()
 
     # -- chrome -------------------------------------------------------
-
-    def _toolbar(self) -> Gtk.Box:
-        bar = hbox(px(8))
-        bar.add_css_class("volna-toolbar")
-        # Gaps between the controls are the header's free space (issue #20).
-        bar.add_css_class(_TITLEBAR_FREE)
-        bar.set_size_request(-1, px(40))
-
-        bar.append(self._main_menu_button())
-        bar.append(titlebar_free_space(vertical_separator()))
-
-        navigation = hbox(px(2))
-        self._back_button = nav_button("back", "Назад", self._go_back)
-        self._fwd_button = nav_button("fwd", "Вперёд", self._go_forward)
-        self._up_button = nav_button("up", "В родительскую папку", self._go_up)
-        navigation.append(self._back_button)
-        navigation.append(self._fwd_button)
-        navigation.append(self._up_button)
-        bar.append(navigation)
-        bar.append(titlebar_free_space(vertical_separator()))
-
-        bar.append(self._view_panel.trigger())
-        self._path = PathBar(self)
-        bar.append(self._path)
-
-        spacer = titlebar_free_space(Gtk.Box())
-        spacer.set_size_request(px(8), -1)
-        bar.append(spacer)
-
-        bar.append(icon_button("gear", "Настройки", self._open_settings))
-        bar.append(titlebar_free_space(vertical_separator()))
-        bar.append(self._window_controls())
-
-        return bar
-
-    def _main_menu_button(self) -> Gtk.MenuButton:
-        button = Gtk.MenuButton()
-        button.add_css_class("volna-icon")
-        button.add_css_class("volna-menu-button")
-        button.set_size_request(px(32), px(32))
-        button.set_valign(Gtk.Align.CENTER)
-        button.set_tooltip_text("Главное меню")
-        button.set_child(icon("menu", px(20)))
-        self._menu_button = button
-        self._menu_popover = self._main_menu()
-        # A tooltip on the trigger would hang over the open menu: drop it while
-        # the menu is shown and restore it on close.
-        self._menu_popover.connect(
-            "show", lambda *_args: self._menu_button.set_tooltip_text(None)
-        )
-        self._menu_popover.connect(
-            "closed", lambda *_args: self._menu_button.set_tooltip_text("Главное меню")
-        )
-        button.set_popover(self._menu_popover)
-        return button
-
-    def _main_menu(self) -> Gtk.Popover:
-        popover = Gtk.Popover()
-        popover.add_css_class("volna-menu")
-        popover.set_has_arrow(False)
-
-        items = vbox(px(2))
-        items.add_css_class("volna-menu-box")
-        items.append(self._menu_item("Новая вкладка", "win.new-tab", shortcut="Ctrl+T"))
-        items.append(
-            self._menu_item(
-                "Добавить в закладки", "win.bookmark-add", shortcut="Ctrl+B"
-            )
-        )
-        items.append(self._menu_item("Обновить", "win.reload", shortcut="Ctrl+R"))
-        items.append(self._menu_separator())
-        self._close_menu_item = self._menu_item(
-            "Закрыть вкладку", "win.close-tab", shortcut="Ctrl+W"
-        )
-        items.append(self._close_menu_item)
-
-        popover.set_child(items)
-        return popover
-
-    def _menu_item(
-        self, text: str, action: str, *, shortcut: str | None = None
-    ) -> Gtk.Button:
-        button = Gtk.Button()
-        button.add_css_class("volna-menu-item")
-        button.set_action_name(action)
-        button.connect("clicked", lambda *_args: self._menu_popover.popdown())
-
-        row = hbox(px(8))
-        row.append(label(text, "volna-menu-label"))
-        if shortcut is not None:
-            spacer = Gtk.Box()
-            spacer.set_hexpand(True)
-            row.append(spacer)
-            row.append(label(shortcut, "volna-menu-shortcut"))
-        button.set_child(row)
-        return button
-
-    def _menu_separator(self) -> Gtk.Box:
-        separator = Gtk.Box()
-        separator.add_css_class("volna-menu-sep")
-        separator.set_size_request(-1, 1)
-        return separator
 
     def _create_view_panel(self) -> ViewPanel:
         return ViewPanel(
@@ -1117,6 +983,30 @@ class MainWindow(Gtk.ApplicationWindow):
     def copy_path(self) -> None:
         self._copy_active_path()
 
+    def go_back(self) -> None:
+        self._go_back()
+
+    def go_forward(self) -> None:
+        self._go_forward()
+
+    def go_up(self) -> None:
+        self._go_up()
+
+    def open_settings(self) -> None:
+        self._open_settings()
+
+    def minimize_window(self) -> None:
+        self.minimize()
+
+    def toggle_maximize(self) -> None:
+        if self.is_maximized():
+            self.unmaximize()
+        else:
+            self.maximize()
+
+    def close_window(self) -> None:
+        self.close()
+
     def leave_unmounted(self, mount_path: Path | None) -> None:
         tab = self._active_tab
         if mount_path is None or tab is None:
@@ -1159,9 +1049,11 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _update_nav_buttons(self) -> None:
         tab = self._active_tab
-        self._back_button.set_sensitive(tab is not None and tab.can_go_back)
-        self._fwd_button.set_sensitive(tab is not None and tab.can_go_forward)
-        self._up_button.set_sensitive(tab is not None and tab.can_go_up)
+        self._toolbar.set_navigation(
+            back=tab is not None and tab.can_go_back,
+            forward=tab is not None and tab.can_go_forward,
+            up=tab is not None and tab.can_go_up,
+        )
         self._files_focus_button.set_sensitive(
             tab is not None and not is_trash_location(tab.path)
         )
@@ -1180,44 +1072,6 @@ class MainWindow(Gtk.ApplicationWindow):
         self._path.set_invalid(False)
         self._update_active_status()
         return False
-
-    def _window_controls(self) -> Gtk.Box:
-        controls = hbox(0)
-
-        minimize = icon_stub(
-            "min",
-            size=px(40),
-            tooltip="Свернуть",
-            extra_class="volna-win",
-        )
-        make_clickable(minimize, self.minimize)
-
-        maximize = icon_stub(
-            "max",
-            size=px(40),
-            tooltip="Развернуть на весь экран",
-            extra_class="volna-win",
-        )
-        make_clickable(maximize, self._toggle_maximize)
-
-        close = icon_stub(
-            "close",
-            size=px(40),
-            tooltip="Закрыть",
-            extra_class="volna-win",
-        )
-        close.add_css_class("volna-win-close")
-        make_clickable(close, self.close)
-
-        for button in (minimize, maximize, close):
-            controls.append(button)
-        return controls
-
-    def _toggle_maximize(self) -> None:
-        if self.is_maximized():
-            self.unmaximize()
-        else:
-            self.maximize()
 
     def _add_resize_handles(self, overlay: Gtk.Overlay) -> None:
         self._resize_overlay = overlay
@@ -1323,15 +1177,10 @@ class MainWindow(Gtk.ApplicationWindow):
             )
             return
 
-        if y >= self._toolbar_height:
+        if self._toolbar.dispatch_stuck(x, y):
             return
 
-        width = self.get_width()
-        controls_left = width - 3 * self._window_button_width
-        if x >= controls_left:
-            index = min(2, (x - controls_left) // self._window_button_width)
-            action = (self.minimize, self._toggle_maximize, self.close)[index]
-            action()
+        if y >= TOOLBAR_HEIGHT:
             return
 
         surface.begin_move(device, 1, x, y, gesture.get_current_event_time())
@@ -1406,7 +1255,7 @@ class MainWindow(Gtk.ApplicationWindow):
         target = handle.pick(int(x), int(y), Gtk.PickFlags.DEFAULT)
         if target is None or target is handle:
             return
-        if target.has_css_class(_TITLEBAR_FREE):
+        if target.has_css_class(TITLEBAR_FREE):
             return
 
         # An entry opens its own context menu and claims the press itself;
@@ -1426,7 +1275,13 @@ class MainWindow(Gtk.ApplicationWindow):
     def _content(self) -> Gtk.Overlay:
         root = vbox(0)
         window_handle = Gtk.WindowHandle()
-        window_handle.set_child(self._toolbar())
+        self._path = PathBar(self)
+        self._toolbar = Toolbar(
+            self,
+            path=self._path,
+            view_trigger=self._view_panel.trigger(),
+        )
+        window_handle.set_child(self._toolbar)
         self._install_titlebar_right_click(window_handle)
         root.append(window_handle)
         root.append(self._hairline())
@@ -2208,7 +2063,7 @@ class MainWindow(Gtk.ApplicationWindow):
         can_close = len(self._tabs) > 1
         self._tab_bar.set_closable(can_close)
         self._close_action.set_enabled(can_close)
-        self._close_menu_item.set_sensitive(can_close)
+        self._toolbar.set_can_close(can_close)
         self._update_nav_buttons()
 
     def _on_tab_change(self, tab: DirectoryTab) -> None:

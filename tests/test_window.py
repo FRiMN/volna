@@ -110,7 +110,7 @@ def _place_row_named(window: object, name: str):
 
 def _patch_unmount(monkeypatch, mounted=()) -> list[tuple[object, ...]]:
     """Record unmounts instead of calling udisks from a widget test."""
-    import volna.window as window_module
+    import volna.volume_actions as volume_module
 
     calls: list[tuple[object, ...]] = []
 
@@ -126,14 +126,14 @@ def _patch_unmount(monkeypatch, mounted=()) -> list[tuple[object, ...]]:
     ) -> None:
         calls.append((volume_id, operation, on_done, cancellable))
 
-    monkeypatch.setattr(window_module, "find_mounted_volume", find)
-    monkeypatch.setattr(window_module, "unmount_volume", unmount)
+    monkeypatch.setattr(volume_module, "find_mounted_volume", find)
+    monkeypatch.setattr(volume_module, "unmount_volume", unmount)
     return calls
 
 
 def _patch_mount(monkeypatch, volumes=()) -> list[tuple[object, ...]]:
     """Record volume mounts instead of calling udisks from a widget test."""
-    import volna.window as window_module
+    import volna.volume_actions as volume_module
 
     calls: list[tuple[object, ...]] = []
 
@@ -149,8 +149,8 @@ def _patch_mount(monkeypatch, volumes=()) -> list[tuple[object, ...]]:
     ) -> None:
         calls.append((volume_id, operation, on_done, cancellable))
 
-    monkeypatch.setattr(window_module, "find_volume", find)
-    monkeypatch.setattr(window_module, "mount_volume", mount)
+    monkeypatch.setattr(volume_module, "find_volume", find)
+    monkeypatch.setattr(volume_module, "mount_volume", mount)
     return calls
 
 
@@ -1496,7 +1496,7 @@ def test_an_unmounted_volume_mounts_and_opens_from_the_devices_section(
         calls[0][2](target, "")
 
         assert window._active_tab.path == target
-        assert window._volume_operation is None
+        assert not window._volumes.busy
         operation = window._operations.operations()[-1]
         assert operation.state.value == "done"
         assert operation.status == "Подключено"
@@ -1555,7 +1555,7 @@ def test_a_cancelled_volume_mount_is_a_note_not_an_error(
         operation = window._operations.operations()[-1]
         assert operation.state.value == "cancelled"
         assert operation.status == "Отменено"
-        assert window._volume_job is None
+        assert not window._volumes.busy
         assert not [
             event
             for event in window._journal.events()
@@ -1680,11 +1680,11 @@ def _unmount_rig(monkeypatch, tmp_path: Path, *, can_stop: bool = False):
 
 def _patch_stop(monkeypatch, drive_name: str, paths) -> list[tuple[object, ...]]:
     """Record drive stops instead of powering off a device in a widget test."""
-    import volna.window as window_module
+    import volna.volume_actions as volume_module
 
     calls: list[tuple[object, ...]] = []
     monkeypatch.setattr(
-        window_module,
+        volume_module,
         "stoppable_drive_mounts",
         lambda _path: (drive_name, tuple(paths)),
     )
@@ -1698,7 +1698,7 @@ def _patch_stop(monkeypatch, drive_name: str, paths) -> list[tuple[object, ...]]
     ) -> None:
         calls.append((path, operation, on_done, cancellable))
 
-    monkeypatch.setattr(window_module, "stop_drive", stop)
+    monkeypatch.setattr(volume_module, "stop_drive", stop)
     return calls
 
 
@@ -1864,8 +1864,7 @@ def test_an_unmount_moves_the_tab_out_of_the_mount(
         assert operation.state.value == "done"
         assert operation.status == "Отмонтировано"
         assert operation.detail == str(usb)
-        assert window._volume_job is None
-        assert window._volume_unmount_path is None
+        assert not window._volumes.busy
     finally:
         _close(window)
 
@@ -1938,7 +1937,7 @@ def test_a_volume_event_updates_the_unmounted_rows(
     monkeypatch.setattr(sections_mod, "read_devices", lambda: DeviceList())
     volumes: list[RemovableVolume] = []
     monkeypatch.setattr(sections_mod, "read_volumes", lambda: list(volumes))
-    monkeypatch.setattr("volna.window.mount_volume", lambda *_args: None)
+    monkeypatch.setattr("volna.volume_actions.mount_volume", lambda *_args: None)
 
     window = _main_window(tmp_path)
     try:

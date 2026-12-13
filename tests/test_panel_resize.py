@@ -183,7 +183,7 @@ def test_the_left_panel_reopens_at_the_chosen_width(
         _drag(pointer, divider, 60)
         chosen = panel.get_width()
 
-        window._places_rail_button.emit("clicked")
+        window._rail.places.emit("clicked")
         _pump_seconds(0.3)
 
         # A hidden panel has no grip: a drag at the editor's edge must not
@@ -193,7 +193,7 @@ def test_the_left_panel_reopens_at_the_chosen_width(
         pointer.drag(x + px(10), y + editor.get_height() // 2, 80)
         _pump_seconds(0.2)
 
-        window._places_rail_button.emit("clicked")
+        window._rail.places.emit("clicked")
         _pump_seconds(0.3)
 
         assert panel.get_width() == chosen

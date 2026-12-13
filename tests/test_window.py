@@ -769,17 +769,15 @@ def test_left_panel_hides_and_returns_with_its_rail_button(
         assert not panel.get_mapped()
         assert not window._left_header.get_mapped()
         assert editor.get_width() > editor_width
-        assert (
-            window._places_rail_button.get_tooltip_text() == "Показать панель «Места»"
-        )
+        assert window._rail.places.get_tooltip_text() == "Показать панель «Места»"
 
-        window._places_rail_button.emit("clicked")
+        window._rail.places.emit("clicked")
         _pump_seconds(0.3)
 
         assert panel.get_mapped()
         assert window._left_header.get_mapped()
         assert editor.get_width() == editor_width
-        assert window._places_rail_button.get_tooltip_text() == "Скрыть панель «Места»"
+        assert window._rail.places.get_tooltip_text() == "Скрыть панель «Места»"
     finally:
         _close(window)
 
@@ -791,25 +789,25 @@ def test_a_hidden_left_panel_clears_the_rail_selection(
     try:
         window.present()
         _pump_seconds(0.3)
-        assert window._places_rail_button.has_css_class("is-active")
+        assert window._rail.places.has_css_class("is-active")
 
         window._left_hide_button.emit("clicked")
         _pump_seconds(0.3)
 
         assert not any(
             button.has_css_class("is-active")
-            for button in window._rail_buttons.values()
+            for button in window._rail.buttons.values()
         )
 
-        window._places_rail_button.emit("clicked")
+        window._rail.places.emit("clicked")
         _pump_seconds(0.3)
 
-        assert window._places_rail_button.has_css_class("is-active")
+        assert window._rail.places.has_css_class("is-active")
     finally:
         _close(window)
 
 
-def test_places_rail_button_toggles_the_left_panel(gtk_display, tmp_path: Path) -> None:
+def test_rail_places_toggles_the_left_panel(gtk_display, tmp_path: Path) -> None:
     window = _main_window(tmp_path)
     try:
         window.present()
@@ -817,16 +815,14 @@ def test_places_rail_button_toggles_the_left_panel(gtk_display, tmp_path: Path) 
 
         panel = _by_class(window, "volna-panel-left")[0]
         assert panel.get_mapped()
-        assert window._places_rail_button.get_tooltip_text() == "Скрыть панель «Места»"
+        assert window._rail.places.get_tooltip_text() == "Скрыть панель «Места»"
 
-        window._places_rail_button.emit("clicked")
+        window._rail.places.emit("clicked")
         _pump_seconds(0.3)
         assert not panel.get_mapped()
-        assert (
-            window._places_rail_button.get_tooltip_text() == "Показать панель «Места»"
-        )
+        assert window._rail.places.get_tooltip_text() == "Показать панель «Места»"
 
-        window._places_rail_button.emit("clicked")
+        window._rail.places.emit("clicked")
         _pump_seconds(0.3)
         assert panel.get_mapped()
     finally:
@@ -854,7 +850,7 @@ def test_left_panel_title_is_a_plain_label(gtk_display, tmp_path: Path) -> None:
         assert panel.get_mapped()
 
         # The rail still collapses the panel; the title cannot.
-        window._places_rail_button.emit("clicked")
+        window._rail.places.emit("clicked")
         _pump_seconds(0.3)
         assert not panel.get_mapped()
     finally:
@@ -894,7 +890,7 @@ def test_the_left_header_shows_only_the_actions_the_section_owns(
             if action is not window._left_hide_button
         )
 
-        window._files_rail_button.emit("clicked")
+        window._rail.files.emit("clicked")
         _pump_seconds(0.2)
 
         assert "bookmark-add" not in window._left_buttons
@@ -911,7 +907,7 @@ def test_the_left_header_shows_only_the_actions_the_section_owns(
         hidden.emit("clicked")
         assert hidden.get_tooltip_text() == "Показывать скрытые каталоги"
 
-        window._bookmarks_rail_button.emit("clicked")
+        window._rail.bookmarks.emit("clicked")
         _pump_seconds(0.2)
 
         assert not refresh.get_visible()
@@ -919,7 +915,7 @@ def test_the_left_header_shows_only_the_actions_the_section_owns(
             window._left_hide_button
         ]
 
-        window._history_rail_button.emit("clicked")
+        window._rail.history.emit("clicked")
         _pump_seconds(0.2)
 
         assert [action for action in header_children if action.get_visible()] == [
@@ -940,7 +936,7 @@ def test_the_files_header_refresh_reads_the_tree_again(
         window.present()
         # Opening «Файлы» reveals the active tab; expand it, the way the
         # twisty does, so the refresh has a level of its own to re-read.
-        window._files_rail_button.emit("clicked")
+        window._rail.files.emit("clicked")
         _pump_seconds(0.5)
 
         panel = window._files_section.panel
@@ -979,28 +975,24 @@ def test_history_rail_switches_the_left_panel_section(
     window = _main_window(tmp_path)
     try:
         assert _by_class(window, "volna-panel-title-label")[0].get_text() == "Места"
-        assert window._places_rail_button.has_css_class("is-active")
-        assert not window._history_rail_button.has_css_class("is-active")
-        assert (
-            window._history_rail_button.get_tooltip_text() == "Открыть панель «История»"
-        )
+        assert window._rail.places.has_css_class("is-active")
+        assert not window._rail.history.has_css_class("is-active")
+        assert window._rail.history.get_tooltip_text() == "Открыть панель «История»"
 
-        window._history_rail_button.emit("clicked")
+        window._rail.history.emit("clicked")
 
         assert _by_class(window, "volna-panel-title-label")[0].get_text() == "История"
         assert window._left_stack.get_visible_child_name() == "history"
-        assert window._history_rail_button.has_css_class("is-active")
-        assert not window._places_rail_button.has_css_class("is-active")
-        assert (
-            window._history_rail_button.get_tooltip_text() == "Скрыть панель «История»"
-        )
-        assert window._places_rail_button.get_tooltip_text() == "Открыть панель «Места»"
+        assert window._rail.history.has_css_class("is-active")
+        assert not window._rail.places.has_css_class("is-active")
+        assert window._rail.history.get_tooltip_text() == "Скрыть панель «История»"
+        assert window._rail.places.get_tooltip_text() == "Открыть панель «Места»"
 
-        window._places_rail_button.emit("clicked")
+        window._rail.places.emit("clicked")
 
         assert _by_class(window, "volna-panel-title-label")[0].get_text() == "Места"
         assert window._left_stack.get_visible_child_name() == "places"
-        assert window._places_rail_button.has_css_class("is-active")
+        assert window._rail.places.has_css_class("is-active")
     finally:
         _close(window)
 
@@ -1031,28 +1023,23 @@ def test_the_left_panel_holds_the_editor_reflow_until_the_reveal_settles(
         _close(window)
 
 
-def test_history_rail_button_hides_the_panel_showing_history(
+def test_rail_history_hides_the_panel_showing_history(
     gtk_display, tmp_path: Path
 ) -> None:
     window = _main_window(tmp_path)
     try:
-        window._history_rail_button.emit("clicked")
+        window._rail.history.emit("clicked")
         assert window._left_open
 
-        window._history_rail_button.emit("clicked")
+        window._rail.history.emit("clicked")
 
         assert not window._left_open
-        assert (
-            window._history_rail_button.get_tooltip_text()
-            == "Показать панель «История»"
-        )
+        assert window._rail.history.get_tooltip_text() == "Показать панель «История»"
 
-        window._history_rail_button.emit("clicked")
+        window._rail.history.emit("clicked")
 
         assert window._left_open
-        assert (
-            window._history_rail_button.get_tooltip_text() == "Скрыть панель «История»"
-        )
+        assert window._rail.history.get_tooltip_text() == "Скрыть панель «История»"
     finally:
         _close(window)
 
@@ -1068,7 +1055,7 @@ def test_history_lists_the_active_tab_visits(gtk_display, tmp_path: Path) -> Non
     try:
         window._navigate_active_tab(second)
         window._navigate_active_tab(third)
-        window._history_rail_button.emit("clicked")
+        window._rail.history.emit("clicked")
 
         assert _history_names(window) == ["third", "second", "first"]
         rows = _history_rows(window)
@@ -1094,7 +1081,7 @@ def test_history_click_jumps_without_dropping_the_forward_branch(
     try:
         window._navigate_active_tab(second)
         window._navigate_active_tab(third)
-        window._history_rail_button.emit("clicked")
+        window._rail.history.emit("clicked")
 
         _history_rows(window)[2].emit("clicked")
 
@@ -1123,7 +1110,7 @@ def test_history_revisit_raises_the_row_without_duplicating_it(
     try:
         window._navigate_active_tab(second)
         window._navigate_active_tab(first)
-        window._history_rail_button.emit("clicked")
+        window._rail.history.emit("clicked")
 
         assert _history_names(window) == ["first", "second"]
         assert len(_history_rows(window)) == 2
@@ -1142,7 +1129,7 @@ def test_history_follows_the_active_tab(gtk_display, tmp_path: Path) -> None:
     try:
         window._open_tab(second)
         window._navigate_active_tab(first)
-        window._history_rail_button.emit("clicked")
+        window._rail.history.emit("clicked")
         assert _history_names(window) == ["first", "second"]
 
         window._activate(window._tabs[0])
@@ -1192,7 +1179,7 @@ def test_editor_star_keeps_and_opens_directories(gtk_display, tmp_path: Path) ->
         # Add again for the panel-flow part of the test.
         mark.emit("clicked")
         _pump_seconds(0.2)
-        window._bookmarks_rail_button.emit("clicked")
+        window._rail.bookmarks.emit("clicked")
         _pump_seconds(0.2)
         assert window._left_section == "bookmarks"
         assert _by_class(window, "volna-panel-title-label")[0].get_text() == "Закладки"
@@ -1235,7 +1222,7 @@ def test_editor_star_keeps_and_opens_directories(gtk_display, tmp_path: Path) ->
     try:
         second.present()
         _pump_seconds(0.2)
-        second._bookmarks_rail_button.emit("clicked")
+        second._rail.bookmarks.emit("clicked")
         _pump_seconds(0.2)
         assert _bookmark_names(second) == [tmp_path.name]
     finally:
@@ -1345,32 +1332,26 @@ def test_devices_rail_switches_the_left_panel_section(
     window = _main_window(tmp_path)
     try:
         assert _by_class(window, "volna-panel-title-label")[0].get_text() == "Места"
-        assert window._places_rail_button.has_css_class("is-active")
-        assert not window._devices_rail_button.has_css_class("is-active")
-        assert (
-            window._devices_rail_button.get_tooltip_text()
-            == "Открыть панель «Устройства»"
-        )
+        assert window._rail.places.has_css_class("is-active")
+        assert not window._rail.devices.has_css_class("is-active")
+        assert window._rail.devices.get_tooltip_text() == "Открыть панель «Устройства»"
 
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
 
         assert (
             _by_class(window, "volna-panel-title-label")[0].get_text() == "Устройства"
         )
         assert window._left_stack.get_visible_child_name() == "devices"
-        assert window._devices_rail_button.has_css_class("is-active")
-        assert not window._places_rail_button.has_css_class("is-active")
-        assert (
-            window._devices_rail_button.get_tooltip_text()
-            == "Скрыть панель «Устройства»"
-        )
+        assert window._rail.devices.has_css_class("is-active")
+        assert not window._rail.places.has_css_class("is-active")
+        assert window._rail.devices.get_tooltip_text() == "Скрыть панель «Устройства»"
 
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         assert not window._left_open
 
-        window._places_rail_button.emit("clicked")
+        window._rail.places.emit("clicked")
         assert window._left_stack.get_visible_child_name() == "places"
-        assert window._places_rail_button.has_css_class("is-active")
+        assert window._rail.places.has_css_class("is-active")
     finally:
         _close(window)
 
@@ -1393,7 +1374,7 @@ def test_devices_section_lists_the_mounted_volumes(
 
     window = _main_window(tmp_path)
     try:
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         _pump_seconds(0.3)
 
         # sorted by mount point: /home before the tmp_path/devtarget
@@ -1420,7 +1401,7 @@ def test_devices_row_click_navigates_the_active_tab(
 
     window = _main_window(tmp_path)
     try:
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         _pump_seconds(0.3)
 
         _device_rows(window)[0].emit("clicked")
@@ -1454,7 +1435,7 @@ def test_a_mount_event_updates_the_devices_section_and_the_places_group(
 
     window = _main_window(tmp_path)
     try:
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         _pump_seconds(0.1)
         assert _device_names(window) == ["home"]
         assert "home" in _place_group_names(window)
@@ -1489,7 +1470,7 @@ def test_an_unmounted_volume_mounts_and_opens_from_the_devices_section(
 
     window = _main_window(tmp_path)
     try:
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         _pump_seconds(0.1)
 
         rows = _unmounted_device_rows(window)
@@ -1555,7 +1536,7 @@ def test_a_cancelled_volume_mount_is_a_note_not_an_error(
 
     window = _main_window(tmp_path)
     try:
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         _unmounted_device_rows(window)[0].emit("clicked")
         calls[0][2](None, MOUNT_CANCELLED)
 
@@ -1588,7 +1569,7 @@ def test_a_failed_volume_mount_reaches_the_journal(
 
     window = _main_window(tmp_path)
     try:
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         _unmounted_device_rows(window)[0].emit("clicked")
         calls[0][2](None, "Не удалось подключить «stick»: нет прав")
 
@@ -1623,7 +1604,7 @@ def test_mounting_a_volume_is_a_running_operation(
 
     window = _main_window(tmp_path)
     try:
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         _unmounted_device_rows(window)[0].emit("clicked")
 
         operation = window._operations.operations()[-1]
@@ -1653,7 +1634,7 @@ def test_the_mount_operation_cancels_the_gio_mount(
 
     window = _main_window(tmp_path)
     try:
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         _unmounted_device_rows(window)[0].emit("clicked")
 
         operation = window._operations.operations()[-1]
@@ -1732,7 +1713,7 @@ def test_a_mounted_volume_menu_starts_an_unmount(
 
     window = _main_window(tmp_path)
     try:
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         _pump_seconds(0.1)
         items = _open_unmount_menu(window, usb)
         assert len(items) == 1
@@ -1758,7 +1739,7 @@ def test_a_row_without_a_volume_has_no_unmount_menu(
 
     window = _main_window(tmp_path)
     try:
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         _pump_seconds(0.1)
         panel = window._sections["devices"].panel
         row = _by_class(window, "volna-device-row")[0]
@@ -1778,7 +1759,7 @@ def test_the_safe_remove_item_stops_the_drive(
 
     window = _main_window(tmp_path)
     try:
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         _pump_seconds(0.1)
         row = _by_class(window, "volna-device-row")[0]
         assert "безопасно извлечь" in row.get_tooltip_markup()
@@ -1813,7 +1794,7 @@ def test_a_stopped_drive_moves_the_tab_out_of_any_of_its_mounts(
     try:
         window._navigate_active_tab(second)
         _pump_seconds(0.1)
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         _pump_seconds(0.1)
         _open_unmount_menu(window, usb)[1].emit("clicked")
 
@@ -1837,7 +1818,7 @@ def test_a_failed_drive_stop_reaches_the_journal(
 
     window = _main_window(tmp_path)
     try:
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         _pump_seconds(0.1)
         _open_unmount_menu(window, usb)[1].emit("clicked")
 
@@ -1866,7 +1847,7 @@ def test_an_unmount_moves_the_tab_out_of_the_mount(
     try:
         window._navigate_active_tab(usb)
         _pump_seconds(0.1)
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         _pump_seconds(0.1)
         items = _open_unmount_menu(window, usb)
         items[0].emit("clicked")
@@ -1892,7 +1873,7 @@ def test_a_cancelled_unmount_is_not_an_error(
 
     window = _main_window(tmp_path)
     try:
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         _pump_seconds(0.1)
         _open_unmount_menu(window, usb)[0].emit("clicked")
 
@@ -1918,7 +1899,7 @@ def test_a_failed_unmount_reaches_the_journal(
 
     window = _main_window(tmp_path)
     try:
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         _pump_seconds(0.1)
         _open_unmount_menu(window, usb)[0].emit("clicked")
 
@@ -1956,7 +1937,7 @@ def test_a_volume_event_updates_the_unmounted_rows(
 
     window = _main_window(tmp_path)
     try:
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         _pump_seconds(0.1)
         assert _unmounted_device_rows(window) == []
 
@@ -2008,7 +1989,7 @@ def test_an_unreadable_mount_table_reaches_the_journal_once(
 
     window = _main_window(tmp_path)
     try:
-        window._devices_rail_button.emit("clicked")
+        window._rail.devices.emit("clicked")
         window._sections["devices"].refresh(None)
         window._sections["devices"].refresh(None)
 
@@ -2053,19 +2034,19 @@ def test_network_rail_switches_the_left_panel_section(
     )
     window = _main_window(tmp_path)
     try:
-        assert not window._network_rail_button.has_css_class("is-active")
-        assert window._network_rail_button.get_tooltip_text() == "Открыть панель «Сеть»"
+        assert not window._rail.network.has_css_class("is-active")
+        assert window._rail.network.get_tooltip_text() == "Открыть панель «Сеть»"
 
-        window._network_rail_button.emit("clicked")
+        window._rail.network.emit("clicked")
         _pump_seconds(0.3)
 
         assert _by_class(window, "volna-panel-title-label")[0].get_text() == "Сеть"
         assert window._left_stack.get_visible_child_name() == "network"
-        assert window._network_rail_button.has_css_class("is-active")
-        assert not window._places_rail_button.has_css_class("is-active")
-        assert window._network_rail_button.get_tooltip_text() == "Скрыть панель «Сеть»"
+        assert window._rail.network.has_css_class("is-active")
+        assert not window._rail.places.has_css_class("is-active")
+        assert window._rail.network.get_tooltip_text() == "Скрыть панель «Сеть»"
 
-        window._network_rail_button.emit("clicked")
+        window._rail.network.emit("clicked")
         assert not window._left_open
     finally:
         _close(window)
@@ -2088,7 +2069,7 @@ def test_network_section_lists_mounted_and_discovered_places(
 
     window = _main_window(tmp_path)
     try:
-        window._network_rail_button.emit("clicked")
+        window._rail.network.emit("clicked")
         _pump_seconds(0.3)
 
         assert _network_names(window) == ["share", "nas"]
@@ -2111,7 +2092,7 @@ def test_network_row_click_opens_a_mounted_place(
 
     window = _main_window(tmp_path)
     try:
-        window._network_rail_button.emit("clicked")
+        window._rail.network.emit("clicked")
         _pump_seconds(0.3)
 
         _network_rows(window)[0].emit("clicked")
@@ -2143,7 +2124,7 @@ def test_network_row_click_mounts_and_opens(
 
     window = _main_window(tmp_path)
     try:
-        window._network_rail_button.emit("clicked")
+        window._rail.network.emit("clicked")
         _pump_seconds(0.3)
 
         _network_rows(window)[0].emit("clicked")
@@ -2223,15 +2204,15 @@ def test_files_rail_switches_the_left_panel_section(
     try:
         assert not window._files_focus_button.get_visible()
 
-        window._files_rail_button.emit("clicked")
+        window._rail.files.emit("clicked")
 
         assert _by_class(window, "volna-panel-title-label")[0].get_text() == "Файлы"
         assert window._left_stack.get_visible_child_name() == "files"
-        assert window._files_rail_button.has_css_class("is-active")
-        assert not window._places_rail_button.has_css_class("is-active")
+        assert window._rail.files.has_css_class("is-active")
+        assert not window._rail.places.has_css_class("is-active")
         assert window._files_focus_button.get_visible()
 
-        window._history_rail_button.emit("clicked")
+        window._rail.history.emit("clicked")
 
         assert not window._files_focus_button.get_visible()
     finally:
@@ -2246,7 +2227,7 @@ def test_files_section_reveals_the_active_directory(
 
     window = _main_window(target)
     try:
-        window._files_rail_button.emit("clicked")
+        window._rail.files.emit("clicked")
         _pump_seconds(0.3)
 
         assert window._files_section.panel.selected_path() == target
@@ -2263,7 +2244,7 @@ def test_files_tree_does_not_follow_tab_switches(gtk_display, tmp_path: Path) ->
     window = _main_window(first)
     try:
         window._open_tab(second)
-        window._files_rail_button.emit("clicked")
+        window._rail.files.emit("clicked")
         _pump_seconds(0.3)
         assert window._files_section.panel.selected_path() == second
 
@@ -2287,7 +2268,7 @@ def test_the_focus_button_shows_hidden_directories_when_it_needs_them(
 
     window = _main_window(child)
     try:
-        window._files_rail_button.emit("clicked")
+        window._rail.files.emit("clicked")
         _pump_seconds(0.3)
         panel = window._files_section.panel
         # Opening the section reveals the active directory, so it lifts the
@@ -2320,7 +2301,7 @@ def test_files_row_activation_navigates_the_active_tab(
 
     window = _main_window(tmp_path)
     try:
-        window._files_rail_button.emit("clicked")
+        window._rail.files.emit("clicked")
         _pump_seconds(0.3)
         assert window._files_section.panel.reveal(target) is True
 
@@ -2406,13 +2387,13 @@ def test_bottom_panel_meets_the_left_panel_without_a_gap(
         _assert_bottom_junction(window)
 
         # A hidden left panel leaves the bottom window at the rail edge.
-        window._places_rail_button.emit("clicked")
+        window._rail.places.emit("clicked")
         _pump_seconds(0.3)
         rail = _bounds(_by_class(window, "volna-rail")[0], window)
         bottom = _bounds(_by_class(window, "volna-bottom")[0], window)
         assert bottom.origin.x == rail.origin.x + rail.size.width
 
-        window._places_rail_button.emit("clicked")
+        window._rail.places.emit("clicked")
         _pump_seconds(0.3)
         _assert_bottom_junction(window)
     finally:
@@ -2493,7 +2474,7 @@ def test_panel_layout_survives_a_restart(gtk_display, tmp_path: Path) -> None:
         assert first._left_section == "places"
         assert first._bottom_open
 
-        first._devices_rail_button.emit("clicked")
+        first._rail.devices.emit("clicked")
         _pump_seconds(0.3)
         assert first._left_section == "devices"
         assert _by_class(first, "volna-panel-title-label")[0].get_text() == "Устройства"
@@ -2535,11 +2516,8 @@ def test_panel_layout_survives_a_restart(gtk_display, tmp_path: Path) -> None:
         assert (
             _by_class(second, "volna-panel-title-label")[0].get_text() == "Устройства"
         )
-        assert not second._devices_rail_button.has_css_class("is-active")
-        assert (
-            second._devices_rail_button.get_tooltip_text()
-            == "Показать панель «Устройства»"
-        )
+        assert not second._rail.devices.has_css_class("is-active")
+        assert second._rail.devices.get_tooltip_text() == "Показать панель «Устройства»"
         assert _device_rows(second), "the restored section did not load its content"
         assert second._bottom_toggle.get_tooltip_text() == "Развернуть панель"
     finally:
@@ -3972,7 +3950,7 @@ def test_trash_rail_opens_the_virtual_location(gtk_display, tmp_path: Path) -> N
         assert tab.path == TRASH_LOCATION
         assert len(tab.history_entries) == before_up
         assert window._left_section == "places"
-        assert window._places_rail_button.has_css_class("is-active")
+        assert window._rail.places.has_css_class("is-active")
         assert not window._trash.rail_button.has_css_class("is-active")
         assert [entry.name for entry in tab.model.entries()] == ["deleted.txt"]
         assert not window._status_free.get_visible()

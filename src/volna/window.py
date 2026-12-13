@@ -99,6 +99,7 @@ from .operations import Operation, OperationBook, OperationState  # noqa: E402
 from .operations.panel import OperationsPanel  # noqa: E402
 from .places import Place, read_places  # noqa: E402
 from .preset_actions import PresetActions  # noqa: E402
+from .rail import Rail  # noqa: E402
 from .sections import FilesSection, PlacesSection  # noqa: E402
 from .sections_base import LeftAction, LeftSection  # noqa: E402
 from .settings_window import SettingsWindow  # noqa: E402
@@ -483,7 +484,6 @@ class MainWindow(Gtk.ApplicationWindow):
         panels = snapshot.panels.normalized()
         self._left_section = panels.left_section
         self._left_open = panels.left_open
-        self._rail_buttons: dict[str, Gtk.Button] = {}
         # «Места» is a fixed registry: the rows and their order are policy,
         # the file only names the hidden ones. ``places`` is injectable so a
         # test does not depend on this machine's XDG directories.
@@ -1745,7 +1745,13 @@ class MainWindow(Gtk.ApplicationWindow):
         body = hbox(0)
         body.set_vexpand(True)
 
-        body.append(self._rail())
+        self._rail = Rail(
+            on_section=self._on_rail_clicked,
+            on_trash=self._trash.open,
+        )
+        self._trash.attach_rail(self._rail.trash_button, self._rail.trash_icon)
+        self._rail.set_state(self._left_section, self._left_open)
+        body.append(self._rail)
 
         center = vbox(0)
         center.set_hexpand(True)
@@ -2057,11 +2063,11 @@ class MainWindow(Gtk.ApplicationWindow):
             self._left_splitter.set_visible(True)
         self._left_revealer.set_reveal_child(open_)
         self._left_header_revealer.set_reveal_child(open_)
-        self._sync_rail()
+        self._rail.set_state(self._left_section, self._left_open)
 
         if not open_:
             # Focus was on a control in the header that is going away.
-            self._rail_buttons[self._left_section].grab_focus()
+            self._rail.focus(self._left_section)
 
     def _on_left_splitter_begin(self) -> None:
         self._left_drag_start = self._left_width
@@ -2212,29 +2218,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._left_stack.set_visible_child_name(section)
         self._left_title_label.set_text(LEFT_SECTIONS[section])
         self._on_left_section_changed(section)
-        self._sync_rail()
-
-    def _sync_rail(self) -> None:
-        """Name every section in the rail after the panel's section and state."""
-        for section, button in self._rail_buttons.items():
-            label = self._rail_tooltip(section)
-            button.set_tooltip_text(label)
-            button.update_property([Gtk.AccessibleProperty.LABEL], [label])
-            # The section keeps its page in the hidden stack, but a hidden panel
-            # has nothing selected: the icon is active only while it is open.
-            if section == self._left_section and self._left_open:
-                button.add_css_class("is-active")
-            else:
-                button.remove_css_class("is-active")
-
-    def _rail_tooltip(self, section: str) -> str:
-        title = LEFT_SECTIONS[section]
-        if section != self._left_section:
-            return f"Открыть панель «{title}»"
-
-        action = "Скрыть" if self._left_open else "Показать"
-
-        return f"{action} панель «{title}»"
+        self._rail.set_state(self._left_section, self._left_open)
 
     def _focus_active_directory(self, *, focus: bool = True) -> None:
         """Reveal the active tab's directory in the files tree (D34)."""
@@ -2318,84 +2302,6 @@ class MainWindow(Gtk.ApplicationWindow):
             left_width=to_base(self._left_width),
             bottom_height=to_base(self._bottom_height),
         )
-
-    def _rail(self) -> Gtk.Box:
-        rail = vbox(0)
-        rail.add_css_class("volna-rail")
-        rail.set_size_request(px(40), -1)
-        rail.set_vexpand(True)
-
-        # («glyph», left panel section or None, tooltip). Every rail button
-        # with a section owns a page in the left stack; «Корзина» is the one
-        # place shortcut and is added separately below.
-        items = [
-            ("home", "places", "Места"),
-            ("folder", "files", "Файлы"),
-            ("star", "bookmarks", "Закладки"),
-            ("clock", "history", "История"),
-            ("drive", "devices", "Устройства"),
-            ("network", "network", "Сеть"),
-            ("separator", None, ""),
-        ]
-
-        for name, section, tooltip in items:
-            if name == "separator":
-                separator = Gtk.Box()
-                separator.add_css_class("volna-rail-sep")
-                separator.set_size_request(px(20), 1)
-                separator.set_halign(Gtk.Align.CENTER)
-                rail.append(separator)
-                continue
-
-            if section is not None:
-                button = icon_button(
-                    name,
-                    tooltip,
-                    partial(self._on_rail_clicked, section),
-                    size=px(32),
-                    icon_size=px(20),
-                    extra_class="volna-rail-btn",
-                    active=section == self._left_section,
-                )
-                self._rail_buttons[section] = button
-                rail.append(button)
-                continue
-
-            stub = icon_stub(
-                name,
-                size=px(32),
-                icon_size=px(20),
-                tooltip=tooltip,
-                extra_class="volna-rail-btn",
-            )
-            rail.append(stub)
-
-        # «Корзина» is a place, not a panel section: it navigates the active
-        # tab instead of switching the left stack, so it is not in
-        # ``_rail_buttons`` and never gets ``is-active``.
-        trash_button = icon_button(
-            "trash",
-            "Открыть корзину",
-            self._trash.open,
-            size=px(32),
-            icon_size=px(20),
-            extra_class="volna-rail-btn",
-        )
-        rail.append(trash_button)
-        trash_icon = trash_button.get_child()
-        assert isinstance(trash_icon, Gtk.Image)
-        self._trash.attach_rail(trash_button, trash_icon)
-
-        # Keep the named buttons the tests and the panel header reach for.
-        self._places_rail_button = self._rail_buttons["places"]
-        self._files_rail_button = self._rail_buttons["files"]
-        self._bookmarks_rail_button = self._rail_buttons["bookmarks"]
-        self._history_rail_button = self._rail_buttons["history"]
-        self._devices_rail_button = self._rail_buttons["devices"]
-        self._network_rail_button = self._rail_buttons["network"]
-        self._sync_rail()
-
-        return rail
 
     def _bottom_window(self) -> Gtk.Box:
         bottom = vbox(0)

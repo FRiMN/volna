@@ -30,7 +30,6 @@ import os
 import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
-from functools import partial
 from pathlib import Path
 
 import gi
@@ -44,23 +43,17 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 from .appearance import ThemeManager  # noqa: E402
 from .bookmarks import BookmarkBook, BookmarkStore, MemoryBookmarkStore  # noqa: E402
 from .bookmarks.actions import BookmarkActions  # noqa: E402
+from .bottom_panel import BottomPanel  # noqa: E402
 from .core import Event, ScanState  # noqa: E402
 from .delete_actions import DeleteActions  # noqa: E402
 from .devices import Mount, free_space, mount_for  # noqa: E402
-from .devices.section import DevicesSection  # noqa: E402
-from .devices.watch import DeviceWatcher  # noqa: E402
 from .display import (  # noqa: E402
-    BOTTOM_MAX_HEIGHT,
-    BOTTOM_MIN_HEIGHT,
     DEFAULT_CAPABILITIES,
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
     DEFAULT_LOW_SPACE_THRESHOLD,
     DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
-    LEFT_MAX_WIDTH,
-    LEFT_MIN_WIDTH,
-    LEFT_SECTIONS,
     ColumnWidths,
     FileIcons,
     FolderIcons,
@@ -83,24 +76,20 @@ from .files.delete import (  # noqa: E402
 from .filter_bar import FilterBar  # noqa: E402
 from .filtering import FilterQuery  # noqa: E402
 from .glyph import icon  # noqa: E402
-from .history.section import HistorySection  # noqa: E402
 from .journal import Journal, Level, MemoryJournalStore  # noqa: E402
 from .journal_panel import JournalPanel  # noqa: E402
 from .launch import Launcher, LaunchKind  # noqa: E402
 from .launch import activate as launch_entry  # noqa: E402
-from .network.section import NetworkSection  # noqa: E402
-from .operations import Operation, OperationBook  # noqa: E402
+from .left_panel import LeftPanel  # noqa: E402
+from .operations import OperationBook  # noqa: E402
 from .operations.panel import OperationsPanel  # noqa: E402
 from .path_bar import PathBar  # noqa: E402
 from .places import Place, read_places  # noqa: E402
 from .preset_actions import PresetActions  # noqa: E402
 from .rail import Rail  # noqa: E402
 from .resize_handles import ResizeHandles  # noqa: E402
-from .sections import FilesSection, PlacesSection  # noqa: E402
-from .sections_base import LeftAction, LeftSection  # noqa: E402
 from .settings_window import SettingsWindow  # noqa: E402
 from .size import px, to_base  # noqa: E402
-from .splitter import PanelSplitter  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
 from .tabs import TabStrip  # noqa: E402
 from .thumbnails import Thumbnailer  # noqa: E402
@@ -121,7 +110,6 @@ from .widgets import (  # noqa: E402
     TITLEBAR_FREE,
     dismiss_on_outside_click,
     hbox,
-    icon_button,
     label,
     vbox,
 )
@@ -273,8 +261,6 @@ class MainWindow(Gtk.ApplicationWindow):
         # both panels on «Места» (design/spec 05 §14). The history entries stay
         # session state (D31): the section is restored, not its contents.
         panels = snapshot.panels.normalized()
-        self._left_section = panels.left_section
-        self._left_open = panels.left_open
         # «Места» is a fixed registry: the rows and their order are policy,
         # the file only names the hidden ones. ``places`` is injectable so a
         # test does not depend on this machine's XDG directories.
@@ -282,35 +268,6 @@ class MainWindow(Gtk.ApplicationWindow):
             tuple(snapshot.places) if snapshot.places is not None else read_places()
         )
         self._places_state = snapshot.places_state
-        # The reveal animates the editor's width; the active view holds its
-        # reflow until the transition settles (see _set_left_open).
-        self._reflow_tab: DirectoryTab | None = None
-        self._reflow_timeout: int | None = None
-        self._bottom_open = panels.bottom_open
-        # Panel sizes are device pixels while the window lives and compact-grid
-        # px in the file (design/decisions/panels/panel-sizes.md). A drag
-        # remembers its starting size, so the pointer offset maps directly.
-        self._left_width = px(panels.left_width)
-        self._bottom_height = px(panels.bottom_height)
-        self._left_drag_start: int | None = None
-        self._bottom_drag_start: int | None = None
-        self._left_splitter = PanelSplitter(
-            Gtk.Orientation.HORIZONTAL,
-            on_begin=self._on_left_splitter_begin,
-            on_update=self._on_left_splitter_update,
-            on_end=self._on_left_splitter_end,
-            tooltip="Изменить ширину левой панели",
-        )
-        self._left_splitter.set_visible(self._left_open)
-        self._left_splitter.set_resizable(self._left_open)
-        self._bottom_splitter = PanelSplitter(
-            Gtk.Orientation.VERTICAL,
-            on_begin=self._on_bottom_splitter_begin,
-            on_update=self._on_bottom_splitter_update,
-            on_end=self._on_bottom_splitter_end,
-            tooltip="Изменить высоту нижней панели",
-        )
-        self._bottom_splitter.set_resizable(self._bottom_open)
         # The status bar's device block: the mount lookup is cached per path,
         # the free space is refreshed at most once per second (a background
         # patch calls the status update several times a second).
@@ -407,7 +364,30 @@ class MainWindow(Gtk.ApplicationWindow):
             journal=self._journal,
             deleter=services.deleter or delete_targets,
         )
-        self._bottom_view = "ops"
+        # Panel sizes are device pixels while the window lives and compact-grid
+        # px in the file (design/decisions/panels/panel-sizes.md).
+        self._left = LeftPanel(
+            self,
+            parent=self,
+            places=self._places,
+            places_state=self._places_state,
+            bookmarks_section=self._bookmarks.section,
+            journal=self._journal,
+            low_space_gib=snapshot.low_space_gib,
+            on_mount=self._volumes.mount,
+            on_unmount=self._volumes.unmount,
+            on_stop=self._volumes.stop,
+            open_=panels.left_open,
+            section=panels.left_section,
+            width=px(panels.left_width),
+        )
+        self._bottom = BottomPanel(
+            operations=self._operations,
+            operations_panel=self._operations_panel,
+            journal_panel=self._journal_panel,
+            open_=panels.bottom_open,
+            height=px(panels.bottom_height),
+        )
 
         self._install_actions()
         self.set_child(self._content())
@@ -528,10 +508,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._low_space_gib = gib
         _LOG.info("device free-space threshold: %s GiB", gib)
-        section = self._sections.get("devices")
-        if isinstance(section, DevicesSection):
-            section.panel.set_low_space_threshold(gib)
-            section.refresh(self._active_tab)
+        self._left.set_low_space(gib)
         if self._active_tab is not None:
             self._save_settings()
 
@@ -553,7 +530,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._places_state = state
         _LOG.info("place %s: %s", place_id, "shown" if visible else "hidden")
-        self._places_section.set_state(state)
+        self._left.set_places_state(state)
         if self._active_tab is not None:
             self._save_settings()
 
@@ -565,7 +542,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._places_state = state
         _LOG.info("place group %s: %s", group_id, "shown" if enabled else "hidden")
-        self._places_section.set_state(state)
+        self._left.set_places_state(state)
         if self._active_tab is not None:
             self._save_settings()
 
@@ -725,21 +702,6 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         self._journal.record(Level.WARNING, "watch", message, detail)
 
-    def _network_error(self, text: str) -> None:
-        self._journal.record(Level.ERROR, "network", text)
-        self._show_status_note(text)
-
-    def _on_volumes_changed(self) -> None:
-        """The mount table changed: rebuild the rows that show volumes."""
-        self._places_section.refresh_devices()
-        self._sections["devices"].refresh(self._active_tab)
-
-    def _device_error(self, message: str) -> None:
-        """The mount table is unreadable: the page is empty, the journal says why."""
-        self._journal.record(
-            Level.WARNING, "devices", message, "/proc/mounts недоступен для чтения"
-        )
-
     # -- feature hosts (volume, trash, presets, bookmarks) ---------------
 
     @property
@@ -756,7 +718,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._update_active_status()
 
     def volumes_changed(self) -> None:
-        self._on_volumes_changed()
+        self._left.volumes_changed()
 
     def navigate(self, path: Path) -> None:
         self._navigate_active_tab(path)
@@ -774,7 +736,7 @@ class MainWindow(Gtk.ApplicationWindow):
         return self._nav_current_path()
 
     def bookmarks_changed(self) -> None:
-        self._places_section.refresh_bookmarks()
+        self._left.refresh_bookmarks()
 
     def current_settings(self) -> ViewSettings:
         return self._current_view_settings()
@@ -861,12 +823,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._bookmarks.refresh()
         self._update_nav_buttons()
         self._update_active_status()
-        # The tree marks the active tab's directory on every switch and
-        # navigation, but never expands or scrolls to it (design/decisions/panels/files-active-mark.md).
-        self._files_section.set_active(tab)
-        section = self._sections[self._left_section]
-        if section.follows_tab:
-            section.refresh(tab)
+        self._left.tab_navigated(tab)
 
     def _update_nav_buttons(self) -> None:
         tab = self._active_tab
@@ -875,7 +832,7 @@ class MainWindow(Gtk.ApplicationWindow):
             forward=tab is not None and tab.can_go_forward,
             up=tab is not None and tab.can_go_up,
         )
-        self._files_focus_button.set_sensitive(
+        self._left.set_locate_sensitive(
             tab is not None and not is_trash_location(tab.path)
         )
 
@@ -973,11 +930,11 @@ class MainWindow(Gtk.ApplicationWindow):
         body.set_vexpand(True)
 
         self._rail = Rail(
-            on_section=self._on_rail_clicked,
+            on_section=self._left.on_rail_clicked,
             on_trash=self._trash.open,
         )
         self._trash.attach_rail(self._rail.trash_button, self._rail.trash_icon)
-        self._rail.set_state(self._left_section, self._left_open)
+        self._left.attach_rail(self._rail)
         body.append(self._rail)
 
         center = vbox(0)
@@ -986,8 +943,8 @@ class MainWindow(Gtk.ApplicationWindow):
         center.append(self._header_band())
         center.append(self._hairline(strong=True))
         center.append(self._workspace())
-        center.append(self._bottom_window())
-        self._bottom_splitter.attach(center)
+        center.append(self._bottom.widget)
+        self._bottom.attach(center)
         body.append(center)
 
         return body
@@ -997,63 +954,13 @@ class MainWindow(Gtk.ApplicationWindow):
         band.add_css_class("volna-band")
         band.set_size_request(-1, px(40))
 
-        left = hbox(0)
-        left.add_css_class("volna-panel-header")
-        left.set_size_request(self._left_width, -1)
-        # The spacer inside expands; the header must not: the tab strip takes
-        # the free width of the band, not the panel header.
-        left.set_hexpand(False)
-
-        # The title only names the section: collapsing the panel is the job of
-        # the rail and the hide button, so the title carries no action and no
-        # chevron promising one. A plain box, not Gtk.CenterBox: the centre box
-        # asks for twice the widest side, so a section with several header
-        # actions (Файлы) grew the header past the panel and pushed the tabs.
-        self._left_title_label = label(
-            LEFT_SECTIONS[self._left_section],
-            "volna-panel-title-label",
-            ellipsize=True,
-        )
-        left.append(self._left_title_label)
-        spacer = Gtk.Box()
-        spacer.set_hexpand(True)
-        left.append(spacer)
-
-        left_actions = hbox(px(8))
-        self._files_focus_button = icon_button(
-            "locate",
-            "Показать активный каталог в дереве",
-            self._focus_active_directory,
-        )
-        left_actions.append(self._files_focus_button)
-        self._left_hide_button = icon_button(
-            "min", "Скрыть панель", self._hide_left_panel
-        )
-        left_actions.append(self._left_hide_button)
-        # Section actions belong to the sections, which are built later; they
-        # are created by _build_left_actions and placed before «скрыть».
-        self._left_actions_box = left_actions
-        self._left_buttons: dict[str, Gtk.Button] = {}
-        self._left_button_sections: dict[str, str] = {}
-        left.append(left_actions)
-
-        self._left_header = left
-        self._left_header_revealer = Gtk.Revealer()
-        self._left_header_revealer.set_hexpand(False)
-        self._left_header_revealer.set_transition_type(
-            Gtk.RevealerTransitionType.SLIDE_LEFT
-        )
-        self._left_header_revealer.set_transition_duration(120)
-        self._left_header_revealer.set_child(left)
-        self._left_header_revealer.set_reveal_child(self._left_open)
-
         self._tab_bar = TabStrip(
             on_activate=self._activate,
             on_close=self._close_tab,
             on_context_menu=self._bookmarks.open_tab_menu,
         )
 
-        band.append(self._left_header_revealer)
+        band.append(self._left.header_widget)
         band.append(self._tab_bar)
         return band
 
@@ -1061,90 +968,6 @@ class MainWindow(Gtk.ApplicationWindow):
         workspace = hbox(0)
         workspace.set_vexpand(True)
         workspace.set_size_request(-1, px(200))
-
-        left_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        left_panel.add_css_class("volna-panel")
-        left_panel.add_css_class("volna-panel-left")
-        left_panel.set_size_request(self._left_width, -1)
-        left_panel.set_vexpand(True)
-        # The history rows expand inside the panel; without this explicit
-        # hexpand=False (hexpand-set) that expand would propagate up to the
-        # workspace, and the panel would take width from the editor.
-        left_panel.set_hexpand(False)
-
-        # The body is a stack of sections. Each section owns its page and its
-        # fill policy; the window only registers them under the ids stored in
-        # ``settings.json`` (design/decisions/panels/network.md).
-        self._places_section = PlacesSection(
-            self._places,
-            self._places_state,
-            self._navigate_active_tab,
-            self._bookmarks.book,
-            on_mount=self._volumes.mount,
-        )
-        self._files_section = FilesSection(self._on_file_select)
-        self._network_section = NetworkSection(
-            self._navigate_active_tab,
-            self._show_status_note,
-            self,
-            on_error=self._network_error,
-        )
-        self._sections: dict[str, LeftSection] = {
-            section.id: section
-            for section in (
-                self._places_section,
-                self._files_section,
-                self._bookmarks.section,
-                HistorySection(self._on_history_select),
-                DevicesSection(
-                    self._on_device_select,
-                    self._low_space_gib,
-                    on_mount=self._volumes.mount,
-                    on_unmount=self._volumes.unmount,
-                    on_stop=self._volumes.stop,
-                    on_error=self._device_error,
-                ),
-                self._network_section,
-            )
-        }
-
-        # A volume that appears or goes away refreshes the rows that show the
-        # mount table (design/decisions/panels/devices-live-update.md). The
-        # watcher owns the event and coalesces the burst; the window refreshes
-        # the section and the «Места» group, including hidden ones, so opening
-        # the panel never shows a stale list.
-        self._devices_watch = DeviceWatcher(self._on_volumes_changed)
-        if not self._devices_watch.available:
-            self._journal.record(
-                Level.WARNING,
-                "devices",
-                "Живое обновление томов недоступно",
-                self._devices_watch.problem,
-            )
-        if not self._devices_watch.volumes_available:
-            self._journal.record(
-                Level.WARNING,
-                "devices",
-                "Список несмонтированных томов недоступен",
-                self._devices_watch.volumes_problem,
-            )
-
-        self._left_stack = Gtk.Stack()
-        self._left_stack.set_vexpand(True)
-        for section in self._sections.values():
-            self._left_stack.add_named(section.widget, section.id)
-        self._left_stack.set_visible_child_name(self._left_section)
-        self._build_left_actions()
-        self._on_left_section_changed(self._left_section)
-        left_panel.append(self._left_stack)
-
-        self._left_panel = left_panel
-        self._left_revealer = Gtk.Revealer()
-        self._left_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_LEFT)
-        self._left_revealer.set_transition_duration(120)
-        self._left_revealer.set_child(left_panel)
-        self._left_revealer.set_reveal_child(self._left_open)
-        self._left_revealer.connect("notify::child-revealed", self._on_left_revealed)
 
         editor = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         editor.add_css_class("volna-editor")
@@ -1210,376 +1033,25 @@ class MainWindow(Gtk.ApplicationWindow):
         # centre: the bottom window spans the full width under the left panel
         # (spec 03 §3), so a full-width grip band would read as an empty gap
         # between the panel and the bottom header (issue #61).
-        editor.append(self._bottom_splitter)
+        editor.append(self._bottom.splitter)
 
-        workspace.append(self._left_revealer)
-        workspace.append(self._left_splitter)
+        workspace.append(self._left.widget)
+        workspace.append(self._left.splitter)
         workspace.append(editor)
-        self._left_splitter.attach(workspace)
+        self._left.attach(workspace)
         return workspace
 
     # -- panels ---------------------------------------------------------
 
-    def _hide_left_panel(self) -> None:
-        self._set_left_open(False)
-
-    def _set_left_open(self, open_: bool) -> None:
-        if open_ == self._left_open:
-            return
-
-        self._hold_left_reflow()
-        self._left_open = open_
-        self._left_splitter.set_resizable(open_)
-        if open_:
-            # The grip slides in with the panel; closing hides it only after the
-            # reveal has settled, so the boundary does not jump.
-            self._left_splitter.set_visible(True)
-        self._left_revealer.set_reveal_child(open_)
-        self._left_header_revealer.set_reveal_child(open_)
-        self._rail.set_state(self._left_section, self._left_open)
-
-        if not open_:
-            # Focus was on a control in the header that is going away.
-            self._rail.focus(self._left_section)
-
-    def _on_left_splitter_begin(self) -> None:
-        self._left_drag_start = self._left_width
-        # A drag has an explicit end, so it holds the reflow without the
-        # reveal's safety timer: a slow drag must not re-chunk mid-way. A
-        # reveal that is still settling hands its timer over to the drag.
-        if self._reflow_timeout is not None:
-            GLib.source_remove(self._reflow_timeout)
-            self._reflow_timeout = None
-        self._hold_left_reflow(timeout=False)
-
-    def _on_left_splitter_update(self, offset_x: float, _offset_y: float) -> None:
-        if self._left_drag_start is None:
-            return
-
-        self._set_left_width(self._left_drag_start + round(offset_x))
-
-    def _on_left_splitter_end(self) -> None:
-        self._left_drag_start = None
-        self._release_left_reflow()
-
-    def _set_left_width(self, width: int) -> None:
-        """Apply a device width to the panel and the header that sits above it."""
-        width = max(px(LEFT_MIN_WIDTH), min(px(LEFT_MAX_WIDTH), width))
-        if width == self._left_width:
-            return
-
-        self._left_width = width
-        self._left_panel.set_size_request(width, -1)
-        self._left_header.set_size_request(width, -1)
-
-    def _hold_left_reflow(self, *, timeout: bool = True) -> None:
-        """Defer the editor's reflow until the panel reveal has settled.
-
-        The reveal resizes the editor over a handful of frames; re-chunking on
-        each intermediate column count made the slide miss its frame deadline.
-        The view re-chunks once at the final width instead. A splitter drag
-        passes ``timeout=False``: it ends on the pointer release, and a slow
-        drag must keep holding rather than re-chunk every 500 ms.
-        """
-        if self._reflow_tab is not None or self._active_tab is None:
-            return
-
-        self._reflow_tab = self._active_tab
-        self._active_tab.hold_reflow()
-        # A revealer that is not mapped, or a transition interrupted by another
-        # toggle, may never report the settled state: release on a timer.
-        if timeout:
-            self._reflow_timeout = GLib.timeout_add(500, self._release_left_reflow)
-
-    def _on_left_revealed(
-        self, revealer: Gtk.Revealer, _pspec: object | None = None
-    ) -> None:
-        if revealer.get_child_revealed() != self._left_open:
-            return
-
-        self._release_left_reflow()
-
-    def _release_left_reflow(self) -> bool:
-        timeout = self._reflow_timeout
-        self._reflow_timeout = None
-        if timeout is not None:
-            GLib.source_remove(timeout)
-
-        # The slide is over (or its timeout fired): a hidden panel also hides
-        # the grip, an open one keeps it on the boundary.
-        self._left_splitter.set_visible(self._left_open)
-
-        tab = self._reflow_tab
-        self._reflow_tab = None
-        if tab is not None:
-            tab.release_reflow()
-
-        return False
-
-    def _on_rail_clicked(self, section: str) -> None:
-        """A rail button: show its section, or hide the panel already showing it."""
-        if section == self._left_section and self._left_open:
-            self._set_left_open(False)
-            return
-
-        self._set_left_section(section)
-        self._set_left_open(True)
-        self._sections[section].on_open(self._active_tab)
-        self._sync_left_action_states()
-
-    def _build_left_actions(self) -> None:
-        """Create one header button per section action, hidden until its section.
-
-        The row order is focus button, the section's own actions, «скрыть»:
-        actions are appended after «скрыть» and moved back in front of it, so
-        creating one never disturbs another and «скрыть» stays last.
-        ``Gtk.Widget.insert_before``/``insert_after`` misread their parent
-        argument in this PyGObject build (they dispatch to the widget's own
-        parent), so ordering sticks to the box's own API.
-        """
-        for section in self._sections.values():
-            for action in section.actions:
-                button = icon_button(
-                    action.glyph, action.tooltip, partial(self._on_left_action, action)
-                )
-                button.set_visible(False)
-                self._left_actions_box.append(button)
-                self._left_actions_box.reorder_child_after(
-                    button, self._left_hide_button.get_prev_sibling()
-                )
-                self._left_buttons[action.id] = button
-                self._left_button_sections[action.id] = section.id
-                self._apply_action_state(action, button)
-
-    def _on_left_action(self, action: LeftAction) -> None:
-        action.activate()
-        self._sync_left_action_states()
-
-    def _sync_left_action_states(self) -> None:
-        """Re-apply every section action's state to its header button."""
-        for section in self._sections.values():
-            for action in section.actions:
-                button = self._left_buttons.get(action.id)
-                if button is not None:
-                    self._apply_action_state(action, button)
-
-    def _apply_action_state(self, action: LeftAction, button: Gtk.Button) -> None:
-        """Show a stateful action's current state on its header button."""
-        if action.state is None:
-            return
-
-        glyph, tooltip = action.state()
-        if getattr(button, "_volna_glyph", None) != glyph:
-            button._volna_glyph = glyph
-            button.set_child(icon(glyph, px(16)))
-        if button.get_tooltip_text() != tooltip:
-            button.set_tooltip_text(tooltip)
-            button.update_property([Gtk.AccessibleProperty.LABEL], [tooltip])
-
-    def _on_left_section_changed(self, section: str) -> None:
-        """Show the actions of ``section`` and only those."""
-        shows_locate = self._sections[section].shows_locate
-        for button_id, button in self._left_buttons.items():
-            button.set_visible(self._left_button_sections[button_id] == section)
-        self._files_focus_button.set_visible(shows_locate)
-
-    def _set_left_section(self, section: str) -> None:
-        if section == self._left_section:
-            return
-
-        self._left_section = section
-        self._left_stack.set_visible_child_name(section)
-        self._left_title_label.set_text(LEFT_SECTIONS[section])
-        self._on_left_section_changed(section)
-        self._rail.set_state(self._left_section, self._left_open)
-
-    def _focus_active_directory(self, *, focus: bool = True) -> None:
-        """Reveal the active tab's directory in the files tree (D34)."""
-        tab = self._active_tab
-        if tab is None or is_trash_location(tab.path):
-            return
-
-        self._files_section.reveal(tab.path, focus=focus)
-        self._sync_left_action_states()
-
-    def _on_file_select(self, path: Path) -> None:
-        """A tree row: browse that directory in the active tab."""
-        self._navigate_active_tab(path)
-
-    def _on_device_select(self, path: Path) -> None:
-        """A device row: browse it in the active tab."""
-        self._navigate_active_tab(path)
-
-    def _on_history_select(self, index: int) -> None:
-        tab = self._active_tab
-        if tab is None:
-            return
-
-        entries = tab.history_entries
-        if not 0 <= index < len(entries) or entries[index] == tab.path:
-            return
-
-        tab.go_to_history(index)
-
-    def _toggle_bottom_panel(self) -> None:
-        self._set_bottom_open(not self._bottom_open)
-
-    def _set_bottom_open(self, open_: bool) -> None:
-        if open_ == self._bottom_open:
-            return
-
-        self._bottom_open = open_
-        self._bottom_revealer.set_reveal_child(open_)
-        self._bottom_splitter.set_resizable(open_)
-        self._sync_bottom_actions()
-
-        glyph, text = self._bottom_toggle_state()
-        self._bottom_toggle.set_child(icon(glyph, px(16)))
-        self._bottom_toggle.set_tooltip_text(text)
-        self._bottom_toggle.update_property([Gtk.AccessibleProperty.LABEL], [text])
-
-    def _on_bottom_splitter_begin(self) -> None:
-        self._bottom_drag_start = self._bottom_height
-
-    def _on_bottom_splitter_update(self, _offset_x: float, offset_y: float) -> None:
-        if self._bottom_drag_start is None:
-            return
-
-        # Dragging the divider up grows the panel, so the offset is inverted.
-        self._set_bottom_height(self._bottom_drag_start - round(offset_y))
-
-    def _on_bottom_splitter_end(self) -> None:
-        self._bottom_drag_start = None
-
-    def _set_bottom_height(self, height: int) -> None:
-        height = max(px(BOTTOM_MIN_HEIGHT), min(px(BOTTOM_MAX_HEIGHT), height))
-        if height == self._bottom_height:
-            return
-
-        self._bottom_height = height
-        self._bottom_content.set_size_request(-1, height)
-
-    def _bottom_toggle_state(self) -> tuple[str, str]:
-        """Glyph and label of the bottom panel's toggle for the current state."""
-        if self._bottom_open:
-            return "min", "Свернуть панель"
-
-        return "max", "Развернуть панель"
-
     def _panel_state(self) -> PanelState:
         """The panel layout the store writes with the last view (D36, D36b)."""
         return PanelState(
-            left_open=self._left_open,
-            left_section=self._left_section,
-            bottom_open=self._bottom_open,
-            left_width=to_base(self._left_width),
-            bottom_height=to_base(self._bottom_height),
+            left_open=self._left.open,
+            left_section=self._left.section,
+            bottom_open=self._bottom.open,
+            left_width=to_base(self._left.width),
+            bottom_height=to_base(self._bottom.height),
         )
-
-    def _bottom_window(self) -> Gtk.Box:
-        bottom = vbox(0)
-        bottom.add_css_class("volna-bottom")
-
-        header = Gtk.CenterBox()
-        header.add_css_class("volna-bottom-header")
-        header.set_size_request(-1, px(40))
-
-        self._bottom_tab_buttons: dict[str, Gtk.Button] = {}
-        tabs = hbox(0)
-        self._operations_tab = self._bottom_tab("Операции", "ops", active=True)
-        tabs.append(self._operations_tab)
-        tabs.append(self._bottom_tab("Журнал", "journal"))
-        header.set_start_widget(tabs)
-
-        controls = self._journal_panel.controls
-        controls.set_visible(False)
-
-        actions = hbox(px(8))
-        actions.set_margin_end(px(6))
-        actions.append(controls)
-        self._clear_ops_button = icon_button(
-            "trash",
-            "Очистить завершённые",
-            self._on_clear_operations,
-            size=px(28),
-            icon_size=px(16),
-            extra_class="volna-op-clear",
-        )
-        actions.append(self._clear_ops_button)
-        glyph, text = self._bottom_toggle_state()
-        self._bottom_toggle = icon_button(glyph, text, self._toggle_bottom_panel)
-        actions.append(self._bottom_toggle)
-        header.set_end_widget(actions)
-        self._sync_bottom_actions()
-
-        content = Gtk.Stack()
-        content.add_css_class("volna-bottom-content")
-        content.set_size_request(-1, self._bottom_height)
-        content.add_named(self._operations_pane(), "ops")
-        content.add_named(self._journal_panel.widget, "journal")
-        content.set_visible_child_name(self._bottom_view)
-        self._operations.subscribe(self._on_operations_changed)
-        self._on_operations_changed("", None)
-
-        self._bottom_stack = content
-        self._bottom_content = content
-        self._bottom_revealer = Gtk.Revealer()
-        self._bottom_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
-        self._bottom_revealer.set_transition_duration(120)
-        self._bottom_revealer.set_child(content)
-        self._bottom_revealer.set_reveal_child(self._bottom_open)
-
-        bottom.append(header)
-        bottom.append(self._bottom_revealer)
-        return bottom
-
-    def _bottom_tab(self, text: str, view: str, *, active: bool = False) -> Gtk.Button:
-        tab = Gtk.Button(label=text)
-        tab.set_has_frame(False)
-        tab.add_css_class("volna-bottom-tab")
-        if active:
-            tab.add_css_class("is-active")
-        tab.connect("clicked", lambda _button: self._select_bottom_tab(view))
-        self._bottom_tab_buttons[view] = tab
-        return tab
-
-    def _select_bottom_tab(self, view: str) -> None:
-        if view != self._bottom_view:
-            self._bottom_view = view
-            for key, button in self._bottom_tab_buttons.items():
-                if key == view:
-                    button.add_css_class("is-active")
-                else:
-                    button.remove_css_class("is-active")
-            self._bottom_stack.set_visible_child_name(view)
-
-        if not self._bottom_open:
-            # Choosing a tab is a request for its content, not just a label:
-            # a collapsed panel opens instead of switching invisibly.
-            self._set_bottom_open(True)
-        else:
-            self._sync_bottom_actions()
-        if self._bottom_view == "journal":
-            self._journal_panel.activate()
-
-    def _sync_bottom_actions(self) -> None:
-        """Show each tab's own header actions; a collapsed panel shows neither."""
-        journal = self._bottom_open and self._bottom_view == "journal"
-        self._journal_panel.controls.set_visible(journal)
-        self._clear_ops_button.set_visible(self._bottom_open and not journal)
-
-    def _on_clear_operations(self) -> None:
-        self._operations.clear_finished()
-
-    def _on_operations_changed(self, _kind: str, _operation: Operation | None) -> None:
-        self._clear_ops_button.set_sensitive(self._operations.has_finished)
-        active = sum(
-            not operation.finished for operation in self._operations.operations()
-        )
-        self._operations_tab.set_label(f"Операции ({active})" if active else "Операции")
-
-    def _operations_pane(self) -> Gtk.Widget:
-        return self._operations_panel.widget
 
     def _statusbar(self) -> Gtk.Box:
         status = hbox(px(12))
@@ -1717,11 +1189,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._update_active_status()
         self._update_nav_buttons()
         self._view_panel.sync()
-        self._files_section.set_active(tab)
-        section = self._sections[self._left_section]
-        if initial or section.follows_tab:
-            section.refresh(tab)
-            self._sync_left_action_states()
+        self._left.tab_activated(tab, initial=initial)
         self._tab_bar.scroll_into_view(tab)
 
     def _close_active_tab(self) -> None:
@@ -1881,18 +1349,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self._closing = True
         self._volumes.close()
         self._trash.close()
-        self._devices_watch.close()
-        for section in self._sections.values():
-            section.close()
+        self._left.close()
 
         if self._note_timeout is not None:
             GLib.source_remove(self._note_timeout)
             self._note_timeout = None
-        if self._reflow_timeout is not None:
-            GLib.source_remove(self._reflow_timeout)
-            self._reflow_timeout = None
-        self._reflow_tab = None
-
         self._bookmarks.close()
         self._trash.close()
         self._deletes.close()

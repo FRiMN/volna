@@ -6,7 +6,7 @@ status: "accepted"
 area: "platform"
 aliases: []
 amends: []
-amended_by: ["platform/delete-queue-extraction"]
+amended_by: ["platform/delete-queue-extraction", "platform/panel-extraction"]
 supersedes: []
 superseded_by: []
 related: ["design/decisions/platform/window-composition.md", "design/decisions/panels/operations-mount.md"]

@@ -213,12 +213,12 @@ def test_the_bottom_panel_reopens_at_the_chosen_height(
         _drag(pointer, divider, 0, -40)
         chosen = content.get_height()
 
-        window._bottom_toggle.emit("clicked")
+        window._bottom.toggle.emit("clicked")
         _pump_seconds(0.3)
         # The divider stays visible, but a collapsed panel has no height to
         # drag: reopening must not lose the chosen content height.
         _drag(pointer, divider, 0, -60)
-        window._bottom_toggle.emit("clicked")
+        window._bottom.toggle.emit("clicked")
         _pump_seconds(0.3)
 
         assert content.get_height() == chosen
@@ -240,7 +240,7 @@ def test_the_dividers_look_draggable_and_rest_when_the_panel_is_collapsed(
         assert bottom.get_cursor() is not None
         assert "высот" in (bottom.get_tooltip_text() or "")
 
-        window._bottom_toggle.emit("clicked")
+        window._bottom.toggle.emit("clicked")
         _pump_seconds(0.3)
 
         assert bottom.get_cursor() is None

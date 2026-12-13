@@ -1323,17 +1323,27 @@ class MainWindow(Gtk.ApplicationWindow):
         band.add_css_class("volna-band")
         band.set_size_request(-1, px(40))
 
-        left = Gtk.CenterBox()
+        left = hbox(0)
         left.add_css_class("volna-panel-header")
         left.set_size_request(self._left_width, -1)
+        # The spacer inside expands; the header must not: the tab strip takes
+        # the free width of the band, not the panel header.
+        left.set_hexpand(False)
 
         # The title only names the section: collapsing the panel is the job of
         # the rail and the hide button, so the title carries no action and no
-        # chevron promising one.
+        # chevron promising one. A plain box, not Gtk.CenterBox: the centre box
+        # asks for twice the widest side, so a section with several header
+        # actions (Файлы) grew the header past the panel and pushed the tabs.
         self._left_title_label = label(
-            LEFT_SECTIONS[self._left_section], "volna-panel-title-label"
+            LEFT_SECTIONS[self._left_section],
+            "volna-panel-title-label",
+            ellipsize=True,
         )
-        left.set_start_widget(self._left_title_label)
+        left.append(self._left_title_label)
+        spacer = Gtk.Box()
+        spacer.set_hexpand(True)
+        left.append(spacer)
 
         left_actions = hbox(px(8))
         self._files_focus_button = icon_button(
@@ -1351,10 +1361,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self._left_actions_box = left_actions
         self._left_buttons: dict[str, Gtk.Button] = {}
         self._left_button_sections: dict[str, str] = {}
-        left.set_end_widget(left_actions)
+        left.append(left_actions)
 
         self._left_header = left
         self._left_header_revealer = Gtk.Revealer()
+        self._left_header_revealer.set_hexpand(False)
         self._left_header_revealer.set_transition_type(
             Gtk.RevealerTransitionType.SLIDE_LEFT
         )

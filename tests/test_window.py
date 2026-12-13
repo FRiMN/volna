@@ -925,6 +925,35 @@ def test_the_left_header_shows_only_the_actions_the_section_owns(
         _close(window)
 
 
+def test_the_files_panel_header_keeps_the_panel_width(
+    gtk_display, tmp_path: Path
+) -> None:
+    """The header ends where the panel ends; the tabs start at that edge.
+
+    «Файлы» is the widest header (locate, hide and two section actions).
+    Gtk.CenterBox asked for twice its widest side, so the header grew past
+    the panel and pushed the tab strip aside.
+    """
+    from volna.display import PanelState
+
+    window = _main_window(
+        tmp_path,
+        panels=PanelState(left_open=True, left_section="files", bottom_open=True),
+    )
+    try:
+        window.present()
+        _pump_seconds(0.3)
+
+        header_ok, header = window._left_header.compute_bounds(window)
+        tabs_ok, tabs = window._tab_bar.compute_bounds(window)
+        assert header_ok and tabs_ok
+
+        assert header.get_width() == window._left_panel.get_width()
+        assert tabs.get_x() == header.get_x() + header.get_width()
+    finally:
+        _close(window)
+
+
 def test_the_files_header_refresh_reads_the_tree_again(
     gtk_display, tmp_path: Path
 ) -> None:

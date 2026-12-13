@@ -87,7 +87,6 @@ from .files.delete import (  # noqa: E402
 from .files.dialog import FileDeleteDialog  # noqa: E402
 from .filter_bar import FilterBar  # noqa: E402
 from .filtering import FilterQuery  # noqa: E402
-from .geometry import edge_at as geometry_edge_at  # noqa: E402
 from .glyph import icon  # noqa: E402
 from .history.section import HistorySection  # noqa: E402
 from .journal import Journal, Level, MemoryJournalStore  # noqa: E402
@@ -101,6 +100,7 @@ from .path_bar import PathBar  # noqa: E402
 from .places import Place, read_places  # noqa: E402
 from .preset_actions import PresetActions  # noqa: E402
 from .rail import Rail  # noqa: E402
+from .resize_handles import ResizeHandles  # noqa: E402
 from .sections import FilesSection, PlacesSection  # noqa: E402
 from .sections_base import LeftAction, LeftSection  # noqa: E402
 from .settings_window import SettingsWindow  # noqa: E402
@@ -109,7 +109,7 @@ from .splitter import PanelSplitter  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
 from .tabs import TabStrip  # noqa: E402
 from .thumbnails import Thumbnailer  # noqa: E402
-from .toolbar import TOOLBAR_HEIGHT, Toolbar  # noqa: E402
+from .toolbar import Toolbar  # noqa: E402
 from .trash import TRASH_LOCATION, TRASH_URI, is_trash_location  # noqa: E402
 from .trash.empty import EmptyResult, empty_trash  # noqa: E402
 from .trash.restore import (  # noqa: E402
@@ -1073,157 +1073,6 @@ class MainWindow(Gtk.ApplicationWindow):
         self._update_active_status()
         return False
 
-    def _add_resize_handles(self, overlay: Gtk.Overlay) -> None:
-        self._resize_overlay = overlay
-        self._resize_handles = []
-        handles = (
-            (
-                "nw",
-                Gdk.SurfaceEdge.NORTH_WEST,
-                "nw-resize",
-                Gtk.Align.START,
-                Gtk.Align.START,
-            ),
-            ("n", Gdk.SurfaceEdge.NORTH, "n-resize", Gtk.Align.FILL, Gtk.Align.START),
-            (
-                "ne",
-                Gdk.SurfaceEdge.NORTH_EAST,
-                "ne-resize",
-                Gtk.Align.END,
-                Gtk.Align.START,
-            ),
-            ("w", Gdk.SurfaceEdge.WEST, "w-resize", Gtk.Align.START, Gtk.Align.FILL),
-            ("e", Gdk.SurfaceEdge.EAST, "e-resize", Gtk.Align.END, Gtk.Align.FILL),
-            (
-                "sw",
-                Gdk.SurfaceEdge.SOUTH_WEST,
-                "sw-resize",
-                Gtk.Align.START,
-                Gtk.Align.END,
-            ),
-            ("s", Gdk.SurfaceEdge.SOUTH, "s-resize", Gtk.Align.FILL, Gtk.Align.END),
-            (
-                "se",
-                Gdk.SurfaceEdge.SOUTH_EAST,
-                "se-resize",
-                Gtk.Align.END,
-                Gtk.Align.END,
-            ),
-        )
-        for name, edge, cursor_name, halign, valign in handles:
-            handle = Gtk.Box()
-            handle.add_css_class("volna-resize")
-            handle.add_css_class(f"volna-resize-{name}")
-            handle.set_halign(halign)
-            handle.set_valign(valign)
-            if halign == Gtk.Align.FILL:
-                handle.set_hexpand(True)
-                handle.set_size_request(-1, px(6))
-            elif valign == Gtk.Align.FILL:
-                handle.set_vexpand(True)
-                handle.set_size_request(px(6), -1)
-            else:
-                handle.set_size_request(px(12), px(12))
-            cursor = Gdk.Cursor.new_from_name(cursor_name, None)
-            if cursor is not None:
-                handle.set_cursor(cursor)
-            gesture = Gtk.GestureDrag()
-            gesture.set_button(1)
-            gesture.connect(
-                "drag-begin",
-                lambda _gesture, px, py, e=edge, h=handle: self._on_resize_drag_begin(
-                    e, _gesture, h, px, py
-                ),
-            )
-            handle.add_controller(gesture)
-            overlay.add_overlay(handle)
-            self._resize_handles.append(handle)
-
-    def _on_resize_drag_begin(
-        self,
-        edge: Gdk.SurfaceEdge,
-        gesture: Gtk.GestureDrag,
-        handle: Gtk.Widget,
-        press_x: float,
-        press_y: float,
-    ) -> None:
-        # The WM takes the pointer grab for the whole resize operation and GTK
-        # never sees the button release. The gesture on the pressed handle can
-        # therefore keep the implicit grab and receive the *next* press at
-        # coordinates outside its own allocation; route those events instead
-        # of starting a bogus resize.
-        allocation = handle.get_allocation()
-        inside = 0 <= press_x < allocation.width and 0 <= press_y < allocation.height
-        if inside:
-            self._begin_resize(edge, gesture, handle, press_x, press_y)
-            return
-
-        window_x = allocation.x + int(press_x)
-        window_y = allocation.y + int(press_y)
-        # Keep the handles: the stuck gesture on the handle keeps receiving
-        # presses, and routing them here is what makes the window usable again
-        # without waiting for a grab release GTK will never see.
-        self._dispatch_stuck_press(window_x, window_y, gesture)
-
-    def _dispatch_stuck_press(self, x: int, y: int, gesture: Gtk.GestureDrag) -> None:
-        surface = self.get_surface()
-        device = gesture.get_current_event_device()
-        if surface is None or device is None:
-            return
-        edge = self._edge_at(x, y)
-        if edge is not None:
-            surface.begin_resize(
-                edge, device, 1, x, y, gesture.get_current_event_time()
-            )
-            return
-
-        if self._toolbar.dispatch_stuck(x, y):
-            return
-
-        if y >= TOOLBAR_HEIGHT:
-            return
-
-        surface.begin_move(device, 1, x, y, gesture.get_current_event_time())
-
-    _EDGES = {
-        "nw": Gdk.SurfaceEdge.NORTH_WEST,
-        "n": Gdk.SurfaceEdge.NORTH,
-        "ne": Gdk.SurfaceEdge.NORTH_EAST,
-        "w": Gdk.SurfaceEdge.WEST,
-        "e": Gdk.SurfaceEdge.EAST,
-        "sw": Gdk.SurfaceEdge.SOUTH_WEST,
-        "s": Gdk.SurfaceEdge.SOUTH,
-        "se": Gdk.SurfaceEdge.SOUTH_EAST,
-    }
-
-    def _edge_at(self, x: int, y: int) -> Gdk.SurfaceEdge | None:
-        name = geometry_edge_at(x, y, self.get_width(), self.get_height())
-        if name is None:
-            return None
-        return self._EDGES[name]
-
-    def _begin_resize(
-        self,
-        edge: Gdk.SurfaceEdge,
-        gesture: Gtk.GestureDrag,
-        handle: Gtk.Widget,
-        press_x: float,
-        press_y: float,
-    ) -> None:
-        surface = self.get_surface()
-        device = gesture.get_current_event_device()
-        if surface is None or device is None:
-            return
-        allocation = handle.get_allocation()
-        surface.begin_resize(
-            edge,
-            device,
-            1,
-            allocation.x + int(press_x),
-            allocation.y + int(press_y),
-            gesture.get_current_event_time(),
-        )
-
     def _install_titlebar_right_click(self, handle: Gtk.WindowHandle) -> None:
         """Keep the window menu on free header space, not on its controls (#20).
 
@@ -1291,7 +1140,11 @@ class MainWindow(Gtk.ApplicationWindow):
 
         overlay = Gtk.Overlay()
         overlay.set_child(root)
-        self._add_resize_handles(overlay)
+        self._resize = ResizeHandles(
+            self,
+            on_header_press=self._toolbar.dispatch_stuck,
+        )
+        self._resize.attach(overlay)
         return overlay
 
     def _app_body(self) -> Gtk.Box:

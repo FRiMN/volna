@@ -722,9 +722,9 @@ def test_path_edit_records_a_history_entry(gtk_display, tmp_path: Path) -> None:
 
     window = _main_window(first)
     try:
-        window._start_path_edit()
-        window._path_entry.set_text(str(second))
-        window._path_entry.emit("activate")
+        window._path.start_edit()
+        window._path.entry.set_text(str(second))
+        window._path.entry.emit("activate")
 
         assert window._active_tab.path == second
         assert window._back_button.get_sensitive()
@@ -2559,15 +2559,15 @@ def test_path_edit_navigates_active_tab(gtk_display, tmp_path: Path) -> None:
 
     window = _main_window(first)
     try:
-        window._start_path_edit()
-        window._path_entry.set_text(str(second))
-        window._path_entry.emit("activate")
+        window._path.start_edit()
+        window._path.entry.set_text(str(second))
+        window._path.entry.emit("activate")
 
         assert _path_label(window) == str(second)
         assert window._active_tab.path == second
         assert window._files_section.panel.active_path() == second
         assert _by_class(window, "volna-tab-label")[0].get_text() == "second"
-        assert window._path_stack.get_visible_child_name() == "display"
+        assert window._path.stack.get_visible_child_name() == "display"
     finally:
         _close(window)
 
@@ -2584,9 +2584,9 @@ def test_path_edit_only_changes_the_active_tab(gtk_display, tmp_path: Path) -> N
         window._open_tab(second)
         window._activate(window._tabs[0])
 
-        window._start_path_edit()
-        window._path_entry.set_text(str(third))
-        window._path_entry.emit("activate")
+        window._path.start_edit()
+        window._path.entry.set_text(str(third))
+        window._path.entry.emit("activate")
 
         assert window._tabs[0].path == third
         assert window._tabs[1].path == second
@@ -2603,13 +2603,13 @@ def test_invalid_path_keeps_the_directory_and_reports_it(
 
     window = _main_window(first)
     try:
-        window._start_path_edit()
-        window._path_entry.set_text(str(tmp_path / "missing"))
-        window._path_entry.emit("activate")
+        window._path.start_edit()
+        window._path.entry.set_text(str(tmp_path / "missing"))
+        window._path.entry.emit("activate")
 
         assert _path_label(window) == str(first)
         assert window._active_tab.path == first
-        assert window._path_stack.get_visible_child_name() == "display"
+        assert window._path.stack.get_visible_child_name() == "display"
         assert _status_text(window) == "Путь недоступен"
 
         path_widget = _by_class(window, "volna-path")[0]
@@ -2630,12 +2630,12 @@ def test_a_path_too_long_to_stat_is_unavailable_not_a_crash(
 
     window = _main_window(first)
     try:
-        window._start_path_edit()
-        window._path_entry.set_text(str(overlong))
-        window._path_entry.emit("activate")
+        window._path.start_edit()
+        window._path.entry.set_text(str(overlong))
+        window._path.entry.emit("activate")
 
         assert window._active_tab.path == first
-        assert window._path_stack.get_visible_child_name() == "display"
+        assert window._path.stack.get_visible_child_name() == "display"
         assert _status_text(window) == "Путь недоступен"
     finally:
         _close(window)
@@ -2649,14 +2649,14 @@ def test_starting_a_new_edit_clears_invalid_highlight(
 
     window = _main_window(first)
     try:
-        window._start_path_edit()
-        window._path_entry.set_text(str(tmp_path / "missing"))
-        window._path_entry.emit("activate")
+        window._path.start_edit()
+        window._path.entry.set_text(str(tmp_path / "missing"))
+        window._path.entry.emit("activate")
 
         path_widget = _by_class(window, "volna-path")[0]
         assert path_widget.has_css_class("is-invalid")
 
-        window._start_path_edit()
+        window._path.start_edit()
         assert not path_widget.has_css_class("is-invalid")
     finally:
         _close(window)
@@ -2675,11 +2675,11 @@ def test_escape_cancels_path_edit(gtk_display, tmp_path: Path) -> None:
 
     window = _main_window(first)
     try:
-        window._start_path_edit()
-        window._path_entry.set_text(str(second))
+        window._path.start_edit()
+        window._path.entry.set_text(str(second))
 
-        assert window._on_path_key_pressed(None, Gdk.KEY_Escape, 0, 0) is True
-        assert window._path_stack.get_visible_child_name() == "display"
+        assert window._path._on_key_pressed(None, Gdk.KEY_Escape, 0, 0) is True
+        assert window._path.stack.get_visible_child_name() == "display"
         assert _path_label(window) == str(first)
         assert window._active_tab.path == first
     finally:
@@ -2689,7 +2689,7 @@ def test_escape_cancels_path_edit(gtk_display, tmp_path: Path) -> None:
 def test_path_menu_lists_known_locations(gtk_display, tmp_path: Path) -> None:
     window = _main_window(tmp_path)
     try:
-        window._path_nav_menu.fill()
+        window._path.nav_menu.fill()
         items = _by_class(window, "volna-path-item")
         paths = [item.get_tooltip_text() for item in items]
 
@@ -2707,7 +2707,7 @@ def test_path_menu_lists_known_locations(gtk_display, tmp_path: Path) -> None:
 def test_path_menu_selection_navigates(gtk_display, tmp_path: Path) -> None:
     window = _main_window(tmp_path)
     try:
-        window._path_nav_menu.fill()
+        window._path.nav_menu.fill()
         home_item = next(
             item
             for item in _by_class(window, "volna-path-item")
@@ -2730,9 +2730,9 @@ def test_path_edit_accepts_relative_path(gtk_display, tmp_path: Path) -> None:
 
     window = _main_window(first)
     try:
-        window._start_path_edit()
-        window._path_entry.set_text("nested")
-        window._path_entry.emit("activate")
+        window._path.start_edit()
+        window._path.entry.set_text("nested")
+        window._path.entry.emit("activate")
 
         assert window._active_tab.path == nested
         assert _path_label(window) == str(nested)
@@ -2742,7 +2742,7 @@ def test_path_edit_accepts_relative_path(gtk_display, tmp_path: Path) -> None:
 
 def _path_context_item(window: object):
     """The «Копировать путь» row of the path field's context menu."""
-    for item in _by_class(window._path_context_menu, "volna-menu-item"):
+    for item in _by_class(window._path.context_menu, "volna-menu-item"):
         labels = _by_class(item, "volna-menu-label")
         if labels and labels[0].get_text() == "Копировать путь":
             return item
@@ -2751,7 +2751,7 @@ def _path_context_item(window: object):
 
 def _open_path_context_menu(window: object) -> None:
     """Right click the path label, the way a pointer does."""
-    x, y = _root_point(window, window._path_label)
+    x, y = _root_point(window, window._path.label)
     _fake_click(x, y, button=3)
     _pump_seconds(0.3)
 
@@ -2779,11 +2779,11 @@ def _clipboard_text() -> str | None:
 def test_path_dropdown_stays_a_list_of_known_paths(gtk_display, tmp_path: Path) -> None:
     window = _main_window(tmp_path)
     try:
-        window._path_nav_menu.fill()
+        window._path.nav_menu.fill()
 
         labels = [
             item.get_text()
-            for item in _by_class(window._path_nav_menu.items, "volna-menu-label")
+            for item in _by_class(window._path.nav_menu.items, "volna-menu-label")
         ]
         assert "Копировать путь" not in labels
         assert len(labels) == len(_by_class(window, "volna-path-item"))
@@ -2798,11 +2798,11 @@ def test_right_click_on_the_path_opens_a_context_menu(
     try:
         window.present()
         _pump_seconds(0.3)
-        assert not window._path_context_menu.visible()
+        assert not window._path.context_menu.visible()
 
         _open_path_context_menu(window)
 
-        assert window._path_context_menu.visible()
+        assert window._path.context_menu.visible()
         assert _window_menu(window) is None
     finally:
         _close(window)
@@ -2817,15 +2817,15 @@ def test_path_context_menu_copies_the_active_path(gtk_display, tmp_path: Path) -
         window.present()
         # The initial scan ends with its own status line; let it land first.
         assert _pump_until(lambda: _status_text(window) == "Готово.")
-        assert window._path_stack.get_visible_child_name() == "display"
+        assert window._path.stack.get_visible_child_name() == "display"
 
         _open_path_context_menu(window)
         _path_context_item(window).emit("clicked")
         _pump_seconds(0.2)
 
         assert _clipboard_text() == str(target)
-        assert not window._path_context_menu.visible()
-        assert window._path_stack.get_visible_child_name() == "display"
+        assert not window._path.context_menu.visible()
+        assert window._path.stack.get_visible_child_name() == "display"
         assert _status_text(window) == "Путь скопирован"
 
         window._clear_status_note()
@@ -3387,9 +3387,9 @@ def _header_controls(window) -> dict[str, object]:
         "forward": window._fwd_button,
         "up": window._up_button,
         "view": window._view_panel.trigger(),
-        "path": window._path_wrapper,
-        "path chevron": window._path_nav_menu.button,
-        "path pencil": window._path_edit_button,
+        "path": window._path,
+        "path chevron": window._path.nav_menu.button,
+        "path pencil": window._path.edit_button,
         "minimize": window_buttons[0],
         "maximize": window_buttons[1],
         "close": window_buttons[2],
@@ -3414,8 +3414,8 @@ def test_right_click_on_header_controls_keeps_the_window_menu_away(
             if name == "path":
                 # The path field opens its own context menu (#21); an open
                 # popover takes the pointer grab on purpose.
-                assert window._path_context_menu.visible()
-                window._path_context_menu.popdown()
+                assert window._path.context_menu.visible()
+                window._path.context_menu.popdown()
                 _pump_seconds(0.1)
             assert not _pointer_grabbed(), name
     finally:
@@ -3475,10 +3475,10 @@ def test_right_click_on_the_path_entry_keeps_its_own_menu(
     try:
         window.present()
         _pump_seconds(0.3)
-        window._start_path_edit()
+        window._path.start_edit()
         _pump_seconds(0.3)
 
-        x, y = _root_point(window, window._path_entry)
+        x, y = _root_point(window, window._path.entry)
         _fake_click(x, y, button=3)
         _pump_seconds(0.3)
 
@@ -3987,15 +3987,15 @@ def test_trash_path_edit_accepts_the_uri_and_leaves_it(
         window._trash.rail_button.emit("clicked")
         assert window._active_tab.path == TRASH_LOCATION
 
-        window._start_path_edit()
-        assert window._path_entry.get_text() == TRASH_URI
-        window._path_entry.set_text(str(start))
-        window._path_entry.emit("activate")
+        window._path.start_edit()
+        assert window._path.entry.get_text() == TRASH_URI
+        window._path.entry.set_text(str(start))
+        window._path.entry.emit("activate")
         assert window._active_tab.path == start
 
-        window._start_path_edit()
-        window._path_entry.set_text(TRASH_URI)
-        window._path_entry.emit("activate")
+        window._path.start_edit()
+        window._path.entry.set_text(TRASH_URI)
+        window._path.entry.emit("activate")
         assert window._active_tab.path == TRASH_LOCATION
     finally:
         _close(window)

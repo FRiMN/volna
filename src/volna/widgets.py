@@ -148,3 +148,14 @@ def icon_button(
         button.add_css_class("is-active")
     button.connect("clicked", lambda _button: callback())
     return button
+
+
+def make_clickable(widget: Gtk.Widget, callback: Callable[[], None]) -> None:
+    """Make a non-button widget behave like one: primary click, pointer cursor."""
+    gesture = Gtk.GestureClick()
+    gesture.set_button(1)
+    gesture.connect("released", lambda *_args: callback())
+    widget.add_controller(gesture)
+    cursor = Gdk.Cursor.new_from_name("pointer", None)
+    if cursor is not None:
+        widget.set_cursor(cursor)

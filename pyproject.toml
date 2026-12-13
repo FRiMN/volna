@@ -99,6 +99,7 @@ module = [
     "volna.main",
     "volna.window",
     "volna.rail",
+    "volna.path_bar",
     "volna.splitter",
     "volna.tab",
     "volna.filter_bar",

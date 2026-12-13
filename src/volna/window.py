@@ -97,6 +97,7 @@ from .launch import activate as launch_entry  # noqa: E402
 from .network.section import NetworkSection  # noqa: E402
 from .operations import Operation, OperationBook, OperationState  # noqa: E402
 from .operations.panel import OperationsPanel  # noqa: E402
+from .path_bar import PathBar  # noqa: E402
 from .places import Place, read_places  # noqa: E402
 from .preset_actions import PresetActions  # noqa: E402
 from .rail import Rail  # noqa: E402
@@ -126,10 +127,9 @@ from .widgets import (  # noqa: E402
     icon_button,
     icon_stub,
     label,
+    make_clickable,
     vbox,
 )
-
-_POINTER_CURSOR = Gdk.Cursor.new_from_name("pointer", None)
 
 # Header areas without a control: Gtk.WindowHandle may open the window menu
 # there (issue #20). Every other header widget is a control and must not.
@@ -177,14 +177,6 @@ def _status_text(state: ScanState, *, trash: bool = False) -> str:
     return "Готово."
 
 
-def make_clickable(widget: Gtk.Widget, callback: Callable[[], None]) -> None:
-    gesture = Gtk.GestureClick()
-    gesture.set_button(1)
-    gesture.connect("released", lambda *_args: callback())
-    widget.add_controller(gesture)
-    widget.set_cursor(_POINTER_CURSOR)
-
-
 def titlebar_free_space(widget: Gtk.Widget) -> Gtk.Widget:
     """Mark an empty part of the header that keeps the window menu (#20)."""
     widget.add_css_class(_TITLEBAR_FREE)
@@ -226,156 +218,6 @@ def nav_button(
 ) -> Gtk.Button:
     """Toolbar navigation button: a hit area around one glyph."""
     return icon_button(name, tooltip, callback)
-
-
-class _PathMenu(Gtk.Popover):
-    """The path field's popover shell: a bordered box of menu rows.
-
-    Shared by the left-click navigation dropdown and the right-click context
-    menu; each subclass fills the box with its own rows.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.add_css_class("volna-menu")
-        self.set_has_arrow(False)
-
-        self._items = vbox(px(2))
-        self._items.add_css_class("volna-menu-box")
-        self.set_child(self._items)
-
-    def _clear(self) -> None:
-        child = self._items.get_first_child()
-        while child is not None:
-            following = child.get_next_sibling()
-            self._items.remove(child)
-            child = following
-
-    def add(self, item: Gtk.Widget) -> None:
-        self._items.append(item)
-
-    @property
-    def items(self) -> Gtk.Box:
-        return self._items
-
-    def visible(self) -> bool:
-        return self.get_visible()
-
-
-class PathNavMenu(_PathMenu):
-    """The path field's left-click dropdown: a list of known locations.
-
-    Owns the chevron trigger; fills the popover on open and navigates the
-    active tab when a row is chosen.
-    """
-
-    def __init__(
-        self,
-        *,
-        known_paths: Callable[[], list[Path]],
-        current_path: Callable[[], Path | None],
-        on_select: Callable[[Path], None],
-    ) -> None:
-        super().__init__()
-        self._known_paths = known_paths
-        self._current_path = current_path
-        self._on_select = on_select
-
-        self._button = Gtk.MenuButton()
-        self._button.add_css_class("volna-path-menu")
-        self._button.set_valign(Gtk.Align.CENTER)
-        self._button.set_tooltip_text("Перейти к пути")
-        self._button.set_child(icon("down", px(16), dim=True))
-        self._button.set_popover(self)
-        self.connect("show", lambda *_args: self.fill())
-
-    @property
-    def button(self) -> Gtk.MenuButton:
-        return self._button
-
-    def fill(self) -> None:
-        self._clear()
-        current = self._current_path()
-        for path in self._known_paths():
-            self.add(self._row(path, path == current))
-
-    def _row(self, path: Path, is_current: bool) -> Gtk.Button:
-        button = Gtk.Button()
-        button.add_css_class("volna-menu-item")
-        button.add_css_class("volna-path-item")
-        button.set_tooltip_text(str(path))
-        if is_current:
-            button.add_css_class("is-current")
-
-        row = hbox(px(8))
-        check_slot = Gtk.Box()
-        check_slot.set_size_request(px(16), px(16))
-        if is_current:
-            check_slot.append(icon("check", px(16)))
-        row.append(check_slot)
-        path_label = label(str(path), "volna-menu-label", ellipsize=True)
-        path_label.set_hexpand(True)
-        path_label.set_max_width_chars(48)
-        row.append(path_label)
-        button.set_child(row)
-        button.connect(
-            "clicked", lambda _button, target=path: self._on_row_clicked(target)
-        )
-        return button
-
-    def _on_row_clicked(self, path: Path) -> None:
-        self.close()
-        self._on_select(path)
-
-    def open(self) -> None:
-        self._button.set_active(True)
-
-    def close(self) -> None:
-        if self._button.get_active():
-            self._button.set_active(False)
-
-
-class PathContextMenu(_PathMenu):
-    """The path field's right-click menu: copy the current path.
-
-    Anchored to the location widget; the single row copies the active tab's
-    path, not the ellipsized label.
-    """
-
-    def __init__(
-        self,
-        anchor: Gtk.Widget,
-        *,
-        on_copy: Callable[[], None],
-    ) -> None:
-        super().__init__()
-        self.set_parent(anchor)
-        self._on_copy = on_copy
-
-        self.add(self._row())
-
-    def _row(self) -> Gtk.Button:
-        button = Gtk.Button()
-        button.add_css_class("volna-menu-item")
-        button.set_tooltip_text("Скопировать текущий путь")
-
-        row = hbox(px(8))
-        row.append(label("Копировать путь", "volna-menu-label"))
-        button.set_child(row)
-        button.connect("clicked", lambda *_args: self._on_row_clicked())
-        return button
-
-    def _on_row_clicked(self) -> None:
-        self.popdown()
-        self._on_copy()
-
-    def popup_at(self, x: float, y: float) -> None:
-        # Point the menu at the press: a popover anchored to a widget floats
-        # near that widget, so aim it at the exact cursor rather than the anchor.
-        rect = Gdk.Rectangle()
-        rect.x, rect.y, rect.width, rect.height = int(x), int(y), 1, 1
-        self.set_pointing_to(rect)
-        self.popup()
 
 
 def _popovers(root: Gtk.Widget) -> Iterator[Gtk.Popover]:
@@ -650,7 +492,8 @@ class MainWindow(Gtk.ApplicationWindow):
         bar.append(titlebar_free_space(vertical_separator()))
 
         bar.append(self._view_panel.trigger())
-        bar.append(self._path_widget())
+        self._path = PathBar(self)
+        bar.append(self._path)
 
         spacer = titlebar_free_space(Gtk.Box())
         spacer.set_size_request(px(8), -1)
@@ -901,87 +744,6 @@ class MainWindow(Gtk.ApplicationWindow):
         for tab in self._tabs:
             tab.apply_column_widths(widths)
 
-    def _path_widget(self) -> Gtk.Box:
-        wrapper = hbox(0)
-        wrapper.add_css_class("volna-path")
-        wrapper.set_hexpand(True)
-        wrapper.set_size_request(-1, px(28))
-        wrapper.set_valign(Gtk.Align.CENTER)
-        self._path_wrapper = wrapper
-
-        display = hbox(0)
-        display.set_hexpand(True)
-
-        location = hbox(px(6))
-        location.add_css_class("volna-path-btn")
-        location.set_hexpand(True)
-        location.set_tooltip_text("Перейти к пути")
-        location.append(icon("folder", px(16)))
-        self._path_label = label(str(Path.home()), "volna-path-label", ellipsize=True)
-        self._path_label.set_hexpand(True)
-        location.append(self._path_label)
-        self._path_location = location
-        self._path_nav_menu = PathNavMenu(
-            known_paths=self._nav_known_paths,
-            current_path=self._nav_current_path,
-            on_select=self._on_path_menu_selected,
-        )
-        self._path_context_menu = PathContextMenu(
-            location, on_copy=self._copy_active_path
-        )
-        context_gesture = Gtk.GestureClick()
-        context_gesture.set_button(3)
-        context_gesture.connect("pressed", self._on_path_right_click)
-        location.add_controller(context_gesture)
-        make_clickable(location, self._open_path_menu)
-        display.append(location)
-        display.append(self._path_nav_menu.button)
-
-        self._path_edit_button = icon_stub("pencil", tooltip="Изменить путь")
-        make_clickable(self._path_edit_button, self._start_path_edit)
-        display.append(self._path_edit_button)
-
-        self._path_entry = Gtk.Entry()
-        self._path_entry.add_css_class("volna-path-entry")
-        self._path_entry.set_hexpand(True)
-        self._path_entry.set_tooltip_text("Введите путь и нажмите Enter")
-        self._path_entry.connect("activate", self._commit_path_edit)
-        key_controller = Gtk.EventControllerKey()
-        key_controller.connect("key-pressed", self._on_path_key_pressed)
-        self._path_entry.add_controller(key_controller)
-        focus_controller = Gtk.EventControllerFocus()
-        focus_controller.connect("leave", self._on_path_focus_leave)
-        self._path_entry.add_controller(focus_controller)
-
-        self._path_stack = Gtk.Stack()
-        self._path_stack.set_hexpand(True)
-        self._path_stack.add_named(display, "display")
-        self._path_stack.add_named(self._path_entry, "edit")
-        wrapper.append(self._path_stack)
-
-        return wrapper
-
-    def _open_path_menu(self) -> None:
-        self._set_path_invalid(False)
-        self._path_nav_menu.open()
-
-    def _close_path_menu(self) -> None:
-        self._path_nav_menu.close()
-
-    def _on_path_right_click(
-        self,
-        gesture: Gtk.GestureClick,
-        n_press: int,
-        x: float,
-        y: float,
-    ) -> None:
-        del n_press
-        # Claim the press: Gtk.WindowHandle would otherwise turn it into the
-        # titlebar menu (#20) — the path field is a header control.
-        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-
-        self._path_context_menu.popup_at(x, y)
-
     def _copy_active_path(self) -> None:
         """Copy the active tab's path (issue #21), not the ellipsized label."""
         tab = self._active_tab
@@ -1014,59 +776,6 @@ class MainWindow(Gtk.ApplicationWindow):
     def _nav_current_path(self) -> Path | None:
         tab = self._active_tab
         return tab.path if tab is not None else None
-
-    def _on_path_menu_selected(self, path: Path) -> None:
-        self._navigate_active_tab(path)
-
-    def _start_path_edit(self) -> None:
-        tab = self._active_tab
-        if tab is None:
-            return
-        self._set_path_invalid(False)
-        self._close_path_menu()
-        self._path_entry.set_text(tab.location_label)
-        self._path_stack.set_visible_child_name("edit")
-        if self.get_visible():
-            GLib.idle_add(self._focus_path_entry)
-
-    def _focus_path_entry(self) -> bool:
-        self._path_entry.grab_focus()
-        self._path_entry.select_region(0, -1)
-        return False
-
-    def _cancel_path_edit(self) -> None:
-        self._path_stack.set_visible_child_name("display")
-        if self._active_tab is not None:
-            self._path_label.set_text(self._active_tab.location_label)
-
-    def _on_path_key_pressed(
-        self,
-        _controller: Gtk.EventControllerKey,
-        keyval: int,
-        _keycode: int,
-        _state: Gdk.ModifierType,
-    ) -> bool:
-        if keyval == Gdk.KEY_Escape:
-            self._cancel_path_edit()
-            return True
-        return False
-
-    def _on_path_focus_leave(self, *_args: object) -> None:
-        if self._path_stack.get_visible_child_name() == "edit":
-            self._cancel_path_edit()
-
-    def _commit_path_edit(self, entry: Gtk.Entry) -> None:
-        # Leave edit mode even if parsing raises: an exception must not strand
-        # the path field in a half-open state with the pasted text still active.
-        try:
-            path = self._parse_path(entry.get_text())
-        finally:
-            self._cancel_path_edit()
-        if path is None:
-            self._set_path_invalid(True)
-            self._show_status_note("Путь недоступен")
-            return
-        self._navigate_active_tab(path)
 
     def _parse_path(self, text: str) -> Path | None:
         value = text.strip()
@@ -1104,9 +813,9 @@ class MainWindow(Gtk.ApplicationWindow):
         tab = self._active_tab
         if tab is None:
             return
-        self._set_path_invalid(False)
+        self._path.set_invalid(False)
         if not tab.navigate(path):
-            self._path_label.set_text(tab.location_label)
+            self._path.show_location(tab.location_label)
 
     def _go_back(self) -> None:
         if self._active_tab is not None:
@@ -1398,6 +1107,19 @@ class MainWindow(Gtk.ApplicationWindow):
     def sync_view_panel(self) -> None:
         self._view_panel.sync()
 
+    def known_paths(self) -> Sequence[Path]:
+        return self._nav_known_paths()
+
+    def current_label(self) -> str | None:
+        tab = self._active_tab
+        return tab.location_label if tab is not None else None
+
+    def parse_path(self, text: str) -> Path | None:
+        return self._parse_path(text)
+
+    def copy_path(self) -> None:
+        self._copy_active_path()
+
     def leave_unmounted(self, mount_path: Path | None) -> None:
         tab = self._active_tab
         if mount_path is None or tab is None:
@@ -1425,10 +1147,7 @@ class MainWindow(Gtk.ApplicationWindow):
         if tab is not self._active_tab:
             return
         self._remember_directory(tab)
-        if self._path_stack.get_visible_child_name() == "edit":
-            self._cancel_path_edit()
-        self._set_path_invalid(False)
-        self._path_label.set_text(tab.location_label)
+        self._path.show_location(tab.location_label)
         self._refresh_tab_widget(tab)
         self._sync_filter_controls(tab)
         self._bookmarks.refresh()
@@ -1473,15 +1192,9 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _clear_status_note(self) -> bool:
         self._note_timeout = None
-        self._set_path_invalid(False)
+        self._path.set_invalid(False)
         self._update_active_status()
         return False
-
-    def _set_path_invalid(self, invalid: bool) -> None:
-        if invalid:
-            self._path_wrapper.add_css_class("is-invalid")
-        else:
-            self._path_wrapper.remove_css_class("is-invalid")
 
     def _window_controls(self) -> Gtk.Box:
         controls = hbox(0)
@@ -1718,7 +1431,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         # The path field shows its own context menu (issue #21) for the same
         # reason: the location widget claims the press in its bubble handler.
-        if _inside(target, self._path_location):
+        if _inside(target, self._path.location):
             return
 
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
@@ -2540,9 +2253,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._stack.set_visible_child(tab.widget)
         tab.set_active(True)
         self._bookmarks.refresh()
-        if self._path_stack.get_visible_child_name() == "edit":
-            self._cancel_path_edit()
-        self._path_label.set_text(tab.location_label)
+        self._path.show_location(tab.location_label)
         for current, widget in self._tab_widgets.items():
             if current is tab:
                 widget.add_css_class("is-active")

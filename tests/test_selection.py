@@ -94,6 +94,29 @@ def test_a_band_takes_exactly_what_it_covered() -> None:
     assert selection.current is None
 
 
+def test_removing_one_object_keeps_the_rest_and_its_marks() -> None:
+    selection = (
+        Selection().clicked("/d/a").toggled("/d/b").toggled("/d/c").toggled("/d/a")
+    )
+
+    after = selection.removed("/d/b")
+
+    assert after.paths == frozenset({"/d/c"})
+    assert after.anchor == "/d/a", "an anchor that is still selected stays"
+    assert after.current == "/d/c", "the outline stays on the current item"
+    assert selection.removed("/d/missing") is selection
+
+
+def test_removing_the_current_object_drops_the_outline_and_anchor() -> None:
+    selection = Selection().clicked("/d/a").toggled("/d/b")
+
+    after = selection.removed("/d/b")
+
+    assert after.paths == frozenset({"/d/a"})
+    assert after.current is None
+    assert after.anchor is None, "a range cannot start at a removed object"
+
+
 def test_an_empty_click_clears_the_set_and_the_anchor() -> None:
     selection = Selection().clicked("/d/a").cleared()
 
@@ -554,6 +577,36 @@ def test_a_group_caption_is_not_selectable(gtk_display, tmp_path: Path) -> None:
         assert tab._collapsed_groups, "the caption click did not reach the group"
         assert tab.selection == before
         assert not caption[0].has_css_class("volna-selected")
+    finally:
+        _close(window)
+
+
+def test_deselect_takes_one_object_out_and_repaints_the_listing(
+    gtk_display, tmp_path: Path
+) -> None:
+    _files(tmp_path)
+    window = _window(tmp_path)
+    try:
+        assert _await_listing(window, tmp_path)
+        tab = window._active_tab
+        view = tab._views[tab.view_mode]
+        alpha, beta, gamma = (
+            _title(tmp_path, name) for name in ("alpha.txt", "beta.txt", "gamma.txt")
+        )
+        _press(view, alpha)
+        _press(view, beta, ctrl=True)
+        _press(view, gamma, ctrl=True)
+        _pump()
+        assert tab.selected_paths == frozenset({alpha, beta, gamma})
+
+        assert tab.deselect(beta)
+
+        assert tab.selected_paths == frozenset({alpha, gamma})
+        assert not _painted(view, beta), "the removed row kept its fill"
+        assert _painted(view, alpha) and _painted(view, gamma)
+        in_order = [path for path in tab.visible_paths() if path in {alpha, gamma}]
+        assert [item.path for item in tab.selected_items()] == in_order
+        assert not tab.deselect(beta), "removing a path that is not selected"
     finally:
         _close(window)
 

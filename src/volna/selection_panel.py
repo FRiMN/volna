@@ -22,7 +22,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 
-from gi.repository import Gio, Gtk  # noqa: E402
+from gi.repository import Gdk, Gio, Gtk  # noqa: E402
 
 from .core import Entry, SortKey, sort_entries  # noqa: E402
 from .glyph import adapt_icon, icon, texture  # noqa: E402
@@ -170,10 +170,121 @@ class _SortMenu(Gtk.MenuButton):
         self._on_change(self._key, self._reverse)
 
 
+class _RowMenu:
+    """The row menu of the selection list: take one object out of the set.
+
+    A right click acts on the row under the pointer and does not change the
+    selection by itself (the same contract as the listing's own menu): the one
+    item removes that object from the set, and the listing's outline, the tab
+    count and this list follow through the tab's notification.
+    """
+
+    def __init__(
+        self,
+        scroller: Gtk.Widget,
+        view: Gtk.Widget,
+        on_remove: Callable[[str], None],
+    ) -> None:
+        self._view = view
+        self._on_remove = on_remove
+        self._popover: Gtk.Popover | None = None
+        self._path = ""
+
+        gesture = Gtk.GestureClick()
+        gesture.set_button(3)
+        gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        gesture.connect("pressed", self._on_pressed)
+        scroller.add_controller(gesture)
+
+    @property
+    def is_open(self) -> bool:
+        return self._popover is not None
+
+    @property
+    def popover(self) -> Gtk.Popover | None:
+        """The open popover, or ``None`` once it is closed."""
+        return self._popover
+
+    def close(self) -> None:
+        popover = self._popover
+        if popover is None:
+            return
+        self._popover = None
+        popover.popdown()
+        popover.unparent()
+
+    def _on_pressed(
+        self,
+        gesture: Gtk.GestureClick,
+        _n_press: int,
+        x: float,
+        y: float,
+    ) -> bool:
+        row = self._row_at(x, y)
+        if row is None:
+            return False
+
+        self._path = row.path
+        self._open(x, y)
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        return True
+
+    def _row_at(self, x: float, y: float) -> ListingItem | None:
+        """The row under the pointer, found by picking and walking the chain."""
+        widget = self._view.pick(int(x), int(y), Gtk.PickFlags.DEFAULT)
+        while widget is not None:
+            row = getattr(widget, "_volna_row", None)
+            if isinstance(row, ListingItem):
+                return row
+            widget = widget.get_parent()
+        return None
+
+    def _open(self, x: float, y: float) -> None:
+        self.close()
+        popover = Gtk.Popover()
+        popover.add_css_class("volna-menu")
+        popover.set_has_arrow(False)
+        dismiss_on_outside_click(popover)
+        popover.set_parent(self._view)
+        rect = Gdk.Rectangle()
+        rect.x = int(x)
+        rect.y = int(y)
+        rect.width = 1
+        rect.height = 1
+        popover.set_pointing_to(rect)
+
+        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
+        menu.add_css_class("volna-menu-box")
+        button = Gtk.Button()
+        button.add_css_class("volna-menu-item")
+        text = Gtk.Label(label="Убрать из выделения", xalign=0)
+        text.add_css_class("volna-menu-label")
+        button.set_child(text)
+        button.connect("clicked", lambda _button: self._remove())
+        menu.append(button)
+        popover.set_child(menu)
+        popover.connect("closed", self._on_closed)
+        self._popover = popover
+        popover.popup()
+
+    def _remove(self) -> None:
+        path = self._path
+        self.close()
+        self._on_remove(path)
+
+    def _on_closed(self, popover: Gtk.Popover | None) -> None:
+        if popover is None or self._popover is not popover:
+            return
+        assert popover is not None
+        self._popover = None
+        popover.unparent()
+
+
 class SelectionPanel:
     """The «Выделение» tab: a virtualised list of the selected objects."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, on_remove: Callable[[str], None] | None = None) -> None:
+        self._on_remove = on_remove or (lambda _path: None)
         self._entries: tuple[Entry, ...] = ()
         self._key = SortKey.NAME
         self._reverse = False
@@ -210,6 +321,8 @@ class SelectionPanel:
         self._controls.add_css_class("volna-sel-controls")
         self._controls.set_valign(Gtk.Align.CENTER)
         self._controls.append(self._sort_menu)
+
+        self._context_menu = _RowMenu(self._scroller, self._view, self._on_remove)
 
     @property
     def controls(self) -> Gtk.Box:
@@ -302,7 +415,9 @@ class SelectionPanel:
         date.set_xalign(1)
         row.append(date)
 
-        # Rows are recycled: keep the parts reachable from the binding.
+        # Rows are recycled: keep the parts reachable from the binding and the
+        # row's item for the context menu's hit test.
+        row._volna_row = None
         row._volna_picture = picture
         row._volna_name = name
         row._volna_size = size
@@ -317,6 +432,7 @@ class SelectionPanel:
         if not isinstance(entry, ListingItem) or not isinstance(row, Gtk.Box):
             return
 
+        row._volna_row = entry
         # A recycled row keeps its decoded glyph: re-decoding the SVG on every
         # bind re-measures the row (R-GTK-FACTORY).
         if getattr(row._volna_picture, "_volna_glyph", None) != entry.icon_name:

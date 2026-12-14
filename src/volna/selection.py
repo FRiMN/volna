@@ -77,6 +77,22 @@ class Selection:
         """
         return Selection(frozenset(paths))
 
+    def removed(self, path: str) -> Selection:
+        """Take one path out of the set, keeping the rest and its outline.
+
+        The anchor and the current item go when they are the removed path: an
+        outline around an object that is no longer selected, or a range that
+        starts at one, would be a state the user cannot see.
+        """
+        if path not in self.paths:
+            return self
+
+        return Selection(
+            self.paths - {path},
+            None if self.anchor == path else self.anchor,
+            None if self.current == path else self.current,
+        )
+
     def cleared(self) -> Selection:
         """A click on empty space: nothing selected, no range to start from."""
         return Selection()

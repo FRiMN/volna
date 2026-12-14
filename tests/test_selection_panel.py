@@ -219,6 +219,59 @@ def _click_tab(window: object, name: str) -> None:
     _pump()
 
 
+def _painted(window: object, name: str) -> bool:
+    """Whether the listing row showing ``name`` carries the selection fill."""
+    tab = window._active_tab
+    view = tab._views[tab.view_mode]
+    widget = _marked(view.widget, _title(tab.path, name))
+    assert widget is not None, f"no listing widget shows {name}"
+
+    return any(
+        node.has_css_class("volna-selected") for node in _ancestors(widget, view.widget)
+    )
+
+
+def _ancestors(widget: object, stop: object) -> list[object]:
+    nodes: list[object] = []
+    node: object = widget
+    while node is not None and node is not stop:
+        nodes.append(node)
+        node = node.get_parent()
+    return nodes
+
+
+def _row_widget(window: object, name: str) -> object:
+    """The rendered list row for ``name`` in the «Выделение» tab."""
+    for widget in _by_class(window._selection_panel.widget, "volna-sel-row"):
+        row = getattr(widget, "_volna_row", None)
+        if row is not None and row.name == name:
+            return widget
+    raise AssertionError(f"the list shows no row for {name}")
+
+
+def _right_click(pointer, widget: object) -> None:
+    x, y = pointer.origin(widget)
+    pointer.move(x + 20, y + widget.get_height() // 2)
+    pointer.press(3)
+    pointer.release(3)
+    _pump(0.1)
+
+
+def _menu_button(window: object):
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
+
+    popover = window._selection_panel._context_menu.popover
+    assert popover is not None, "the row menu is not open"
+    box = popover.get_child()
+    assert isinstance(box, Gtk.Box)
+    button = box.get_first_child()
+    assert isinstance(button, Gtk.Button)
+    return button
+
+
 # -- the tab and its threshold ------------------------------------------------
 
 
@@ -570,6 +623,103 @@ def test_navigating_away_empties_the_list(gtk_display, tmp_path: Path) -> None:
         assert _selection_tab(window).get_visible()
         assert _selection_tab(window).get_label() == "Выделение"
         assert window._bottom.stack.get_visible_child_name() == "selection"
+    finally:
+        _close(window)
+
+
+# -- the row menu -------------------------------------------------------------
+
+
+def test_the_row_menu_removes_one_object_and_syncs_the_rest(
+    gtk_display, pointer, tmp_path: Path
+) -> None:
+    """«Убрать из выделения» drops one path; set, list, label and outline follow."""
+    _files(tmp_path)
+    window = _window(tmp_path)
+    try:
+        assert _await_listing(window, tmp_path)
+        tab = window._active_tab
+        _select(window, "alpha.txt", "beta.txt", "gamma.txt", "delta.txt")
+        _click_tab(window, "selection")
+        assert _selection_tab(window).get_label() == "Выделение (4)"
+        before = tab.selected_paths
+
+        _right_click(pointer, _row_widget(window, "beta.txt"))
+        assert window._selection_panel._context_menu.is_open
+        assert tab.selected_paths == before, "opening the menu changed the set"
+        button = _menu_button(window)
+        label = button.get_child()
+        assert label.get_text() == "Убрать из выделения"
+
+        button.emit("clicked")
+        _pump(0.1)
+
+        assert not window._selection_panel._context_menu.is_open
+        beta = _title(tmp_path, "beta.txt")
+        assert beta not in tab.selected_paths
+        assert tab.selected_paths == frozenset(
+            {
+                _title(tmp_path, "alpha.txt"),
+                _title(tmp_path, "gamma.txt"),
+                _title(tmp_path, "delta.txt"),
+            }
+        )
+        assert _rows(window) == ["alpha.txt", "delta.txt", "gamma.txt"]
+        assert _selection_tab(window).get_label() == "Выделение (3)"
+        assert not _painted(window, "beta.txt"), "the row kept its fill"
+        assert _painted(window, "alpha.txt")
+        assert beta in tab.visible_paths(), (
+            "the object is no longer hidden, only unselected"
+        )
+    finally:
+        _close(window)
+
+
+def test_the_row_menu_drops_the_list_to_the_hint_at_one(
+    gtk_display, pointer, tmp_path: Path
+) -> None:
+    _files(tmp_path)
+    window = _window(tmp_path)
+    try:
+        assert _await_listing(window, tmp_path)
+        tab = window._active_tab
+        _select(window, "alpha.txt", "beta.txt")
+        _click_tab(window, "selection")
+        assert _rows(window) == ["alpha.txt", "beta.txt"]
+
+        _right_click(pointer, _row_widget(window, "beta.txt"))
+        _menu_button(window).emit("clicked")
+        _pump(0.1)
+
+        assert tab.selected_paths == frozenset({_title(tmp_path, "alpha.txt")})
+        assert _rows(window) == []
+        assert _page(window) == "empty"
+        assert _selection_tab(window).get_visible()
+        assert _selection_tab(window).get_label() == "Выделение"
+        assert _painted(window, "alpha.txt")
+        assert not _painted(window, "beta.txt")
+    finally:
+        _close(window)
+
+
+def test_a_right_click_alone_leaves_the_selection_alone(
+    gtk_display, pointer, tmp_path: Path
+) -> None:
+    _files(tmp_path)
+    window = _window(tmp_path)
+    try:
+        assert _await_listing(window, tmp_path)
+        tab = window._active_tab
+        _select(window, "alpha.txt", "beta.txt", "gamma.txt")
+        _click_tab(window, "selection")
+        before = tab.selected_paths
+
+        _right_click(pointer, _row_widget(window, "gamma.txt"))
+        assert window._selection_panel._context_menu.is_open
+        assert tab.selected_paths == before
+        window._selection_panel._context_menu.close()
+        assert not window._selection_panel._context_menu.is_open
+        assert tab.selected_paths == before
     finally:
         _close(window)
 

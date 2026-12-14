@@ -382,7 +382,7 @@ class MainWindow(Gtk.ApplicationWindow):
             section=panels.left_section,
             width=px(panels.left_width),
         )
-        self._selection_panel = SelectionPanel()
+        self._selection_panel = SelectionPanel(on_remove=self._on_remove_from_selection)
         self._bottom = BottomPanel(
             operations=self._operations,
             operations_panel=self._operations_panel,
@@ -1304,6 +1304,16 @@ class MainWindow(Gtk.ApplicationWindow):
         """The active tab's selection changed: mirror it into the bottom panel."""
         if tab is self._active_tab:
             self._sync_selection_panel()
+
+    def _on_remove_from_selection(self, path: str) -> None:
+        """The «Выделение» list's row menu took one object out of the set.
+
+        The tab owns the set, so the listing's outline, the tab label and the
+        list follow from that one change.
+        """
+        tab = self._active_tab
+        if tab is not None:
+            tab.deselect(path)
 
     def _sync_selection_panel(self) -> None:
         """Hand the active tab's selected objects to the «Выделение» tab.

@@ -360,6 +360,18 @@ class DirectoryTab:
             entry for entry in self.model.all_entries() if entry.path in selected
         )
 
+    def deselect(self, path: str) -> bool:
+        """Take one object out of the set; returns whether it was in it.
+
+        Used by the «Выделение» list's row menu: the set stays the only state,
+        so the listing's outline, the tab label and the list follow at once.
+        """
+        if self._closed or path not in self._selection.paths:
+            return False
+
+        self._set_selection(self._selection.removed(path))
+        return True
+
     def select_all(self) -> bool:
         """Select everything the listing shows; returns whether it changed."""
         if self._closed:

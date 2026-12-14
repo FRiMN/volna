@@ -24,7 +24,7 @@ from ..display import (  # noqa: E402
 from ..glyph import adapt_icon, show_file_icon, texture  # noqa: E402
 from ..size import px, to_base  # noqa: E402
 from ..thumbnails import Thumbnailer  # noqa: E402
-from .base import ListingView, Section  # noqa: E402
+from .base import ItemPress, ListingView, Section  # noqa: E402
 from .group_header import GroupHeader  # noqa: E402
 from .item import ListingItem  # noqa: E402
 from .name_label import NameLabel  # noqa: E402
@@ -32,6 +32,10 @@ from .name_label import NameLabel  # noqa: E402
 # One cell of a group strip; every column cell carries it so the 28 px row
 # reads as a single full-width band (theme.css, design/grouping.md D9).
 _GROUP_CELL = "volna-dt-group"
+
+# The row's outer cells; the selection outline closes on them.
+_FIRST_CELL = "volna-dt-first"
+_LAST_CELL = "volna-dt-last"
 
 # Half-width of the draggable edge around a column boundary, in device pixels.
 # GTK's own handle is 8 px wide (``DRAG_WIDTH`` in gtkcolumnview.c); this view
@@ -234,6 +238,8 @@ class DetailsView(ListingView):
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
         on_context: Callable[[ListingItem, float, float, bool], bool] | None = None,
+        on_select: Callable[[ItemPress], None] | None = None,
+        on_clear_selection: Callable[[], None] | None = None,
         thumbnails: Thumbnailer | None = None,
     ) -> None:
         super().__init__(
@@ -241,6 +247,8 @@ class DetailsView(ListingView):
             on_group_action=on_group_action,
             on_column_widths=on_column_widths,
             on_context=on_context,
+            on_select=on_select,
+            on_clear_selection=on_clear_selection,
             # The table draws 16 px type cues, where a preview is unreadable
             # noise: the tab still hands the generator over, and nothing here
             # asks it for a picture (design/decisions/view/thumbnails.md).
@@ -328,6 +336,22 @@ class DetailsView(ListingView):
 
         return None
 
+    def visible_paths(self) -> tuple[str, ...]:
+        """Rows in table order; a group caption is not an item and has no path."""
+        return tuple(
+            row.path
+            for row in (
+                self.store.get_item(position)
+                for position in range(self.store.get_n_items())
+            )
+            if isinstance(row, ListingItem)
+        )
+
+    def _clears_selection_at(self, x: float, y: float) -> bool:
+        """A press in the column-header band is not a click on empty space."""
+        del x
+        return y > self._header_height()
+
     def _scroll_to_position(self, position: int) -> None:
         # The table's column argument comes before the flags in GTK's binding,
         # so ``None`` names "the first visible column".
@@ -350,8 +374,8 @@ class DetailsView(ListingView):
         key: str,
     ) -> None:
         factory = Gtk.SignalListItemFactory()
-        factory.connect("setup", _setup_numeric)
-        factory.connect("bind", _bind_text, getter)
+        factory.connect("setup", _setup_numeric, key == "date")
+        factory.connect("bind", self._bind_numeric_row, getter)
         column = Gtk.ColumnViewColumn.new(title, factory)
         # Fixed widths from the design table: the automatic measure would clip
         # the date column as soon as the UI font grows.
@@ -533,11 +557,23 @@ class DetailsView(ListingView):
     def _bind_name_row(
         self, _factory: Gtk.SignalListItemFactory, item: Gtk.ListItem
     ) -> None:
-        item.get_child().bind(
+        cell = item.get_child()
+        cell.bind(
             item.get_item(),
             on_group_action=self._on_group_action,
             on_header=self._remember_header,
         )
+        self.mark_selection(cell)
+
+    def _bind_numeric_row(
+        self,
+        _factory: Gtk.SignalListItemFactory,
+        item: Gtk.ListItem,
+        getter: Callable[[ListingItem], str],
+    ) -> None:
+        cell = item.get_child()
+        cell.bind(item.get_item(), getter)
+        self.mark_selection(cell)
 
     def _remember_header(self, key: str, header: GroupHeader) -> None:
         self._headers[key] = header
@@ -553,7 +589,11 @@ def _setup_name(
     _factory: Gtk.SignalListItemFactory,
     item: Gtk.ListItem,
 ) -> None:
-    item.set_child(_NameCell())
+    cell = _NameCell()
+    # The row's two outer cells close the current-item outline: every cell
+    # draws its top and bottom edge, only the first and the last draw a side.
+    cell.add_css_class(_FIRST_CELL)
+    item.set_child(cell)
 
 
 class _NumericCell(Gtk.Label):
@@ -596,13 +636,9 @@ class _NumericCell(Gtk.Label):
 def _setup_numeric(
     _factory: Gtk.SignalListItemFactory,
     item: Gtk.ListItem,
+    last: bool,
 ) -> None:
-    item.set_child(_NumericCell())
-
-
-def _bind_text(
-    _factory: Gtk.SignalListItemFactory,
-    item: Gtk.ListItem,
-    getter: Callable[[ListingItem], str],
-) -> None:
-    item.get_child().bind(item.get_item(), getter)
+    cell = _NumericCell()
+    if last:
+        cell.add_css_class(_LAST_CELL)
+    item.set_child(cell)

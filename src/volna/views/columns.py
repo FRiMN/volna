@@ -19,7 +19,7 @@ from gi.repository import Gio, GLib, Gtk  # noqa: E402
 from ..display import ColumnWidths, GroupAction, ViewMode  # noqa: E402
 from ..size import px  # noqa: E402
 from ..thumbnails import Thumbnailer  # noqa: E402
-from .base import ListingView, Section  # noqa: E402
+from .base import ItemPress, ListingView, Section  # noqa: E402
 from .column_factory import ColumnFactory  # noqa: E402
 from .column_widget import ColumnGroup  # noqa: E402
 from .item import ListingItem  # noqa: E402
@@ -61,6 +61,8 @@ class ColumnsView(ListingView):
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
         on_context: Callable[[ListingItem, float, float, bool], bool] | None = None,
+        on_select: Callable[[ItemPress], None] | None = None,
+        on_clear_selection: Callable[[], None] | None = None,
         thumbnails: Thumbnailer | None = None,
     ) -> None:
         # The callback is stored contract-wide but unused here: «Столбцы» keep
@@ -71,6 +73,8 @@ class ColumnsView(ListingView):
             on_group_action=on_group_action,
             on_column_widths=on_column_widths,
             on_context=on_context,
+            on_select=on_select,
+            on_clear_selection=on_clear_selection,
             thumbnails=thumbnails,
         )
         self.store = Gio.ListStore.new(ColumnGroup)
@@ -116,6 +120,7 @@ class ColumnsView(ListingView):
             on_activate=self._on_activate,
             settings=lambda: self._settings,
             previews=lambda: self._previews,
+            on_bound=self.mark_selection,
         )
         factory = Gtk.SignalListItemFactory()
         factory.connect("setup", self._columns.setup)
@@ -321,6 +326,17 @@ class ColumnsView(ListingView):
 
     def _scroll_adjustment(self) -> Gtk.Adjustment | None:
         return self._scroller.get_hadjustment()
+
+    def visible_paths(self) -> tuple[str, ...]:
+        """Column by column: the reading order of this mode, not the model's."""
+        return tuple(
+            item.path
+            for group in (
+                self.store.get_item(position)
+                for position in range(self.store.get_n_items())
+            )
+            for item in group.items
+        )
 
     def _position_of_path(self, path: str) -> int | None:
         for position in range(self.store.get_n_items()):

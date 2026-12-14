@@ -952,6 +952,34 @@ popover.volna-menu > contents {
   background-color: @volna_selected;
 }
 
+/* Listing selection: a set of paths in the tab, painted by the views on the
+   cells they own (design/decisions/view/listing-selection.md). Adwaita pads
+   every cell child by 6px; the negative margin cancels it so the three cells
+   read as one selected row instead of three patches. */
+.volna-details-view .volna-selected {
+  background-color: @volna_selected;
+  margin: 0 -6px;
+  padding: 0 6px;
+}
+
+/* The current item gets an outline, so the selection reads without colour
+   (AGENTS R-STATE-CONTRAST). box-shadow draws inside the cell and does not
+   change its size, where a border would re-measure the row. All cells draw
+   the top and bottom edges, only the outer two draw a side. */
+.volna-details-view .volna-current {
+  box-shadow: inset 0 1px 0 @volna_accent, inset 0 -1px 0 @volna_accent;
+}
+
+.volna-details-view .volna-current.volna-dt-first {
+  box-shadow: inset 1px 0 0 @volna_accent, inset 0 1px 0 @volna_accent,
+    inset 0 -1px 0 @volna_accent;
+}
+
+.volna-details-view .volna-current.volna-dt-last {
+  box-shadow: inset -1px 0 0 @volna_accent, inset 0 1px 0 @volna_accent,
+    inset 0 -1px 0 @volna_accent;
+}
+
 .volna-dt-num {
   color: @volna_text_secondary;
   font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;
@@ -1022,6 +1050,17 @@ popover.volna-menu > contents {
   background-color: @volna_hover;
 }
 
+/* The tile is the item, so it takes the listing state classes; the row around
+   it stays transparent (see the band rules above). */
+.volna-icons-tile.volna-selected {
+  background-color: @volna_selected;
+}
+
+.volna-icons-tile.volna-current {
+  outline: 1px solid @volna_accent;
+  outline-offset: -2px;
+}
+
 .volna-icons-name {
   color: @volna_text_primary;
   font-size: 1em;
@@ -1067,6 +1106,16 @@ popover.volna-menu > contents {
 
 .volna-col-item:hover {
   background-color: @volna_hover;
+}
+
+/* The item is the row inside the column, not the list row around it. */
+.volna-col-item.volna-selected {
+  background-color: @volna_selected;
+}
+
+.volna-col-item.volna-current {
+  outline: 1px solid @volna_accent;
+  outline-offset: -1px;
 }
 
 .volna-col-name {

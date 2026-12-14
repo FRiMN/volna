@@ -36,6 +36,13 @@ _SCROLL_RESTORE_INTERVAL_MS = 16
 # frame.
 _SCROLL_SETTLE_PX = 2.0
 
+# Painted by the views, not by GTK: the listing never selects a model row (a
+# «Значки» row holds several tiles, «Подробности» interleaves group captions),
+# so the state lives in the tab and arrives here as class names
+# (design/decisions/view/listing-selection.md).
+SELECTED_CLASS = "volna-selected"
+CURRENT_CLASS = "volna-current"
+
 
 @dataclass(frozen=True, slots=True)
 class Section:
@@ -57,6 +64,21 @@ class Section:
     stats: str = ""
 
 
+def _pressed_modifiers(gesture: Gtk.GestureClick | None) -> tuple[bool, bool]:
+    """Whether Ctrl and Shift were held for the press this gesture routes.
+
+    Read from the press itself rather than from the keyboard state: the
+    modifiers that qualify a click are the ones the user held while clicking.
+    """
+    if gesture is None:
+        return False, False
+
+    state = gesture.get_current_event_state()
+    return bool(state & Gdk.ModifierType.CONTROL_MASK), bool(
+        state & Gdk.ModifierType.SHIFT_MASK
+    )
+
+
 def _shift_held(gesture: Gtk.GestureClick | None) -> bool:
     """Whether Shift was held for the press this gesture is routing.
 
@@ -64,11 +86,20 @@ def _shift_held(gesture: Gtk.GestureClick | None) -> bool:
     the right click itself carries Shift, the same gesture file managers use
     for «delete permanently».
     """
-    if gesture is None:
-        return False
+    return _pressed_modifiers(gesture)[1]
 
-    state = gesture.get_current_event_state()
-    return bool(state & Gdk.ModifierType.SHIFT_MASK)
+
+@dataclass(frozen=True, slots=True)
+class ItemPress:
+    """A primary press on a listing item, with the modifiers that qualify it.
+
+    The view only routes it: which item the click selects, adds to or ranges
+    over is the tab's decision, because the selection outlives the view.
+    """
+
+    item: ListingItem
+    ctrl: bool = False
+    shift: bool = False
 
 
 class ListingView(abc.ABC):
@@ -88,17 +119,27 @@ class ListingView(abc.ABC):
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
         on_context: Callable[[ListingItem, float, float, bool], bool] | None = None,
+        on_select: Callable[[ItemPress], None] | None = None,
+        on_clear_selection: Callable[[], None] | None = None,
         thumbnails: Thumbnailer | None = None,
     ) -> None:
         self._on_activate = on_activate
         self._on_group_action = on_group_action or (lambda *_args: None)
         self._on_context = on_context or (lambda *_args: False)
+        # Selection is the tab's state; the view reports the press and paints
+        # what the tab decided (design/decisions/view/listing-selection.md).
+        self._on_select = on_select or (lambda _press: None)
+        self._on_clear_selection = on_clear_selection or (lambda: None)
         # Widths are a global layout setting; only the table reports drags.
         self._on_column_widths = on_column_widths or (lambda _widths: None)
         # Injected from the application root; ``None`` (tests, a build without
         # previews) keeps every view on glyphs.
         self._thumbnails = thumbnails
         self._settings = ViewSettings()
+        # The state classes to paint, pushed by :meth:`show_selection` on every
+        # render and on every click; empty until the tab has a selection.
+        self._selected_paths: frozenset[str] = frozenset()
+        self._current_path: str | None = None
         # Group-menu sensitivity, recomputed from the sections on every render
         # (design/grouping.md D14): a view cannot see the whole group set from a
         # single header, but it does see every section it is about to paint.
@@ -137,7 +178,9 @@ class ListingView(abc.ABC):
         ``Gtk.ListView`` and ``Gtk.ColumnView`` claim right clicks in their own
         capture phase, so a handler on the caption never sees them; a handler on
         the scroller does, and it also reaches the empty cells of a details
-        strip. Left clicks on the chevron are left to the button.
+        strip. Left clicks are routed the same way: the view reports the press
+        to the tab and does not claim it, so a double click still opens the
+        item and the chevron still reaches its button.
         """
         self._click_root = root
         # A `Gtk.GestureClick` with the default button (=0) only sees the
@@ -158,8 +201,7 @@ class ListingView(abc.ABC):
         y: float,
         button: int,
     ) -> bool:
-        del n_press
-        return self._handle_group_press(button, x, y, gesture)
+        return self._handle_group_press(button, x, y, gesture, n_press)
 
     def _handle_group_press(
         self,
@@ -167,6 +209,7 @@ class ListingView(abc.ABC):
         x: float,
         y: float,
         gesture: Gtk.GestureClick | None = None,
+        n_press: int = 1,
     ) -> bool:
         """Toggle on the left button, open the menu on the right; claim it.
 
@@ -178,7 +221,7 @@ class ListingView(abc.ABC):
 
         header, on_chevron = self._group_at(x, y)
         if header is None:
-            return self._handle_item_press(button, x, y, gesture)
+            return self._handle_item_press(button, x, y, gesture, n_press)
 
         if button == 1 and on_chevron:
             return False
@@ -200,8 +243,18 @@ class ListingView(abc.ABC):
         x: float,
         y: float,
         gesture: Gtk.GestureClick | None = None,
+        n_press: int = 1,
     ) -> bool:
-        """Offer a right click on an item to the tab; claim it when consumed."""
+        """Route a press on an item: the menu on the right, the selection left.
+
+        A primary press is never claimed: the row keeps its own handling, so a
+        double click still opens the item and the table still focuses the row
+        it activates (the same reason the toolkit's row selection is unused).
+        """
+        if button == 1:
+            self._report_primary_press(x, y, gesture, n_press)
+            return False
+
         if button != 3:
             return False
 
@@ -216,17 +269,118 @@ class ListingView(abc.ABC):
             gesture.set_state(Gtk.EventSequenceState.CLAIMED)
         return True
 
+    def _report_primary_press(
+        self,
+        x: float,
+        y: float,
+        gesture: Gtk.GestureClick | None,
+        n_press: int,
+    ) -> None:
+        """Tell the tab what a primary press selected, or that it cleared."""
+        # The second press of a double click must not toggle the item back out
+        # when Ctrl is held: opening a row is not a selection gesture.
+        if n_press > 1:
+            return
+
+        found = self._item_at(x, y)
+        if found is None:
+            if self._clears_selection_at(x, y):
+                self._on_clear_selection()
+            return
+
+        item, _widget = found
+        ctrl, shift = _pressed_modifiers(gesture)
+        self._on_select(ItemPress(item, ctrl, shift))
+
+    def _clears_selection_at(self, x: float, y: float) -> bool:
+        """Whether a press on nothing is empty space rather than a control.
+
+        «Подробности» override this: its column-header band is not the listing
+        content, and dragging a column edge must not drop the selection.
+        """
+        del x, y
+        return True
+
+    # -- selection ---------------------------------------------------------
+
+    def show_selection(self, paths: frozenset[str], current: str | None = None) -> None:
+        """Paint the tab's selection, after a render or a click.
+
+        Painting walks only the widgets that are on screen; a recycled one gets
+        its state again from :meth:`mark_selection` when it is bound.
+        """
+        self._selected_paths = paths
+        self._current_path = current
+        self._repaint_selection()
+
+    def mark_selection(self, widget: Gtk.Widget) -> None:
+        """Apply the current selection to a widget just bound to an item.
+
+        Called by every factory bind/fill path: a recycled widget must not keep
+        the state of the item it showed before (R-GTK-FACTORY).
+        """
+        item = getattr(widget, "volna_item", None)
+        self._decorate(widget, item.path if isinstance(item, ListingItem) else None)
+
+    def _repaint_selection(self) -> None:
+        for widget, item in self._visible_items():
+            self._decorate(widget, item.path)
+
+    def _decorate(self, widget: Gtk.Widget, path: str | None) -> None:
+        _set_class(
+            widget, SELECTED_CLASS, path is not None and path in self._selected_paths
+        )
+        _set_class(
+            widget, CURRENT_CLASS, path is not None and path == self._current_path
+        )
+
+    @abc.abstractmethod
+    def visible_paths(self) -> tuple[str, ...]:
+        """The items the listing shows, in the order the user reads them.
+
+        Shift+click ranges over this order and Ctrl+A takes it whole; group
+        captions and collapsed groups are not in it, because they are not
+        items. Each mode answers from its own model, so «Столбцы» reads by
+        column and the other modes by row.
+        """
+
+    def paths_between(self, anchor: str, target: str) -> tuple[str, ...]:
+        """The range from ``anchor`` to ``target`` in the visible order.
+
+        An anchor that is no longer on screen cannot start a range, so the
+        press selects just its target instead.
+        """
+        paths = self.visible_paths()
+        try:
+            first = paths.index(anchor)
+            last = paths.index(target)
+        except ValueError:
+            return (target,)
+
+        if first > last:
+            first, last = last, first
+
+        return paths[first : last + 1]
+
     def _item_at(self, x: float, y: float) -> tuple[ListingItem, Gtk.Widget] | None:
-        """The item under a point, via the widget its factory marked."""
+        """The item under a point, via the widget its factory marked.
+
+        The walk stops at the first marked widget: it carries the answer in
+        every mode, and everything above it is the table's own machinery — the
+        row widget of «Подробности», which a bind callback must never hold
+        (design/decisions/view/listing-selection.md). A marked widget without
+        an item is a group strip, whose caption routes itself.
+        """
         root = self._click_root
         if root is None:
             return None
 
         node = root.pick(int(x), int(y), Gtk.PickFlags.DEFAULT)
         while node is not None and node is not root:
-            item = getattr(node, "volna_item", None)
-            if isinstance(item, ListingItem):
-                return item, node
+            if hasattr(node, "volna_item"):
+                item = node.volna_item
+                return (item, node) if isinstance(item, ListingItem) else None
+
             node = node.get_parent()
         return None
 
@@ -543,3 +697,15 @@ def _mapped_items(root: Gtk.Widget) -> Iterator[tuple[Gtk.Widget, ListingItem]]:
             yield from _mapped_items(child)
 
         child = child.get_next_sibling()
+
+
+def _set_class(widget: Gtk.Widget, name: str, present: bool) -> None:
+    """Add or remove a state class without redundantly invalidating the style."""
+    has = widget.has_css_class(name)
+    if present == has:
+        return
+
+    if present:
+        widget.add_css_class(name)
+    else:
+        widget.remove_css_class(name)

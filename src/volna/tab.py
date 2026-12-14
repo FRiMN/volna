@@ -38,10 +38,11 @@ from .filtering import FilterMode, FilterQuery
 from .history import NavigationHistory
 from .naming import location_label, tab_icon, tab_title
 from .scroll_memory import ReadingPosition, ScrollMemory, child_on_path
+from .selection import Selection
 from .size import px
 from .thumbnails import Thumbnailer, media_kind
 from .trash import TRASH_URI, is_trash_location
-from .views.base import ListingView, Section
+from .views.base import ItemPress, ListingView, Section
 from .views.format import format_counters, format_date, format_size
 from .views.item import ListingItem
 from .views.registry import VIEWS_BY_MODE
@@ -119,6 +120,11 @@ class DirectoryTab:
         # restores it along with the listing (design/decisions/view/name-filter.md).
         self._filter = FilterQuery()
         self._filter_match_count: int | None = None
+        # Selected paths of this tab, the range anchor and the current item.
+        # Session state like the filter, not a stored display setting: it is
+        # cleared by navigation and never written to settings.json
+        # (design/decisions/view/listing-selection.md).
+        self._selection = Selection()
         # «Иконки типов файлов» is application-wide (one choice in the settings
         # window), not part of the per-tab snapshot or the presets: the window
         # owns the value and hands it to every tab it creates
@@ -170,6 +176,8 @@ class DirectoryTab:
                 on_group_action=self._on_group_action,
                 on_column_widths=self._on_column_widths_changed,
                 on_context=self._on_item_context,
+                on_select=self._on_item_pressed,
+                on_clear_selection=self._on_blank_pressed,
                 thumbnails=thumbnails,
             )
             for mode, factory in VIEWS_BY_MODE.items()
@@ -184,6 +192,7 @@ class DirectoryTab:
         self._empty_state = self._create_empty_state()
         self._stack.add_named(self._empty_state, _EMPTY_STATE_PAGE)
         self.widget = self._stack
+        self._install_select_all()
         self._active_view = self._views[self._settings.view_mode]
         self._stack.set_visible_child_name(self._settings.view_mode.value)
         for view in self._views.values():
@@ -306,6 +315,125 @@ class DirectoryTab:
     def filter_match_count(self) -> int | None:
         """Hits in the last rendered listing, or ``None`` when no filter is set."""
         return self._filter_match_count
+
+    @property
+    def selection(self) -> Selection:
+        """The selected paths, the range anchor and the current item."""
+        return self._selection
+
+    @property
+    def selected_paths(self) -> frozenset[str]:
+        return self._selection.paths
+
+    def visible_paths(self) -> tuple[str, ...]:
+        """Paths of the items the active mode shows, in its reading order."""
+        return self._active_view.visible_paths()
+
+    def selected_items(self) -> tuple[ListingItem, ...]:
+        """The selected items in display order, for copy and move.
+
+        Paths are the contract: a next operation resolves them against the
+        directory at the moment it runs, so an index that moved with a sort or
+        a refresh never reaches it.
+        """
+        selected = self._selection.paths
+        if not selected:
+            return ()
+
+        items: list[ListingItem] = []
+        for path in self._active_view.visible_paths():
+            cached = self._items.get(path) if path in selected else None
+            if cached is not None:
+                items.append(cached[1])
+
+        return tuple(items)
+
+    def select_all(self) -> bool:
+        """Select everything the listing shows; returns whether it changed."""
+        if self._closed:
+            return False
+
+        selection = self._selection.all_of(self._active_view.visible_paths())
+        if selection == self._selection:
+            return False
+
+        self._set_selection(selection)
+        return True
+
+    def _install_select_all(self) -> None:
+        """Bind Ctrl+A to this tab's listing, not to the window.
+
+        The controller sits on the tab's stack, so it is only in the key path
+        while the focus is inside the listing; with the focus in the path
+        field, the filter or the journal, Ctrl+A keeps selecting that text.
+        The capture phase is what makes it work at all: the toolkit's own list
+        views claim Ctrl+A for their selection model in their default handler,
+        and a capture-phase controller sees the press first.
+
+        A window-wide accelerator would take Ctrl+A from every entry
+        (design/decisions/view/listing-selection.md).
+        """
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self._on_key_pressed)
+        self._stack.add_controller(keys)
+
+    def _on_key_pressed(
+        self,
+        _controller: Gtk.EventControllerKey,
+        keyval: int,
+        _keycode: int,
+        state: Gdk.ModifierType,
+    ) -> bool:
+        """Ctrl+A selects everything the listing shows; other keys pass on."""
+        if keyval not in (Gdk.KEY_a, Gdk.KEY_A):
+            return False
+        if not state & Gdk.ModifierType.CONTROL_MASK:
+            return False
+        # Ctrl+Shift+A is another command, and Alt/Super chords belong to the
+        # desktop.
+        blocked = (
+            Gdk.ModifierType.SHIFT_MASK
+            | Gdk.ModifierType.ALT_MASK
+            | Gdk.ModifierType.SUPER_MASK
+        )
+        if state & blocked:
+            return False
+
+        self.select_all()
+        return True
+
+    def _on_item_pressed(self, press: ItemPress) -> None:
+        """Apply a primary press: one item, a toggle or a range from the anchor."""
+        if self._closed:
+            return
+
+        selection = self._selection
+        if press.shift and selection.anchor is not None:
+            paths = self._active_view.paths_between(selection.anchor, press.item.path)
+            self._set_selection(selection.ranged(paths, press.item.path))
+            return
+
+        if press.ctrl:
+            self._set_selection(selection.toggled(press.item.path))
+            return
+
+        self._set_selection(selection.clicked(press.item.path))
+
+    def _on_blank_pressed(self) -> None:
+        """A press on empty space drops the selection."""
+        if self._closed:
+            return
+
+        self._set_selection(self._selection.cleared())
+
+    def _set_selection(self, selection: Selection) -> None:
+        """Store the selection and paint it; nothing re-renders."""
+        if selection == self._selection:
+            return
+
+        self._selection = selection
+        self._active_view.show_selection(selection.paths, selection.current)
 
     def set_filter(
         self,
@@ -567,6 +695,9 @@ class DirectoryTab:
         self._filter_match_count = None
         # Collapsed groups belong to the listing just left (D11).
         self._collapsed_groups.clear()
+        # So does the selection: a path of the previous directory means nothing
+        # here, and a delete must never inherit it.
+        self._set_selection(Selection())
         # The item cache and the pending refresh describe the listing just
         # left; the new one gets its own entries and its own failures.
         self._items.clear()
@@ -859,7 +990,10 @@ class DirectoryTab:
             return False
         anchor = self._refresh_anchor
         self._refresh_anchor = None
-        self._active_view.render(self._sections())
+        sections = self._sections()
+        self._retain_selection(sections)
+        self._active_view.render(sections)
+        self._active_view.show_selection(self._selection.paths, self._selection.current)
         self._update_empty_state()
         # The filter count is a property of this render; the window owns the
         # label, so it gets a notification that does not re-run the status bar.
@@ -1101,6 +1235,22 @@ class DirectoryTab:
             )
             for group in groups
         )
+
+    def _retain_selection(self, sections: Sequence[Section]) -> None:
+        """Drop the paths the listing no longer shows.
+
+        A path hidden by the filter, taken out of «Скрытые файлы», folded into
+        a collapsed group or gone from the directory leaves the set for good —
+        showing it again must not bring it back
+        (design/spec/05-interactions.md §12).
+        """
+        visible = {
+            item.path
+            for section in sections
+            if not section.collapsed
+            for item in section.items
+        }
+        self._selection = self._selection.retained(visible)
 
     def _filtered_entries(self) -> list[Entry]:
         """The model's visible entries narrowed by the active query."""

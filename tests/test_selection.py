@@ -702,9 +702,13 @@ def test_a_filtered_out_path_leaves_the_selection_for_good(
         _close(window)
 
 
-def test_a_hidden_file_leaves_the_selection_when_hidden_files_go(
-    gtk_display, tmp_path: Path
-) -> None:
+def test_hiding_hidden_files_keeps_them_selected(gtk_display, tmp_path: Path) -> None:
+    """«Скрытые файлы» off hides entries; it does not unselect them.
+
+    Hiding entries from the listing is a view choice, not a change to the
+    directory: the set keeps the path and brings the outline back when the
+    files are shown again (design/decisions/view/selection-keeps-hidden.md).
+    """
     _files(tmp_path)
     window = _window(tmp_path)
     try:
@@ -715,16 +719,66 @@ def test_a_hidden_file_leaves_the_selection_when_hidden_files_go(
         tab = window._active_tab
         tab.update_view_settings(show_hidden=True)
         assert _pump_until(lambda: _ready(window, expected))
-        _press(tab._views[tab.view_mode], _title(tmp_path, ".hidden"))
+        hidden = _title(tmp_path, ".hidden")
+        _press(tab._views[tab.view_mode], hidden)
         _pump()
-        assert tab.selected_paths == frozenset({_title(tmp_path, ".hidden")})
+        assert tab.selected_paths == frozenset({hidden})
 
         tab.update_view_settings(show_hidden=False)
-        assert _pump_until(lambda: tab.selected_paths == frozenset())
+        assert _pump_until(lambda: hidden not in tab.visible_paths())
+        _pump(0.2)
+        assert tab.selected_paths == frozenset({hidden})
+        assert [entry.path for entry in tab.selected_entries()] == [hidden]
+        assert [item.path for item in tab.selected_items()] == [hidden]
 
         tab.update_view_settings(show_hidden=True)
         assert _pump_until(lambda: _ready(window, expected))
-        assert tab.selected_paths == frozenset()
+        assert tab.selected_paths == frozenset({hidden})
+        assert _pump_until(lambda: _painted(tab._views[tab.view_mode], hidden)), (
+            "the outline did not come back with the file"
+        )
+    finally:
+        _close(window)
+
+
+def test_a_collapsed_group_keeps_its_selected_objects(
+    gtk_display, tmp_path: Path
+) -> None:
+    """Collapsing a group hides rows; it does not unselect what it hides."""
+    from volna.display import Grouping, ViewMode
+    from volna.display.grouping import DateGrouping
+
+    _files(tmp_path)
+    window = _window(tmp_path)
+    try:
+        tab = window._active_tab
+        tab.update_view_settings(view_mode=ViewMode.ICONS, grouping=Grouping.DATE)
+        expected = {
+            _title(tmp_path, name) for name in ("alpha.txt", "beta.txt", "gamma.txt")
+        }
+        assert _pump_until(lambda: _ready(window, expected))
+
+        groups = DateGrouping().groups(tab._filtered_entries(), now=time.time())
+        group = next(entry for entry in groups if entry.entries and entry.key)
+        first = group.entries[0]
+        _press(tab._views[ViewMode.ICONS], first.path)
+        _pump()
+        assert tab.selected_paths == frozenset({first.path})
+
+        tab._collapsed_groups.add(group.key)
+        tab._schedule_refresh()
+        assert _pump_until(lambda: tab._active_view._rows.get_n_items() > 0)
+        _pump(0.2)
+        assert first.path not in tab.visible_paths()
+        assert tab.selected_paths == frozenset({first.path})
+        assert [entry.path for entry in tab.selected_entries()] == [first.path]
+
+        tab._collapsed_groups.clear()
+        tab._schedule_refresh()
+        assert _await_painted(tab._views[ViewMode.ICONS], first.path), (
+            "the outline did not come back with the expanded group"
+        )
+        assert tab.selected_paths == frozenset({first.path})
     finally:
         _close(window)
 

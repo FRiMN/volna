@@ -81,16 +81,18 @@ class Selection:
         """A click on empty space: nothing selected, no range to start from."""
         return Selection()
 
-    def retained(self, visible: Iterable[str]) -> Selection:
-        """The part of the set the listing still shows, for a re-render.
+    def retained(self, available: Iterable[str]) -> Selection:
+        """The part of the set the directory still has, for a re-render.
 
-        A path hidden by the filter, taken out of «Скрытые файлы» or gone from
-        the directory leaves for good: the same rule must not put it back when
-        it becomes visible again (design/spec/05-interactions.md §12).
+        A path hidden by the filter or gone from the directory leaves for good:
+        the same rule must not put it back when it becomes available again
+        (design/spec/05-interactions.md §12). What the listing merely hides —
+        «Скрытые файлы» off, a collapsed group — stays available and stays
+        selected (design/decisions/view/selection-keeps-hidden.md).
         """
-        shown = frozenset(visible)
-        paths = self.paths & shown
-        anchor = self.anchor if self.anchor in shown else None
+        known = frozenset(available)
+        paths = self.paths & known
+        anchor = self.anchor if self.anchor in known else None
         current = self.current if self.current in paths else None
         if paths == self.paths and anchor == self.anchor and current == self.current:
             return self

@@ -1302,6 +1302,11 @@ popover.volna-menu > contents {
   background-color: transparent;
 }
 
+.volna-sel-empty {
+  color: @volna_text_muted;
+  font-size: 0.9286em;
+}
+
 .volna-sel-row {
   min-height: 1.7143em;
   padding: 0 0.2857em;

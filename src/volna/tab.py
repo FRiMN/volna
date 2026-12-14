@@ -335,36 +335,29 @@ class DirectoryTab:
         return self._active_view.visible_paths()
 
     def selected_items(self) -> tuple[ListingItem, ...]:
-        """The selected items in display order, for copy and move.
+        """The selected items in the listing's order, for copy and move.
 
         Paths are the contract: a next operation resolves them against the
         directory at the moment it runs, so an index that moved with a sort or
-        a refresh never reaches it.
+        a refresh never reaches it. The set can hold objects the listing hides
+        (a collapsed group, «Скрытые файлы» off) — they stay selected and stay
+        in this list.
         """
-        selected = self._selection.paths
-        if not selected:
-            return ()
-
-        items: list[ListingItem] = []
-        for path in self._active_view.visible_paths():
-            cached = self._items.get(path) if path in selected else None
-            if cached is not None:
-                items.append(cached[1])
-
-        return tuple(items)
+        return tuple(self._item(entry) for entry in self.selected_entries())
 
     def selected_entries(self) -> tuple[Entry, ...]:
         """The selected objects as model entries, in the listing's order.
 
-        The bottom panel's «Выделение» sorts them on its own: the listing order
-        is the views' business, while the selected set is read as a list.
+        Read from every loaded entry, not from what the listing shows: hiding
+        entries from view does not unselect them. The bottom panel's
+        «Выделение» sorts them on its own.
         """
         selected = self._selection.paths
         if not selected:
             return ()
 
         return tuple(
-            entry for entry in self._filtered_entries() if entry.path in selected
+            entry for entry in self.model.all_entries() if entry.path in selected
         )
 
     def select_all(self) -> bool:
@@ -1022,7 +1015,7 @@ class DirectoryTab:
         anchor = self._refresh_anchor
         self._refresh_anchor = None
         sections = self._sections()
-        pruned = self._retain_selection(sections)
+        pruned = self._retain_selection()
         self._active_view.render(sections)
         self._active_view.show_selection(self._selection.paths, self._selection.current)
         self._update_empty_state()
@@ -1271,22 +1264,24 @@ class DirectoryTab:
             for group in groups
         )
 
-    def _retain_selection(self, sections: Sequence[Section]) -> bool:
-        """Drop the paths the listing no longer shows; True when any left.
+    def _retain_selection(self) -> bool:
+        """Drop the paths the directory no longer has or the filter hides.
 
-        A path hidden by the filter, taken out of «Скрытые файлы», folded into
-        a collapsed group or gone from the directory leaves the set for good —
-        showing it again must not bring it back
-        (design/spec/05-interactions.md §12).
+        Hiding entries from the listing is a view choice: «Скрытые файлы» off
+        and a collapsed group must not unselect what they hide, so the set is
+        kept against every loaded entry that matches the query — not against
+        the rows a mode happens to show. A path that left the directory or was
+        hidden by the query leaves for good; showing it again must not bring it
+        back (design/spec/05-interactions.md §12,
+        design/decisions/view/selection-keeps-hidden.md).
         """
-        visible = {
-            item.path
-            for section in sections
-            if not section.collapsed
-            for item in section.items
+        available = {
+            entry.path
+            for entry in self.model.all_entries()
+            if not self._filter.active or self._filter.matches(entry.name)
         }
         before = self._selection
-        self._selection = self._selection.retained(visible)
+        self._selection = self._selection.retained(available)
         return self._selection != before
 
     def _filtered_entries(self) -> list[Entry]:

@@ -26,7 +26,7 @@ from .glyph import icon  # noqa: E402
 from .journal_panel import JournalPanel  # noqa: E402
 from .operations import Operation, OperationBook  # noqa: E402
 from .operations.panel import OperationsPanel  # noqa: E402
-from .selection_panel import VISIBLE_FROM, SelectionPanel  # noqa: E402
+from .selection_panel import LIST_FROM, SelectionPanel  # noqa: E402
 from .size import px  # noqa: E402
 from .splitter import PanelSplitter  # noqa: E402
 from .widgets import hbox, icon_button, vbox  # noqa: E402
@@ -35,10 +35,10 @@ from .widgets import hbox, icon_button, vbox  # noqa: E402
 class BottomPanel:
     """The collapsible bottom window with its views.
 
-    «Операции» and «Журнал» are permanent; «Выделение» is contextual and shows
-    only while a tab has more than two selected objects (see
-    .selection_panel.VISIBLE_FROM). It is the last tab, so appearing and
-    disappearing never shifts the permanent tabs under the pointer.
+    All three tabs are permanent: «Операции», «Журнал» and «Выделение». The
+    selection tab is last in the row and lists the active tab's selected
+    objects from two of them (see .selection_panel.LIST_FROM); below two it
+    says what it is for, and the tab itself never leaves the header.
     """
 
     def __init__(
@@ -57,9 +57,6 @@ class BottomPanel:
         self._open = open_
         self._height = height
         self._view = "ops"
-        # The last permanent tab shown: where hiding «Выделение» returns to.
-        self._fallback_view = "ops"
-        self._selection_visible = False
         self._drag_start = height
 
         self._splitter = PanelSplitter(
@@ -110,7 +107,6 @@ class BottomPanel:
         tabs.append(self.operations_tab)
         tabs.append(self._tab("Журнал", "journal"))
         self.selection_tab = self._tab("Выделение", "selection")
-        self.selection_tab.set_visible(False)
         tabs.append(self.selection_tab)
         header.set_start_widget(tabs)
 
@@ -167,23 +163,8 @@ class BottomPanel:
         return tab
 
     def _select(self, view: str) -> None:
-        if view == "selection" and not self._selection_visible:
-            return
-
-        self._show_view(view)
-        if not self._open:
-            # Choosing a tab is a request for its content, not just a label:
-            # a collapsed panel opens instead of switching invisibly.
-            self._set_open(True)
-        if self._view == "journal":
-            self._journal_panel.activate()
-
-    def _show_view(self, view: str) -> None:
-        """Switch the active tab and the stack without touching panel state."""
         if view != self._view:
             self._view = view
-            if view != "selection":
-                self._fallback_view = view
             for key, button in self.tab_buttons.items():
                 if key == view:
                     button.add_css_class("is-active")
@@ -191,27 +172,24 @@ class BottomPanel:
                     button.remove_css_class("is-active")
             self.stack.set_visible_child_name(view)
 
-        self._sync_actions()
+        if not self._open:
+            # Choosing a tab is a request for its content, not just a label:
+            # a collapsed panel opens instead of switching invisibly.
+            self._set_open(True)
+        else:
+            self._sync_actions()
+        if self._view == "journal":
+            self._journal_panel.activate()
 
-    def show_selection(self, count: int) -> None:
-        """Mirror the active tab's selection: the tab exists from three objects.
+    def update_selection(self, count: int) -> None:
+        """Reference the selection size in the tab label; the tab stays.
 
-        One or two selected objects are read from the listing itself; a larger
-        set is worth a list of its own. Hiding the tab the user is on returns
-        to the last permanent tab, without opening a collapsed panel.
+        The label carries the count the list shows, from two objects; below
+        that the tab is still there and explains what it is for.
         """
-        visible = count >= VISIBLE_FROM
-        self.selection_tab.set_visible(visible)
-        text = f"Выделение ({count})" if visible else "Выделение"
+        text = f"Выделение ({count})" if count >= LIST_FROM else "Выделение"
         if self.selection_tab.get_label() != text:
             self.selection_tab.set_label(text)
-
-        if visible == self._selection_visible:
-            return
-
-        self._selection_visible = visible
-        if not visible and self._view == "selection":
-            self._show_view(self._fallback_view)
 
     def _toggle_panel(self) -> None:
         self._set_open(not self._open)

@@ -1,16 +1,16 @@
 """The bottom panel's «Выделение» tab: the active tab's selected objects.
 
-The tab exists only while more than two objects are selected: one or two are
-read from the listing itself, and a permanent tab would take header space for a
-list that is almost always empty. The order is the panel's own session state —
-the listing's sort key and direction describe the listing, while the selection
-list is read on its own — and the default is name, ascending. The list
-virtualises through ``Gtk.ListView``, because ``Ctrl+A`` in a large directory
-selects thousands of objects.
+The tab is permanent, like «Операции» and «Журнал», and lists the selected
+objects from two of them: a single object is read from the listing itself, and
+below two the tab says so instead of holding one row. The order is the panel's
+own session state — the listing's sort key and direction describe the listing,
+while the selection list is read on its own — and the default is name,
+ascending. The list virtualises through ``Gtk.ListView``, because ``Ctrl+A`` in
+a large directory selects thousands of objects.
 
-Rows are the model's ``Entry`` records formatted like listing rows. The panel
-does not use the views' ``ListingItem`` cache, so it shows the same list in all
-three modes and after a mode switch.
+Rows come from the model's ``Entry`` records: the selection keeps paths the
+listing hides (a collapsed group, «Скрытые файлы» off), and the list shows
+them, so it is the same in all three modes and after a mode switch.
 """
 
 from __future__ import annotations
@@ -29,38 +29,40 @@ from .glyph import adapt_icon, icon, texture  # noqa: E402
 from .size import px  # noqa: E402
 from .views.format import format_date, format_size  # noqa: E402
 from .views.item import ListingItem  # noqa: E402
-from .widgets import (  # noqa: E402
-    dismiss_on_outside_click,
-    hbox,
-    icon_button,
-    label,
-    vbox,
-)
+from .widgets import dismiss_on_outside_click, hbox, label, vbox  # noqa: E402
 
-# «более 2х выделенных»: the third selected object brings the tab in.
-VISIBLE_FROM = 3
+# «от двух выделенных»: below this the tab explains what it is for.
+LIST_FROM = 2
 
-_SORT_OPTIONS: tuple[tuple[SortKey, str], ...] = (
+_KEY_OPTIONS: tuple[tuple[SortKey, str], ...] = (
     (SortKey.NAME, "Имя"),
     (SortKey.SIZE, "Размер"),
     (SortKey.MTIME, "Изменён"),
 )
-_SORT_LABELS = dict(_SORT_OPTIONS)
+_DIRECTION_OPTIONS: tuple[tuple[bool, str], ...] = (
+    (False, "По возрастанию"),
+    (True, "По убыванию"),
+)
+_KEY_LABELS = dict(_KEY_OPTIONS)
+_DIRECTION_LABELS = dict(_DIRECTION_OPTIONS)
 
 
 class _SortMenu(Gtk.MenuButton):
-    """Which key orders the selected objects; the direction is a separate toggle.
+    """Key and direction of the list's order, in one menu.
 
-    The caption names the current key, so the order never depends on a colour
-    or a glyph; the popover holds the three radio choices, listing the same
-    words the «Вид» panel uses.
+    The caption carries both in words — «Имя · по возрастанию» — so the order
+    never depends on a colour or on an arrow glyph; the popover holds the three
+    keys and the two directions as radio rows, the same words the «Вид» panel
+    uses. One control keeps the bottom header to one field per tab.
     """
 
-    def __init__(self, on_change: Callable[[SortKey], None]) -> None:
+    def __init__(self, on_change: Callable[[SortKey, bool], None]) -> None:
         super().__init__()
         self._on_change = on_change
         self._key = SortKey.NAME
-        self._buttons: dict[SortKey, Gtk.CheckButton] = {}
+        self._reverse = False
+        self._key_buttons: dict[SortKey, Gtk.CheckButton] = {}
+        self._direction_buttons: dict[bool, Gtk.CheckButton] = {}
         self._syncing = False
 
         self._caption = Gtk.Label()
@@ -84,16 +86,31 @@ class _SortMenu(Gtk.MenuButton):
         rows.set_margin_end(px(8))
         rows.set_margin_top(px(6))
         rows.set_margin_bottom(px(6))
-        group: Gtk.CheckButton | None = None
-        for key, text in _SORT_OPTIONS:
+
+        key_group: Gtk.CheckButton | None = None
+        for key, text in _KEY_OPTIONS:
             button = Gtk.CheckButton(label=text)
             button.add_css_class("volna-check")
-            if group is None:
-                group = button
+            if key_group is None:
+                key_group = button
             else:
-                button.set_group(group)
-            button.connect("toggled", self._on_toggled, key)
-            self._buttons[key] = button
+                button.set_group(key_group)
+            button.connect("toggled", self._on_key_toggled, key)
+            self._key_buttons[key] = button
+            rows.append(button)
+
+        rows.append(self._separator())
+
+        direction_group: Gtk.CheckButton | None = None
+        for reverse, text in _DIRECTION_OPTIONS:
+            button = Gtk.CheckButton(label=text)
+            button.add_css_class("volna-check")
+            if direction_group is None:
+                direction_group = button
+            else:
+                button.set_group(direction_group)
+            button.connect("toggled", self._on_direction_toggled, reverse)
+            self._direction_buttons[reverse] = button
             rows.append(button)
 
         popover.set_child(rows)
@@ -105,29 +122,52 @@ class _SortMenu(Gtk.MenuButton):
     def key(self) -> SortKey:
         return self._key
 
-    def set_key(self, key: SortKey) -> None:
+    @property
+    def reverse(self) -> bool:
+        return self._reverse
+
+    def set_sort(self, key: SortKey, reverse: bool) -> None:
         self._key = key
+        self._reverse = reverse
         self._sync()
 
+    @staticmethod
+    def _separator() -> Gtk.Box:
+        separator = Gtk.Box()
+        separator.add_css_class("volna-menu-sep")
+        separator.set_size_request(-1, 1)
+        return separator
+
     def _sync(self) -> None:
-        caption = _SORT_LABELS[self._key]
+        direction = _DIRECTION_LABELS[self._reverse].lower()
+        caption = f"{_KEY_LABELS[self._key]} · {direction}"
         self._caption.set_text(caption)
         tooltip = f"Сортировка выделенных: {caption}"
         self.set_tooltip_text(tooltip)
         self.update_property([Gtk.AccessibleProperty.LABEL], [tooltip])
 
         self._syncing = True
-        for key, button in self._buttons.items():
+        for key, button in self._key_buttons.items():
             button.set_active(key is self._key)
+        for reverse, button in self._direction_buttons.items():
+            button.set_active(reverse is self._reverse)
         self._syncing = False
 
-    def _on_toggled(self, button: Gtk.CheckButton, key: SortKey) -> None:
+    def _on_key_toggled(self, button: Gtk.CheckButton, key: SortKey) -> None:
         if self._syncing or not button.get_active() or key is self._key:
             return
 
         self._key = key
         self._sync()
-        self._on_change(key)
+        self._on_change(self._key, self._reverse)
+
+    def _on_direction_toggled(self, button: Gtk.CheckButton, reverse: bool) -> None:
+        if self._syncing or not button.get_active() or reverse is self._reverse:
+            return
+
+        self._reverse = reverse
+        self._sync()
+        self._on_change(self._key, self._reverse)
 
 
 class SelectionPanel:
@@ -153,25 +193,23 @@ class SelectionPanel:
         # bottom window take height from the listing (same as «Операции»).
         self._scroller.set_child(self._view)
         self._scroller.add_css_class("volna-sel-scroll")
-        self.widget = self._scroller
 
-        self._sort_menu = _SortMenu(self._set_key)
-        self._direction = icon_button(
-            "up",
-            "Сортировать по убыванию",
-            self._toggle_direction,
-            size=px(26),
-            icon_size=px(16),
-            extra_class="volna-sel-direction",
-        )
-        self._direction.set_valign(Gtk.Align.CENTER)
+        self._empty = label("Выделите два объекта или больше", "volna-sel-empty")
+        self._empty.set_halign(Gtk.Align.CENTER)
+        self._empty.set_valign(Gtk.Align.CENTER)
+        self._empty.set_hexpand(True)
 
+        self._content = Gtk.Stack()
+        self._content.add_named(self._scroller, "list")
+        self._content.add_named(self._empty, "empty")
+        self._content.set_visible_child_name("empty")
+        self.widget = self._content
+
+        self._sort_menu = _SortMenu(self._on_sort_changed)
         self._controls = hbox(px(6))
         self._controls.add_css_class("volna-sel-controls")
         self._controls.set_valign(Gtk.Align.CENTER)
         self._controls.append(self._sort_menu)
-        self._controls.append(self._direction)
-        self._sync_direction()
 
     @property
     def controls(self) -> Gtk.Box:
@@ -188,7 +226,7 @@ class SelectionPanel:
 
     @property
     def rows(self) -> tuple[ListingItem, ...]:
-        """The rows in display order; what the user reads top to bottom."""
+        """The rows in display order; empty while the list is not shown."""
         return tuple(
             item
             for item in (
@@ -199,11 +237,18 @@ class SelectionPanel:
         )
 
     def update(self, entries: Sequence[Entry]) -> None:
-        """Show ``entries`` in the panel's own order."""
+        """Show ``entries`` in the panel's own order, from two of them."""
         self._entries = tuple(entries)
+        shown = len(self._entries) >= LIST_FROM
+        self._content.set_visible_child_name("list" if shown else "empty")
         self._rebuild()
 
     def _rebuild(self) -> None:
+        if len(self._entries) < LIST_FROM:
+            if self._rows.get_n_items():
+                self._rows.splice(0, self._rows.get_n_items(), [])
+            return
+
         # A flat list of the selected objects: folders are not hoisted, the
         # chosen key decides where they land. A folder shows no size, so the
         # st_size of its inode must not decide its place among the files: it
@@ -216,26 +261,10 @@ class SelectionPanel:
         items = [_row_item(entry) for entry in ordered]
         self._rows.splice(0, self._rows.get_n_items(), items)
 
-    def _set_key(self, key: SortKey) -> None:
-        if key is self._key:
-            return
-
+    def _on_sort_changed(self, key: SortKey, reverse: bool) -> None:
         self._key = key
+        self._reverse = reverse
         self._rebuild()
-
-    def _toggle_direction(self) -> None:
-        self._reverse = not self._reverse
-        self._sync_direction()
-        self._rebuild()
-
-    def _sync_direction(self) -> None:
-        glyph = "down" if self._reverse else "up"
-        text = (
-            "Сортировать по возрастанию" if self._reverse else "Сортировать по убыванию"
-        )
-        self._direction.set_child(icon(glyph, px(16)))
-        self._direction.set_tooltip_text(text)
-        self._direction.update_property([Gtk.AccessibleProperty.LABEL], [text])
 
     # -- rows -------------------------------------------------------------
 

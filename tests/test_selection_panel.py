@@ -1,10 +1,12 @@
-"""The bottom panel's «Выделение» tab: selected objects, sorted, from three.
+"""The bottom panel's «Выделение» tab: selected objects, sorted, from two.
 
-The tab is contextual: it appears in the bottom header when the active tab has
-more than two selected objects, lists them (folders included) in the panel's
-own order and leaves when the set shrinks or the tab changes. The order is the
-panel's session state — name ascending by default, with a key menu and a
-direction toggle in the header — and it does not follow the listing's sort.
+The tab is permanent, like «Операции» and «Журнал»: it lists the active tab's
+selected objects from two of them (folders included) in the panel's own order
+and explains itself below that. The order is the panel's session state — name
+ascending by default, with a menu carrying the key and the direction in words
+— and it does not follow the listing's sort. Hiding entries from the listing
+(«Скрытые файлы» off, a collapsed group) keeps them selected and keeps them in
+this list; the filter and a vanished object take a path out.
 
 GTK and ``volna`` modules are imported inside the tests: importing them at
 module level would initialise GDK before the session Xvfb fixture sets DISPLAY
@@ -74,6 +76,7 @@ def _files(root: Path, *, sizes: dict[str, int] | None = None) -> Path:
         size = (sizes or {}).get(name, 1)
         (root / name).write_bytes(b"x" * size)
     (root / "Папка").mkdir()
+    (root / ".hidden").write_text("x", encoding="utf-8")
     return root
 
 
@@ -106,7 +109,10 @@ def _await_listing(window: object, root: Path) -> bool:
     from volna.core import ScanState
 
     tab = window._active_tab
-    expected = {_title(root, name) for name in _all_names()}
+    names = (
+        _all_names() + (".hidden",) if tab.view_settings.show_hidden else _all_names()
+    )
+    expected = {_title(root, name) for name in names}
 
     return _pump_until(
         lambda: (
@@ -190,6 +196,10 @@ def _selection_tab(window: object):
     return window._bottom.tab_buttons["selection"]
 
 
+def _page(window: object) -> str:
+    return window._selection_panel.widget.get_visible_child_name()
+
+
 def _sort_option(window: object, text: str):
     menu = window._selection_panel._sort_menu
     for button in _by_class(menu.get_popover(), "volna-check"):
@@ -198,15 +208,21 @@ def _sort_option(window: object, text: str):
     raise AssertionError(f"no sort option {text!r}")
 
 
+def _sort_caption(window: object) -> str:
+    labels = _by_class(window._selection_panel.controls, "volna-sel-sort-caption")
+    assert labels, "the sort control has no caption"
+    return labels[0].get_text()
+
+
 def _click_tab(window: object, name: str) -> None:
     window._bottom.tab_buttons[name].emit("clicked")
     _pump()
 
 
-# -- the tab's presence -------------------------------------------------------
+# -- the tab and its threshold ------------------------------------------------
 
 
-def test_the_tab_waits_for_the_third_selected_object(
+def test_the_tab_is_always_there_and_lists_from_two(
     gtk_display, tmp_path: Path
 ) -> None:
     _files(tmp_path)
@@ -214,62 +230,31 @@ def test_the_tab_waits_for_the_third_selected_object(
     try:
         assert _await_listing(window, tmp_path)
         tab = _selection_tab(window)
-        assert not tab.get_visible(), "the tab is there with nothing selected"
+        assert tab.get_visible(), "the tab is hidden"
+        assert tab.get_label() == "Выделение"
+        assert _page(window) == "empty", "an empty selection shows a list"
+        assert _rows(window) == []
 
         _select(window, "alpha.txt")
-        assert not tab.get_visible()
+        assert tab.get_label() == "Выделение"
+        assert _page(window) == "empty", "one object is read from the listing"
+
         _select(window, "alpha.txt", "beta.txt")
-        assert not tab.get_visible()
+        assert tab.get_label() == "Выделение (2)"
+        assert _page(window) == "list"
+        assert _rows(window) == ["alpha.txt", "beta.txt"]
 
         _select(window, "alpha.txt", "beta.txt", "gamma.txt")
-        assert tab.get_visible(), "three selected objects do not bring the tab in"
         assert tab.get_label() == "Выделение (3)"
+        assert len(_rows(window)) == 3
 
         _click_tab(window, "selection")
         assert window._bottom.stack.get_visible_child_name() == "selection"
-
-        _select(window, "alpha.txt", "beta.txt", "gamma.txt", "delta.txt")
-        assert tab.get_label() == "Выделение (4)"
-        assert len(_rows(window)) == 4
     finally:
         _close(window)
 
 
-def test_the_tab_hides_when_the_selection_shrinks(gtk_display, tmp_path: Path) -> None:
-    _files(tmp_path)
-    window = _window(tmp_path)
-    try:
-        assert _await_listing(window, tmp_path)
-        _select(window, *_all_names())
-        tab = _selection_tab(window)
-        assert tab.get_visible()
-        _click_tab(window, "selection")
-
-        # One object off: still a list of three.
-        _press(
-            window._active_tab._views[window._active_tab.view_mode],
-            _title(tmp_path, "alpha.txt"),
-            ctrl=True,
-        )
-        _pump(0.05)
-        assert tab.get_visible()
-        assert tab.get_label() == "Выделение (4)"
-
-        for name in ("beta.txt", "gamma.txt", "delta.txt"):
-            _press(
-                window._active_tab._views[window._active_tab.view_mode],
-                _title(tmp_path, name),
-                ctrl=True,
-            )
-        _pump(0.05)
-        assert not tab.get_visible(), "two selected objects still show the tab"
-        assert window._bottom.stack.get_visible_child_name() == "ops"
-        assert tab.get_label() == "Выделение"
-    finally:
-        _close(window)
-
-
-def test_a_collapsed_panel_stays_collapsed_when_the_tab_hides(
+def test_the_list_empties_when_the_selection_drops_below_two(
     gtk_display, tmp_path: Path
 ) -> None:
     _files(tmp_path)
@@ -277,45 +262,68 @@ def test_a_collapsed_panel_stays_collapsed_when_the_tab_hides(
     try:
         assert _await_listing(window, tmp_path)
         _select(window, *_all_names())
+        tab = _selection_tab(window)
         _click_tab(window, "selection")
-
-        window._bottom.toggle.emit("clicked")
-        _pump()
-        assert not window._bottom.open
+        assert tab.get_label() == "Выделение (5)"
 
         view = window._active_tab._views[window._active_tab.view_mode]
         for name in ("alpha.txt", "beta.txt", "gamma.txt"):
             _press(view, _title(tmp_path, name), ctrl=True)
         _pump(0.05)
+        assert tab.get_label() == "Выделение (2)"
+        assert _rows(window) == ["delta.txt", "Папка"]
 
-        assert not _selection_tab(window).get_visible()
-        assert window._bottom.stack.get_visible_child_name() == "ops"
-        assert not window._bottom.open, "hiding the tab opened the panel"
+        _press(view, _title(tmp_path, "delta.txt"), ctrl=True)
+        _pump(0.05)
+        assert tab.get_visible(), "the tab left the header"
+        assert tab.get_label() == "Выделение"
+        assert _page(window) == "empty"
+        assert _rows(window) == []
+        assert window._bottom.stack.get_visible_child_name() == "selection"
     finally:
         _close(window)
 
 
-def test_a_copy_of_the_selection_follows_the_active_tab(
+def test_choosing_the_selection_tab_opens_a_collapsed_panel(
     gtk_display, tmp_path: Path
 ) -> None:
     _files(tmp_path)
     window = _window(tmp_path)
     try:
         assert _await_listing(window, tmp_path)
+        window._bottom.toggle.emit("clicked")
+        _pump()
+        assert not window._bottom.open
+
+        _click_tab(window, "selection")
+        assert window._bottom.open
+        assert window._bottom.stack.get_visible_child_name() == "selection"
+    finally:
+        _close(window)
+
+
+def test_the_list_follows_the_active_tab(gtk_display, tmp_path: Path) -> None:
+    _files(tmp_path)
+    window = _window(tmp_path)
+    try:
+        assert _await_listing(window, tmp_path)
         first = window._active_tab
-        _select(window, "alpha.txt", "beta.txt", "gamma.txt")
+        _select(window, "alpha.txt", "beta.txt")
         tab = _selection_tab(window)
-        assert tab.get_visible()
-        assert tab.get_label() == "Выделение (3)"
+        assert tab.get_label() == "Выделение (2)"
+        assert _rows(window) == ["alpha.txt", "beta.txt"]
 
         window.activate_action("win.new-tab", None)
         assert _pump_until(lambda: window._active_tab is not first)
-        assert not tab.get_visible(), "the new tab inherited the other's selection"
+        assert _pump_until(lambda: _page(window) == "empty")
+        assert tab.get_visible()
+        assert tab.get_label() == "Выделение"
+        assert _rows(window) == []
 
         window._activate(first)
         _pump()
-        assert tab.get_visible()
-        assert _rows(window) == ["alpha.txt", "beta.txt", "gamma.txt"]
+        assert tab.get_label() == "Выделение (2)"
+        assert _rows(window) == ["alpha.txt", "beta.txt"]
     finally:
         _close(window)
 
@@ -332,8 +340,8 @@ def test_rows_are_all_selected_objects_in_name_order(
         assert _await_listing(window, tmp_path)
         _select(window, *_all_names())
 
-        rows = window._selection_panel.rows
         panel = window._selection_panel
+        rows = panel.rows
         assert [item.name for item in rows] == sorted(_all_names(), key=str.casefold)
         folder = next(item for item in rows if item.name == "Папка")
         assert folder.size_text == "—", "a folder has no size in the list"
@@ -387,7 +395,7 @@ def test_the_list_is_sorted_by_size_with_valueless_rows_last(
             "Папка",
         ], "a folder has no size, so it goes last"
 
-        panel._direction.emit("clicked")
+        _sort_option(window, "По убыванию").set_active(True)
         _pump()
         assert panel.reverse
         assert _rows(window) == [
@@ -432,6 +440,27 @@ def test_the_list_is_sorted_by_change_time(gtk_display, tmp_path: Path) -> None:
         _close(window)
 
 
+def test_the_menu_names_the_chosen_order_in_words(gtk_display, tmp_path: Path) -> None:
+    """No arrow glyph for the direction: the caption says it in words."""
+    _files(tmp_path)
+    window = _window(tmp_path)
+    try:
+        assert _await_listing(window, tmp_path)
+        _select(window, "alpha.txt", "beta.txt")
+        assert _sort_caption(window) == "Имя · по возрастанию"
+
+        _sort_option(window, "Размер").set_active(True)
+        _sort_option(window, "По убыванию").set_active(True)
+        _pump()
+        assert _sort_caption(window) == "Размер · по убыванию"
+
+        _sort_option(window, "По возрастанию").set_active(True)
+        _pump()
+        assert _sort_caption(window) == "Размер · по возрастанию"
+    finally:
+        _close(window)
+
+
 def test_a_filtered_out_object_leaves_the_list(gtk_display, tmp_path: Path) -> None:
     _files(tmp_path)
     window = _window(tmp_path)
@@ -453,22 +482,94 @@ def test_a_filtered_out_object_leaves_the_list(gtk_display, tmp_path: Path) -> N
         _close(window)
 
 
-def test_navigating_away_hides_the_tab(gtk_display, tmp_path: Path) -> None:
+def test_hidden_files_stay_selected_and_in_the_list(
+    gtk_display, tmp_path: Path
+) -> None:
+    """«Скрытые файлы» off hides entries from the listing, not from the set."""
+    _files(tmp_path)
+    window = _window(tmp_path)
+    try:
+        tab = window._active_tab
+        tab.update_view_settings(show_hidden=True)
+        assert _await_listing(window, tmp_path)
+        _select(window, "alpha.txt", "beta.txt", ".hidden")
+        assert _selection_tab(window).get_label() == "Выделение (3)"
+        assert ".hidden" in _rows(window)
+
+        tab.update_view_settings(show_hidden=False)
+        assert _pump_until(
+            lambda: _title(tmp_path, ".hidden") not in tab.visible_paths()
+        )
+        _pump(0.2)
+        assert tab.selected_paths == frozenset(
+            {
+                _title(tmp_path, "alpha.txt"),
+                _title(tmp_path, "beta.txt"),
+                _title(tmp_path, ".hidden"),
+            }
+        )
+        assert ".hidden" in _rows(window), "hiding the file removed it from the list"
+        assert _selection_tab(window).get_label() == "Выделение (3)"
+
+        tab.update_view_settings(show_hidden=True)
+        assert _pump_until(lambda: _title(tmp_path, ".hidden") in tab.visible_paths())
+        assert ".hidden" in _rows(window)
+    finally:
+        _close(window)
+
+
+def test_a_collapsed_group_keeps_its_objects_in_the_list(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.display import Grouping, ViewMode
+    from volna.display.grouping import DateGrouping
+
+    _files(tmp_path)
+    window = _window(tmp_path)
+    try:
+        tab = window._active_tab
+        tab.update_view_settings(view_mode=ViewMode.ICONS, grouping=Grouping.DATE)
+        assert _await_listing(window, tmp_path)
+        _select(window, "alpha.txt", "beta.txt", "gamma.txt")
+        assert _selection_tab(window).get_label() == "Выделение (3)"
+
+        groups = DateGrouping().groups(tab._filtered_entries(), now=time.time())
+        group = next(entry for entry in groups if entry.entries and entry.key)
+        tab._collapsed_groups.add(group.key)
+        tab._schedule_refresh()
+        assert _pump_until(lambda: tab._active_view._rows.get_n_items() > 0)
+        _pump(0.2)
+
+        assert tab.selected_paths == frozenset(
+            {
+                _title(tmp_path, "alpha.txt"),
+                _title(tmp_path, "beta.txt"),
+                _title(tmp_path, "gamma.txt"),
+            }
+        )
+        assert len(_rows(window)) == 3
+        assert _selection_tab(window).get_label() == "Выделение (3)"
+    finally:
+        _close(window)
+
+
+def test_navigating_away_empties_the_list(gtk_display, tmp_path: Path) -> None:
     _files(tmp_path)
     window = _window(tmp_path)
     try:
         assert _await_listing(window, tmp_path)
         _select(window, "alpha.txt", "beta.txt", "gamma.txt")
         _click_tab(window, "selection")
-        assert _selection_tab(window).get_visible()
+        assert _rows(window)
 
         sub = tmp_path / "sub"
         sub.mkdir()
         window._active_tab.navigate(sub)
-        _pump(0.1)
-
-        assert not _selection_tab(window).get_visible()
-        assert window._bottom.stack.get_visible_child_name() == "ops"
+        assert _pump_until(lambda: _page(window) == "empty")
+        assert _rows(window) == []
+        assert _selection_tab(window).get_visible()
+        assert _selection_tab(window).get_label() == "Выделение"
+        assert window._bottom.stack.get_visible_child_name() == "selection"
     finally:
         _close(window)
 
@@ -514,7 +615,7 @@ def test_the_sort_choice_survives_a_new_selection(gtk_display, tmp_path: Path) -
         assert _await_listing(window, tmp_path)
         _select(window, "alpha.txt", "beta.txt", "gamma.txt")
         _sort_option(window, "Размер").set_active(True)
-        window._selection_panel._direction.emit("clicked")
+        _sort_option(window, "По убыванию").set_active(True)
         _pump()
         assert _rows(window) == ["beta.txt", "gamma.txt", "alpha.txt"]
 

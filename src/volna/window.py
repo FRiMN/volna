@@ -1314,7 +1314,7 @@ class MainWindow(Gtk.ApplicationWindow):
         tab = self._active_tab
         entries = tuple(tab.selected_entries()) if tab is not None else ()
         self._selection_panel.update(entries)
-        self._bottom.show_selection(len(entries))
+        self._bottom.update_selection(len(entries))
 
     def _sync_filter_controls(self, tab: DirectoryTab) -> None:
         """Mirror the tab's query into the toolbar after a switch or navigation."""

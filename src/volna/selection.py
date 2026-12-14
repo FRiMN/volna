@@ -100,11 +100,12 @@ class Selection:
     def retained(self, available: Iterable[str]) -> Selection:
         """The part of the set the directory still has, for a re-render.
 
-        A path hidden by the filter or gone from the directory leaves for good:
-        the same rule must not put it back when it becomes available again
+        A path gone from the directory leaves for good: the same rule must not
+        put it back when it becomes available again
         (design/spec/05-interactions.md §12). What the listing merely hides —
-        «Скрытые файлы» off, a collapsed group — stays available and stays
-        selected (design/decisions/view/selection-keeps-hidden.md).
+        the filter, «Скрытые файлы» off, a collapsed group — is still in the
+        directory and stays selected
+        (design/decisions/view/selection-keeps-filtered.md).
         """
         known = frozenset(available)
         paths = self.paths & known

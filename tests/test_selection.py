@@ -125,16 +125,14 @@ def test_an_empty_click_clears_the_set_and_the_anchor() -> None:
     assert selection.current is None
 
 
-def test_pruning_drops_hidden_paths_and_never_brings_them_back() -> None:
-    """A path the filter hides leaves the set; clearing the filter keeps it out."""
+def test_pruning_drops_paths_gone_from_the_directory_for_good() -> None:
+    """A path the directory no longer has leaves the set and never comes back."""
     selection = Selection().clicked("/d/a").toggled("/d/b").toggled("/d/c")
 
-    visible = selection.retained({"/d/a", "/d/c"})
+    kept = selection.retained({"/d/a", "/d/c"})
 
-    assert visible.paths == frozenset({"/d/a", "/d/c"})
-    assert visible.retained({"/d/a", "/d/b", "/d/c"}).paths == frozenset(
-        {"/d/a", "/d/c"}
-    )
+    assert kept.paths == frozenset({"/d/a", "/d/c"})
+    assert kept.retained({"/d/a", "/d/b", "/d/c"}).paths == frozenset({"/d/a", "/d/c"})
 
 
 def test_pruning_keeps_an_anchor_that_is_visible_but_not_selected() -> None:
@@ -729,28 +727,43 @@ def test_navigating_clears_the_selection(gtk_display, tmp_path: Path) -> None:
         _close(window)
 
 
-def test_a_filtered_out_path_leaves_the_selection_for_good(
+def test_the_filter_hides_rows_without_unselecting_them(
     gtk_display, tmp_path: Path
 ) -> None:
+    """A query narrows the listing; it is not a change to the set.
+
+    A filtered-out path stays selected and stays in selected_entries() and
+    selected_items(); clearing the query brings its outline back, because the
+    set never lost it (design/decisions/view/selection-keeps-filtered.md).
+    """
     _files(tmp_path)
     window = _window(tmp_path)
     try:
         assert _await_listing(window, tmp_path)
         tab = window._active_tab
-        _press(tab._views[tab.view_mode], _title(tmp_path, "alpha.txt"))
-        _press(tab._views[tab.view_mode], _title(tmp_path, "beta.txt"), ctrl=True)
+        view = tab._views[tab.view_mode]
+        alpha, beta = _title(tmp_path, "alpha.txt"), _title(tmp_path, "beta.txt")
+        _press(view, alpha)
+        _press(view, beta, ctrl=True)
         _pump()
-        assert len(tab.selected_paths) == 2
+        assert tab.selected_paths == frozenset({alpha, beta})
 
         tab.set_filter(text="alp")
-        assert _pump_until(
-            lambda: tab.selected_paths == frozenset({_title(tmp_path, "alpha.txt")})
-        )
+        assert _pump_until(lambda: tab.visible_paths() == (alpha,))
+        _pump(0.2)
+        assert tab.selected_paths == frozenset({alpha, beta})
+        assert {entry.path for entry in tab.selected_entries()} == {alpha, beta}
+        assert {item.path for item in tab.selected_items()} == {alpha, beta}
+        assert _painted(view, alpha)
 
         tab.set_filter(text="")
-        assert _pump_until(
-            lambda: tab.selected_paths == frozenset({_title(tmp_path, "alpha.txt")})
+        assert _pump_until(lambda: len(tab.visible_paths()) == 3)
+        assert tab.selected_paths == frozenset({alpha, beta})
+        assert _await_painted(view, beta), "the fill did not come back with the row"
+        assert _painted(view, beta, "volna-current"), (
+            "the current mark did not come back with the row"
         )
+        assert _painted(view, alpha)
     finally:
         _close(window)
 
@@ -897,17 +910,17 @@ def test_ctrl_a_selects_every_visible_item(gtk_display, tmp_path: Path) -> None:
         _pump()
         assert tab.selected_paths == frozenset(expected)
 
-        # The filter narrows both the listing and, on the next press, the set:
-        # the paths it hides left the selection when it was applied.
+        # The filter narrows the listing but keeps the set; Ctrl+A then takes
+        # what the query shows, which is how a filtered set is narrowed.
+        gamma = _title(tmp_path, "gamma.txt")
         tab.set_filter(text="gam")
-        assert _pump_until(
-            lambda: tab.visible_paths() == (_title(tmp_path, "gamma.txt"),)
-        )
-        assert tab.selected_paths == frozenset({_title(tmp_path, "gamma.txt")})
+        assert _pump_until(lambda: tab.visible_paths() == (gamma,))
+        _pump(0.2)
+        assert tab.selected_paths == frozenset(expected), "the filter changed the set"
 
         tab.select_all()
         _pump()
-        assert tab.selected_paths == frozenset({_title(tmp_path, "gamma.txt")})
+        assert tab.selected_paths == frozenset({gamma})
     finally:
         _close(window)
 

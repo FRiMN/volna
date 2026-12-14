@@ -348,9 +348,9 @@ class DirectoryTab:
     def selected_entries(self) -> tuple[Entry, ...]:
         """The selected objects as model entries, in the listing's order.
 
-        Read from every loaded entry, not from what the listing shows: hiding
-        entries from view does not unselect them. The bottom panel's
-        «Выделение» sorts them on its own.
+        Read from every loaded entry, not from what the listing shows: the
+        filter, «Скрытые файлы» and a collapsed group hide rows without
+        unselecting them. The bottom panel's «Выделение» sorts them on its own.
         """
         selected = self._selection.paths
         if not selected:
@@ -1277,21 +1277,17 @@ class DirectoryTab:
         )
 
     def _retain_selection(self) -> bool:
-        """Drop the paths the directory no longer has or the filter hides.
+        """Drop the paths the directory no longer has.
 
-        Hiding entries from the listing is a view choice: «Скрытые файлы» off
-        and a collapsed group must not unselect what they hide, so the set is
-        kept against every loaded entry that matches the query — not against
-        the rows a mode happens to show. A path that left the directory or was
-        hidden by the query leaves for good; showing it again must not bring it
-        back (design/spec/05-interactions.md §12,
-        design/decisions/view/selection-keeps-hidden.md).
+        Hiding entries from the listing is a view choice: the filter, «Скрытые
+        файлы» off and a collapsed group must not unselect what they hide, so
+        the set is kept against every loaded entry — not against the rows a
+        mode happens to show. Only a path that left the directory leaves for
+        good; showing it again must not bring it back
+        (design/spec/05-interactions.md §12,
+        design/decisions/view/selection-keeps-filtered.md).
         """
-        available = {
-            entry.path
-            for entry in self.model.all_entries()
-            if not self._filter.active or self._filter.matches(entry.name)
-        }
+        available = {entry.path for entry in self.model.all_entries()}
         before = self._selection
         self._selection = self._selection.retained(available)
         return self._selection != before

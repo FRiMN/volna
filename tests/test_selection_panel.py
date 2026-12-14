@@ -514,23 +514,34 @@ def test_the_menu_names_the_chosen_order_in_words(gtk_display, tmp_path: Path) -
         _close(window)
 
 
-def test_a_filtered_out_object_leaves_the_list(gtk_display, tmp_path: Path) -> None:
+def test_the_filter_leaves_the_list_and_the_count_alone(
+    gtk_display, tmp_path: Path
+) -> None:
+    """A query hides rows in the listing; the set and this list stay whole."""
     _files(tmp_path)
     window = _window(tmp_path)
     try:
         assert _await_listing(window, tmp_path)
+        tab = window._active_tab
         _select(window, *_all_names())
         assert len(_rows(window)) == 5
 
         # «a» matches alpha, beta, gamma and delta, but not «Папка».
-        window._active_tab.set_filter(text="a")
-        assert _pump_until(lambda: len(_rows(window)) == 4)
-        assert _selection_tab(window).get_label() == "Выделение (4)"
-        assert "Папка" not in _rows(window)
+        tab.set_filter(text="a")
+        assert _pump_until(lambda: len(tab.visible_paths()) == 4)
+        _pump(0.2)
 
-        window._active_tab.set_filter(text="")
-        assert _pump_until(lambda: len(_rows(window)) == 4)
-        assert "Папка" not in _rows(window), "a hidden object came back to the list"
+        assert tab.selected_paths == frozenset(
+            _title(tmp_path, name) for name in _all_names()
+        )
+        assert len(_rows(window)) == 5
+        assert "Папка" in _rows(window), "the filter removed an object from the list"
+        assert _selection_tab(window).get_label() == "Выделение (5)"
+
+        tab.set_filter(text="")
+        assert _pump_until(lambda: len(tab.visible_paths()) == 5)
+        assert len(_rows(window)) == 5
+        assert _selection_tab(window).get_label() == "Выделение (5)"
     finally:
         _close(window)
 

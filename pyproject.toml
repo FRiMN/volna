@@ -110,6 +110,7 @@ module = [
     "volna.files_panel",
     "volna.history.panel",
     "volna.journal_panel",
+    "volna.selection_panel",
     "volna.settings_window",
     "volna.trash.scan",
     "volna.trash.restore",

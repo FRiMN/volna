@@ -1297,6 +1297,56 @@ popover.volna-menu > contents {
   background-color: @volna_text_muted;
 }
 
+/* ---- selection (bottom panel, tab «Выделение») ----------------------- */
+.volna-sel-list {
+  background-color: transparent;
+}
+
+.volna-sel-row {
+  min-height: 1.7143em;
+  padding: 0 0.2857em;
+  border-radius: 4px;
+}
+
+.volna-sel-row:hover {
+  background-color: @volna_hover_subtle;
+}
+
+.volna-sel-name {
+  color: @volna_text_primary;
+  font-size: 1em;
+}
+
+.volna-sel-size,
+.volna-sel-date {
+  color: @volna_text_secondary;
+  font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;
+  font-size: 0.8571em;
+}
+
+/* The sort key menu: the same field-like shape as the journal's «Уровни»
+   control, because both sit in the bottom header next to each other. */
+.volna-sel-sort > button {
+  min-height: 1.8571em;
+  padding: 0 0.6429em;
+  background: transparent;
+  background-image: none;
+  border: 1px solid @volna_line;
+  border-radius: 4px;
+  box-shadow: none;
+  color: @volna_text_secondary;
+  font-size: 0.8571em;
+}
+
+.volna-sel-sort > button:hover {
+  background-color: @volna_hover;
+  color: @volna_text_primary;
+}
+
+.volna-sel-controls {
+  background: transparent;
+}
+
 /* ---- journal (bottom panel, tab «Журнал») ---------------------------- */
 .volna-journal {
   background-color: @volna_bg_canvas;

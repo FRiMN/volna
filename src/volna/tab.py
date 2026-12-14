@@ -95,6 +95,7 @@ class DirectoryTab:
         on_change: Callable[[DirectoryTab], None],
         on_navigate: Callable[[DirectoryTab], None],
         on_filter: Callable[[DirectoryTab], None] | None = None,
+        on_selection: Callable[[DirectoryTab], None] | None = None,
         view_settings: ViewSettings | None = None,
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
         column_widths: ColumnWidths | None = None,
@@ -149,6 +150,9 @@ class DirectoryTab:
         # Filter hits are reported separately: a re-render must not touch the
         # status bar, where a transient operation note may still be showing.
         self._on_filter = on_filter or (lambda _tab: None)
+        # The selection is this tab's session state; the window mirrors it into
+        # the bottom panel and pays attention only to the active tab.
+        self._on_selection = on_selection or (lambda _tab: None)
         # A tab does not know how to start a program itself; the window owns the
         # desktop integration and the status-bar feedback.
         self._on_file_activated = on_file_activated or (lambda _path, _directory: None)
@@ -349,6 +353,20 @@ class DirectoryTab:
 
         return tuple(items)
 
+    def selected_entries(self) -> tuple[Entry, ...]:
+        """The selected objects as model entries, in the listing's order.
+
+        The bottom panel's «Выделение» sorts them on its own: the listing order
+        is the views' business, while the selected set is read as a list.
+        """
+        selected = self._selection.paths
+        if not selected:
+            return ()
+
+        return tuple(
+            entry for entry in self._filtered_entries() if entry.path in selected
+        )
+
     def select_all(self) -> bool:
         """Select everything the listing shows; returns whether it changed."""
         if self._closed:
@@ -446,6 +464,7 @@ class DirectoryTab:
 
         self._selection = selection
         self._active_view.show_selection(selection.paths, selection.current)
+        self._on_selection(self)
 
     def set_filter(
         self,
@@ -1003,13 +1022,17 @@ class DirectoryTab:
         anchor = self._refresh_anchor
         self._refresh_anchor = None
         sections = self._sections()
-        self._retain_selection(sections)
+        pruned = self._retain_selection(sections)
         self._active_view.render(sections)
         self._active_view.show_selection(self._selection.paths, self._selection.current)
         self._update_empty_state()
         # The filter count is a property of this render; the window owns the
         # label, so it gets a notification that does not re-run the status bar.
         self._on_filter(self)
+        if pruned:
+            # The render dropped paths the listing no longer shows; whoever
+            # mirrors the selection (the bottom «Выделение» tab) must hear it.
+            self._on_selection(self)
         self._render_pending = False
         if anchor is not None and self._active:
             self._active_view.restore_reading_position(anchor)
@@ -1248,8 +1271,8 @@ class DirectoryTab:
             for group in groups
         )
 
-    def _retain_selection(self, sections: Sequence[Section]) -> None:
-        """Drop the paths the listing no longer shows.
+    def _retain_selection(self, sections: Sequence[Section]) -> bool:
+        """Drop the paths the listing no longer shows; True when any left.
 
         A path hidden by the filter, taken out of «Скрытые файлы», folded into
         a collapsed group or gone from the directory leaves the set for good —
@@ -1262,7 +1285,9 @@ class DirectoryTab:
             if not section.collapsed
             for item in section.items
         }
+        before = self._selection
         self._selection = self._selection.retained(visible)
+        return self._selection != before
 
     def _filtered_entries(self) -> list[Entry]:
         """The model's visible entries narrowed by the active query."""

@@ -178,6 +178,7 @@ class DirectoryTab:
                 on_context=self._on_item_context,
                 on_select=self._on_item_pressed,
                 on_clear_selection=self._on_blank_pressed,
+                on_band=self._on_band_selected,
                 thumbnails=thumbnails,
             )
             for mode, factory in VIEWS_BY_MODE.items()
@@ -426,6 +427,17 @@ class DirectoryTab:
             return
 
         self._set_selection(self._selection.cleared())
+
+    def _on_band_selected(self, paths: frozenset[str]) -> None:
+        """A rubber band reports what it covers, and that is the selection.
+
+        The drag updates on every pointer move, so the preview and the result
+        are the same state; Ctrl+drag starts from the painted set and adds.
+        """
+        if self._closed:
+            return
+
+        self._set_selection(self._selection.banded(paths))
 
     def _set_selection(self, selection: Selection) -> None:
         """Store the selection and paint it; nothing re-renders."""

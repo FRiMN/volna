@@ -43,6 +43,10 @@ _SCROLL_SETTLE_PX = 2.0
 SELECTED_CLASS = "volna-selected"
 CURRENT_CLASS = "volna-current"
 
+# The rubber band of a drag on empty space: the views paint the rectangle
+# above the listing and report what it covers.
+BAND_CLASS = "volna-band"
+
 
 @dataclass(frozen=True, slots=True)
 class Section:
@@ -111,6 +115,7 @@ class ListingView(abc.ABC):
     # its own ``__init__`` and leaves it here for the shared reading-position
     # code. Only the axis differs: «Столбцы» read along the horizontal edge.
     _scroller: Gtk.ScrolledWindow
+    _overlay: Gtk.Overlay
 
     def __init__(
         self,
@@ -121,6 +126,7 @@ class ListingView(abc.ABC):
         on_context: Callable[[ListingItem, float, float, bool], bool] | None = None,
         on_select: Callable[[ItemPress], None] | None = None,
         on_clear_selection: Callable[[], None] | None = None,
+        on_band: Callable[[frozenset[str]], None] | None = None,
         thumbnails: Thumbnailer | None = None,
     ) -> None:
         self._on_activate = on_activate
@@ -130,6 +136,9 @@ class ListingView(abc.ABC):
         # what the tab decided (design/decisions/view/listing-selection.md).
         self._on_select = on_select or (lambda _press: None)
         self._on_clear_selection = on_clear_selection or (lambda: None)
+        # A rubber band reports what it covers; the tab turns that into its
+        # selection, so a drag previews and commits through the same state.
+        self._on_band = on_band or (lambda _paths: None)
         # Widths are a global layout setting; only the table reports drags.
         self._on_column_widths = on_column_widths or (lambda _widths: None)
         # Injected from the application root; ``None`` (tests, a build without
@@ -140,6 +149,12 @@ class ListingView(abc.ABC):
         # render and on every click; empty until the tab has a selection.
         self._selected_paths: frozenset[str] = frozenset()
         self._current_path: str | None = None
+        # The rubber band: the rectangle, the selection it started from and
+        # whether the current drag is one.
+        self._band: Gtk.Widget | None = None
+        self._banding = False
+        self._band_start = (0.0, 0.0)
+        self._band_base: frozenset[str] = frozenset()
         # Group-menu sensitivity, recomputed from the sections on every render
         # (design/grouping.md D14): a view cannot see the whole group set from a
         # single header, but it does see every section it is about to paint.
@@ -192,6 +207,151 @@ class ListingView(abc.ABC):
             click.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
             click.connect("pressed", self._on_group_pressed, button)
             root.add_controller(click)
+
+    def _install_band(self, root: Gtk.Widget) -> Gtk.Overlay:
+        """Wrap the scrollable in an overlay and give it the rubber band.
+
+        The rectangle is drawn in the viewport, above the listing, so it stays
+        put while the content scrolls under it; what it covers is found from
+        the items' own bounds, not from a mode-specific layout.
+        """
+        overlay = Gtk.Overlay()
+        overlay.set_child(root)
+
+        band = Gtk.Box()
+        band.add_css_class(BAND_CLASS)
+        # The rectangle is a picture: a press through it must reach the
+        # listing, or a second drag would never begin.
+        band.set_can_target(False)
+        band.set_halign(Gtk.Align.START)
+        band.set_valign(Gtk.Align.START)
+        band.set_visible(False)
+        overlay.add_overlay(band)
+        # The rectangle is a picture, not content: it must not widen the
+        # listing's minimum size and must not paint outside it.
+        overlay.set_measure_overlay(band, False)
+        overlay.set_clip_overlay(band, True)
+        self._band = band
+
+        drag = Gtk.GestureDrag()
+        drag.set_button(1)
+        # Capture, like the press routing: the toolkit's list views run their
+        # own drag gestures, and a band starting on empty space must win.
+        drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        drag.connect("drag-begin", self._on_band_begin)
+        drag.connect("drag-update", self._on_band_update)
+        drag.connect("drag-end", self._on_band_end)
+        drag.connect("cancel", self._on_band_cancel)
+        root.add_controller(drag)
+
+        return overlay
+
+    def _band_start_at(self, x: float, y: float) -> bool:
+        """Whether a drag from here is a rubber band, not a control or an item.
+
+        A drag that starts on an item belongs to the item (a double click, a
+        column resize, the group chevron), so only empty space of the listing
+        content starts a band.
+        """
+        root = self._click_root
+        if root is None or not self._clears_selection_at(x, y):
+            return False
+        if self._item_at(x, y) is not None:
+            return False
+        header, _on_chevron = self._group_at(x, y)
+        if header is not None:
+            return False
+
+        node = root.pick(int(x), int(y), Gtk.PickFlags.DEFAULT)
+        while node is not None and node is not root:
+            if isinstance(node, (Gtk.Button, Gtk.Range)):
+                return False
+            node = node.get_parent()
+
+        return True
+
+    def _on_band_begin(self, gesture: Gtk.GestureDrag, x: float, y: float) -> None:
+        if not self._band_start_at(x, y):
+            self._banding = False
+            return
+
+        ctrl, _shift = _pressed_modifiers(gesture)
+        self._banding = True
+        self._band_start = (x, y)
+        self._band_base = self._selected_paths if ctrl else frozenset()
+        self._show_band(x, y, x, y)
+        # The band owns the drag now; the toolkit's own gestures around the
+        # rows must not take the pointer back mid-rectangle.
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+
+    def _on_band_update(
+        self, _gesture: Gtk.GestureDrag, offset_x: float, offset_y: float
+    ) -> None:
+        if not self._banding:
+            return
+
+        x, y = self._band_start
+        right, bottom = x + offset_x, y + offset_y
+        self._show_band(x, y, right, bottom)
+        self._on_band(self._band_base | self._band_paths(x, y, right, bottom))
+
+    def _on_band_end(
+        self, _gesture: Gtk.GestureDrag, offset_x: float, offset_y: float
+    ) -> None:
+        if not self._banding:
+            return
+
+        x, y = self._band_start
+        right, bottom = x + offset_x, y + offset_y
+        self._on_band(self._band_base | self._band_paths(x, y, right, bottom))
+        self._banding = False
+        self._hide_band()
+
+    def _on_band_cancel(self, _gesture: Gtk.GestureDrag) -> None:
+        if not self._banding:
+            return
+
+        self._banding = False
+        self._hide_band()
+        # The drag was abandoned: put back what the preview replaced.
+        self._on_band(self._band_base)
+
+    def _show_band(self, x: float, y: float, right: float, bottom: float) -> None:
+        band = self._band
+        if band is None:
+            return
+
+        band.set_margin_start(int(min(x, right)))
+        band.set_margin_top(int(min(y, bottom)))
+        band.set_size_request(int(abs(right - x)), int(abs(bottom - y)))
+        band.set_visible(True)
+
+    def _hide_band(self) -> None:
+        if self._band is not None:
+            self._band.set_visible(False)
+
+    def _band_paths(
+        self, x: float, y: float, right: float, bottom: float
+    ) -> frozenset[str]:
+        """The items whose widget the rectangle covers, at least partly."""
+        left, top = min(x, right), min(y, bottom)
+        right, bottom = max(x, right), max(y, bottom)
+
+        paths: set[str] = set()
+        for widget, item in self._visible_items():
+            found, bounds = widget.compute_bounds(self._scroller)
+            if not found:
+                continue
+
+            if (
+                bounds.get_x() < right
+                and bounds.get_y() < bottom
+                and bounds.get_x() + bounds.get_width() > left
+                and bounds.get_y() + bounds.get_height() > top
+            ):
+                paths.add(item.path)
+
+        return frozenset(paths)
 
     def _on_group_pressed(
         self,
@@ -284,7 +444,10 @@ class ListingView(abc.ABC):
 
         found = self._item_at(x, y)
         if found is None:
-            if self._clears_selection_at(x, y):
+            # Ctrl turns the listing into an additive mode: neither a click nor
+            # a drag on empty space may drop what is already selected.
+            ctrl, _shift = _pressed_modifiers(gesture)
+            if not ctrl and self._clears_selection_at(x, y):
                 self._on_clear_selection()
             return
 

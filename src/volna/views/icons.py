@@ -209,6 +209,7 @@ class IconsView(ListingView):
         on_context: Callable[[ListingItem, float, float, bool], bool] | None = None,
         on_select: Callable[[ItemPress], None] | None = None,
         on_clear_selection: Callable[[], None] | None = None,
+        on_band: Callable[[frozenset[str]], None] | None = None,
         thumbnails: Thumbnailer | None = None,
     ) -> None:
         super().__init__(
@@ -218,6 +219,7 @@ class IconsView(ListingView):
             on_context=on_context,
             on_select=on_select,
             on_clear_selection=on_clear_selection,
+            on_band=on_band,
             thumbnails=thumbnails,
         )
 
@@ -255,6 +257,7 @@ class IconsView(ListingView):
         self._scroller = Gtk.ScrolledWindow(vexpand=True)
         self._scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self._scroller.set_child(self._grid)
+        self._overlay = self._install_band(self._scroller)
         # A ListView claims right clicks before they reach a row widget, so the
         # caption clicks are routed from above it (design/grouping.md D14).
         self._install_group_clicks(self._scroller)
@@ -274,7 +277,7 @@ class IconsView(ListingView):
 
     @property
     def widget(self) -> Gtk.Widget:
-        return self._scroller
+        return self._overlay
 
     def _setup_flat_tile(
         self, _factory: Gtk.SignalListItemFactory, item: Gtk.ListItem

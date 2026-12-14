@@ -68,6 +68,15 @@ class Selection:
             self.current if self.current in visible else None,
         )
 
+    def banded(self, paths: Iterable[str]) -> Selection:
+        """A rubber band: what the rectangle covered, and nothing else.
+
+        A drag has no anchor and no current item — it is not a click — so a
+        later Shift+click starts a fresh range instead of extending one the
+        user never set.
+        """
+        return Selection(frozenset(paths))
+
     def cleared(self) -> Selection:
         """A click on empty space: nothing selected, no range to start from."""
         return Selection()

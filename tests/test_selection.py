@@ -86,6 +86,14 @@ def test_shift_after_select_all_keeps_the_range_anchor() -> None:
     assert selection.current == "/d/b"
 
 
+def test_a_band_takes_exactly_what_it_covered() -> None:
+    selection = Selection().clicked("/d/a").banded({"/d/a", "/d/b", "/d/c"})
+
+    assert selection.paths == frozenset({"/d/a", "/d/b", "/d/c"})
+    assert selection.anchor is None
+    assert selection.current is None
+
+
 def test_an_empty_click_clears_the_set_and_the_anchor() -> None:
     selection = Selection().clicked("/d/a").cleared()
 
@@ -845,6 +853,108 @@ def test_select_all_skips_a_collapsed_group(gtk_display, tmp_path: Path) -> None
         _close(window)
 
 
+def _hold_control(pressed: bool) -> None:
+    """Press or release Ctrl through XTest, so the next press carries it."""
+    x11, xtst, display = _x11_keys()
+    try:
+        code = x11.XKeysymToKeycode(display, x11.XStringToKeysym(b"Control_L"))
+        xtst.XTestFakeKeyEvent(display, code, pressed, 0)
+        x11.XFlush(display)
+    finally:
+        x11.XCloseDisplay(display)
+    _pump(0.1)
+
+
+def _drag_rectangle(pointer, view: object) -> None:
+    """Press in the empty tail of the listing and drag over the top rows."""
+    origin = pointer.origin(view.widget)
+    width, height = view.widget.get_width(), view.widget.get_height()
+    pointer.move(origin[0] + 20, origin[1] + height - 40)
+    pointer.press()
+    pointer.move(origin[0] + width - 20, origin[1] + 5)
+
+
+@pytest.mark.parametrize("mode", ["details", "icons", "columns"])
+def test_a_drag_on_empty_space_selects_what_it_covers(
+    mode: str, gtk_display, pointer, tmp_path: Path
+) -> None:
+    """A rubber band replaces the selection and previews it while dragging."""
+    from volna.display import ViewMode
+
+    _files(tmp_path)
+    window = _window(tmp_path)
+    try:
+        expected = {
+            _title(tmp_path, name) for name in ("alpha.txt", "beta.txt", "gamma.txt")
+        }
+        assert _await_listing(window, tmp_path)
+        tab = window._active_tab
+        tab.update_view_settings(view_mode=ViewMode(mode))
+        assert _pump_until(lambda: tab.view_mode is ViewMode(mode))
+        view = tab._views[ViewMode(mode)]
+        item = _title(tmp_path, "alpha.txt")
+        assert _pump_until(
+            lambda: (
+                (found := _marked(view.widget, item)) is not None
+                and found.get_mapped()
+                and found.get_width() > 0
+            )
+        ), f"{mode}: the listing never laid out"
+        _pump(0.3)
+        assert not tab.selected_paths
+
+        _drag_rectangle(pointer, view)
+
+        assert tab.selected_paths == frozenset(expected), (
+            f"{mode}: the drag did not preview"
+        )
+        pointer.release()
+        assert tab.selected_paths == frozenset(expected)
+        assert not view._band.get_visible()
+    finally:
+        _close(window)
+
+
+def test_a_ctrl_drag_adds_to_the_selection(
+    gtk_display, pointer, tmp_path: Path
+) -> None:
+    """Ctrl makes the band additive: the painted items stay selected."""
+    _files(tmp_path)
+    window = _window(tmp_path)
+    try:
+        expected = {
+            _title(tmp_path, name) for name in ("alpha.txt", "beta.txt", "gamma.txt")
+        }
+        assert _await_listing(window, tmp_path)
+        tab = window._active_tab
+        view = tab._views[tab.view_mode]
+        kept = _title(tmp_path, "alpha.txt")
+        _press(view, kept)
+        _pump()
+        assert tab.selected_paths == frozenset({kept})
+
+        _hold_control(True)
+        try:
+            # A real Ctrl+click on empty space must not clear what is selected,
+            # or the additive drag would start from an empty set.
+            origin = pointer.origin(view.widget)
+            pointer.move(origin[0] + 20, origin[1] + view.widget.get_height() - 40)
+            pointer.press()
+            pointer.release()
+            _pump(0.1)
+            assert tab.selected_paths == frozenset({kept})
+
+            _drag_rectangle(pointer, view)
+            _pump(0.1)
+            assert tab.selected_paths == frozenset(expected)
+            pointer.release()
+        finally:
+            _hold_control(False)
+        assert tab.selected_paths == frozenset(expected)
+    finally:
+        _close(window)
+
+
 def _x11_keys() -> tuple[object, object, object]:
     """XTest handles for a real key press; skip when the libraries are absent."""
     import ctypes
@@ -956,6 +1066,52 @@ def test_the_selected_row_is_painted_with_the_selection_token(
         assert outlined > 0, (
             f"{mode}: the current item has no accent outline: {colours.most_common(4)}"
         )
+    finally:
+        _close(window)
+
+
+def test_the_band_rectangle_is_painted(
+    gtk_display, project_theme, x11_region, pointer, tmp_path: Path
+) -> None:
+    """The rectangle must be on screen while dragging, not just in the widget tree."""
+    _files(tmp_path)
+    window = _window(tmp_path)
+    try:
+        assert _await_listing(window, tmp_path)
+        tab = window._active_tab
+        view = tab._views[tab.view_mode]
+        surface = window.get_surface()
+        assert surface is not None
+        assert window.get_child().get_height() == surface.get_height(), (
+            "the window content does not fill the surface"
+        )
+
+        _drag_rectangle(pointer, view)
+        _pump(0.2)
+        band = view._band
+        assert band.get_visible(), "the band is not on screen"
+
+        ok, bounds = band.compute_bounds(window)
+        assert ok
+        colours = x11_region(
+            surface,
+            int(bounds.get_x()),
+            int(bounds.get_y()),
+            int(bounds.get_width()),
+            int(bounds.get_height()),
+        )
+        assert colours, "the band shows no pixels"
+        bordered = sum(
+            count
+            for colour, count in colours.items()
+            if max(
+                abs(channel - accent)
+                for channel, accent in zip(colour, _ACCENT, strict=True)
+            )
+            <= 24
+        )
+        assert bordered > 0, f"the band has no accent border: {colours.most_common(4)}"
+        pointer.release()
     finally:
         _close(window)
 

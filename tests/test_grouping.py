@@ -161,9 +161,23 @@ def _ready(window: object) -> None:
 
 
 def _visible_root(window: object) -> object:
-    """The rendered widget of the active tab's visible mode."""
+    """The listing of the active tab's visible mode: its scrollable.
+
+    A view wraps the scrollable in an overlay so the rubber band can be drawn
+    above the listing; walking down from the scrollable reaches every row and
+    the adjustments are the scrollable's.
+    """
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
+
     tab = window._active_tab
-    return tab.widget.get_visible_child() or tab.widget
+    page = tab.widget.get_visible_child() or tab.widget
+    if isinstance(page, Gtk.Overlay):
+        return page.get_child() or page
+
+    return page
 
 
 def _mapped_texts(root: object, css_class: str) -> list[str]:

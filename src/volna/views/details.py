@@ -240,6 +240,7 @@ class DetailsView(ListingView):
         on_context: Callable[[ListingItem, float, float, bool], bool] | None = None,
         on_select: Callable[[ItemPress], None] | None = None,
         on_clear_selection: Callable[[], None] | None = None,
+        on_band: Callable[[frozenset[str]], None] | None = None,
         thumbnails: Thumbnailer | None = None,
     ) -> None:
         super().__init__(
@@ -249,6 +250,7 @@ class DetailsView(ListingView):
             on_context=on_context,
             on_select=on_select,
             on_clear_selection=on_clear_selection,
+            on_band=on_band,
             # The table draws 16 px type cues, where a preview is unreadable
             # noise: the tab still hands the generator over, and nothing here
             # asks it for a picture (design/decisions/view/thumbnails.md).
@@ -294,6 +296,7 @@ class DetailsView(ListingView):
 
         self._scroller = Gtk.ScrolledWindow(vexpand=True)
         self._scroller.set_child(self._column_view)
+        self._overlay = self._install_band(self._scroller)
         # A group strip spans all three columns, but only the name cell hosts the
         # caption widget: the shared capture-phase routing finds the caption
         # under the pointer, so a click anywhere on the strip reaches it
@@ -303,7 +306,7 @@ class DetailsView(ListingView):
 
     @property
     def widget(self) -> Gtk.Widget:
-        return self._scroller
+        return self._overlay
 
     def render(self, sections: Sequence[Section]) -> None:
         self._read_menu_state(sections)

@@ -980,6 +980,14 @@ popover.volna-menu > contents {
     inset 0 -1px 0 @volna_accent;
 }
 
+/* The rubber band: a drag on empty space paints this rectangle over the
+   listing and selects what it covers. A tinted fill keeps the items under it
+   readable while the pointer moves. */
+.volna-band {
+  background-color: alpha(@volna_accent, 0.16);
+  border: 1px solid @volna_accent;
+}
+
 .volna-dt-num {
   color: @volna_text_secondary;
   font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;

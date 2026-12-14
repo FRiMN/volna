@@ -323,6 +323,139 @@ def test_visible_paths_keep_the_reading_order_and_skip_captions(gtk_display) -> 
             window.destroy()
 
 
+def _icons_view(items: list, **kwargs):
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
+
+    from volna.display import ViewSettings
+    from volna.views.base import Section
+    from volna.views.icons import IconsView
+
+    view = IconsView(on_activate=lambda _item: None, **kwargs)
+    view.apply(ViewSettings())
+    view.render((Section(items=tuple(items)),))
+
+    window = Gtk.Window()
+    window.set_child(view.widget)
+    window.set_default_size(800, 600)
+    window.present()
+    _pump(0.3)
+    return view, window
+
+
+def _drag_over_empty_space(pointer, view, *, covered: bool = True) -> None:
+    """Press below the tiles and drag up until the band covers them."""
+    origin = pointer.origin(view.widget)
+    pointer.move(origin[0] + 10, origin[1] + 480)
+    pointer.press()
+    if covered:
+        pointer.move(origin[0] + 500, origin[1] + 5)
+    else:
+        pointer.move(origin[0] + 10, origin[1] + 400)
+    pointer.release()
+
+
+def test_a_drag_on_empty_space_band_selects_what_it_covers(
+    gtk_display, pointer
+) -> None:
+    """A rubber band reports the items under the rectangle, live."""
+    from volna.views.item import ListingItem
+
+    first = ListingItem("a.txt", "/d/a.txt", "1 Б", "01.01.2026 10:00", False)
+    second = ListingItem("b.txt", "/d/b.txt", "2 Б", "02.01.2026 10:00", False)
+    reports: list[frozenset[str]] = []
+    view, window = _icons_view([first, second], on_band=reports.append)
+    try:
+        _drag_over_empty_space(pointer, view)
+
+        assert reports, "the band reported nothing"
+        assert reports[-1] == frozenset({first.path, second.path})
+        assert not view._band.get_visible(), "the band stayed on screen"
+    finally:
+        window.destroy()
+
+
+def test_the_band_is_visible_while_the_pointer_moves(gtk_display, pointer) -> None:
+    from volna.views.item import ListingItem
+
+    item = ListingItem("a.txt", "/d/a.txt", "1 Б", "01.01.2026 10:00", False)
+    reports: list[frozenset[str]] = []
+    view, window = _icons_view([item], on_band=reports.append)
+    try:
+        origin = pointer.origin(view.widget)
+        pointer.move(origin[0] + 10, origin[1] + 480)
+        pointer.press()
+        pointer.move(origin[0] + 500, origin[1] + 5)
+
+        assert view._band.get_visible(), "no rectangle while dragging"
+        assert reports and reports[-1] == frozenset({item.path})
+
+        pointer.release()
+        assert not view._band.get_visible()
+    finally:
+        window.destroy()
+
+
+def test_a_drag_that_starts_on_an_item_does_not_band(gtk_display, pointer) -> None:
+    """The item owns the drag: a double click or a column resize must not band."""
+    from volna.views.item import ListingItem
+
+    item = ListingItem("a.txt", "/d/a.txt", "1 Б", "01.01.2026 10:00", False)
+    reports: list[frozenset[str]] = []
+    view, window = _icons_view([item], on_band=reports.append)
+    try:
+        tile = _marked_for(view.widget, item.path)
+        assert tile is not None
+        origin = pointer.origin(view.widget)
+        ok, rect = tile.compute_bounds(view.widget)
+        pointer.move(
+            origin[0] + int(rect.origin.x) + 5, origin[1] + int(rect.origin.y) + 5
+        )
+        pointer.press()
+        pointer.move(origin[0] + 600, origin[1] + 300)
+        pointer.release()
+
+        assert reports == []
+    finally:
+        window.destroy()
+
+
+def test_a_cancelled_band_restores_what_it_replaced(gtk_display) -> None:
+    from gi.repository import Gdk
+
+    from volna.views.item import ListingItem
+
+    kept = ListingItem("a.txt", "/d/a.txt", "1 Б", "01.01.2026 10:00", False)
+    covered = ListingItem("b.txt", "/d/b.txt", "2 Б", "02.01.2026 10:00", False)
+    reports: list[frozenset[str]] = []
+    view, window = _icons_view([kept, covered], on_band=reports.append)
+    try:
+        view.show_selection(frozenset({kept.path}), kept.path)
+
+        class Gesture:
+            def get_current_event_state(self):
+                return Gdk.ModifierType.CONTROL_MASK
+
+            def set_state(self, _state) -> None:
+                pass
+
+        gesture = Gesture()
+        view._on_band_begin(gesture, 10.0, 400.0)
+        view._on_band_update(gesture, 500.0, -380.0)
+        assert reports[-1] == frozenset({kept.path, covered.path})
+
+        view._on_band_cancel(gesture)
+
+        assert reports[-1] == frozenset({kept.path}), (
+            "the abandoned drag kept the preview"
+        )
+        assert not view._band.get_visible()
+    finally:
+        window.destroy()
+
+
 def test_right_click_on_a_row_reaches_the_item_context(gtk_display) -> None:
     import gi
 

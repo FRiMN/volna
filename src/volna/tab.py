@@ -14,6 +14,7 @@ import logging
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from gi.repository import Gdk, GLib, Gtk
@@ -819,6 +820,20 @@ class DirectoryTab:
 
         self._on_file_activated(path, self.path)
 
+    def _context_targets(self, item: ListingItem) -> tuple[ListingItem, ...]:
+        """What the row menu acts on: the selection, or the row under the pointer.
+
+        A right click on a selected object works for the whole selection, the
+        way file managers treat a click inside a selection; a right click on an
+        object outside the selection works for that object alone. The click
+        itself never changes the set
+        (design/decisions/files/context-menu-selection.md).
+        """
+        if item.path not in self._selection.paths:
+            return (item,)
+
+        return self.selected_items() or (item,)
+
     def _on_item_context(
         self,
         item: ListingItem,
@@ -826,60 +841,125 @@ class DirectoryTab:
         y: float,
         shift: bool = False,
     ) -> bool:
-        """The row menu: restore in the trash, open/run and delete elsewhere.
+        """The row menu: restore in the trash, open/run, bookmark and delete.
 
         Shift on the right click turns the recoverable delete into the
         irreversible one, so the menu names the consequence before it is
-        chosen (design/decisions/files/context-menu-delete.md). The menu acts
-        on the row under the pointer, not on the selection: a right click does
-        not move the selection.
+        chosen (design/decisions/files/context-menu-delete.md). Every item
+        serves all targets — the selection when the clicked row is part of it,
+        otherwise that row alone — and an item that cannot serve all of them is
+        not shown (design/decisions/files/context-menu-selection.md).
         """
         if self._closed:
             return False
+
+        targets = self._context_targets(item)
 
         if is_trash_location(self.path):
             popover = self._item_menu(x, y)
             restore = self._menu_button("Восстановить")
             restore.connect(
-                "clicked", lambda _button: self._restore_item(item, popover)
+                "clicked", lambda _button: self._restore_items(targets, popover)
             )
             self._fill_item_menu(popover, restore)
             return True
 
-        path = Path(item.path)
         # An item from the previous listing must not act on the new directory.
-        if path.parent != self.path:
+        if any(Path(target.path).parent != self.path for target in targets):
             return False
 
         popover = self._item_menu(x, y)
-        open_label = (
-            "Запустить" if item.is_executable and not item.is_dir else "Открыть"
-        )
-        open_button = self._menu_button(open_label)
-        open_button.connect("clicked", lambda _button: self._open_item(item, popover))
-        delete_button = self._menu_button(
-            "Удалить безвозвратно" if shift else "Удалить"
-        )
-        delete_button.connect(
-            "clicked", lambda _button: self._delete_item(item, shift, popover)
-        )
-        buttons: list[Gtk.Button] = [open_button]
-        if item.is_dir and self._on_bookmark_toggle is not None:
-            buttons.append(self._bookmark_button(item, popover))
-        buttons.append(delete_button)
+        buttons = [
+            button
+            for button in (
+                self._open_button(targets, popover),
+                self._bookmark_button(targets, popover),
+                self._delete_button(targets, shift, popover),
+            )
+            if button is not None
+        ]
         self._fill_item_menu(popover, *buttons)
         return True
 
-    def _bookmark_button(self, item: ListingItem, popover: Gtk.Popover) -> Gtk.Button:
-        """The directory's bookmark toggle, named for the current state."""
-        marked = self._is_bookmarked(Path(item.path))
-        button = self._menu_button(
-            "Удалить из закладок" if marked else "Добавить в закладки"
-        )
-        button.connect(
-            "clicked", lambda _button: self._toggle_bookmark_item(item, popover)
-        )
+    def _open_button(
+        self, targets: Sequence[ListingItem], popover: Gtk.Popover
+    ) -> Gtk.Button | None:
+        """«Открыть»/«Запустить», or ``None`` when it cannot serve every target.
 
+        One object opens as before: a directory in this tab, a file in its
+        application, an executable is launched. Several objects open only when
+        every one is a file — each goes to its application, or is launched when
+        every one is executable. A set that includes a directory has no single
+        «Открыть»: one tab cannot open several directories at once, and a mixed
+        set would open only part of it.
+        """
+        action: Callable[[], None]
+        if len(targets) == 1:
+            target = targets[0]
+            label = (
+                "Запустить" if target.is_executable and not target.is_dir else "Открыть"
+            )
+            action = partial(self._on_item_activated, target)
+        elif all(not target.is_dir for target in targets):
+            label = (
+                "Запустить"
+                if all(target.is_executable for target in targets)
+                else "Открыть"
+            )
+            action = partial(self._open_files, targets)
+        else:
+            return None
+
+        button = self._menu_button(label)
+        button.connect(
+            "clicked", lambda _button: self._run_menu_action(popover, action)
+        )
+        return button
+
+    def _bookmark_button(
+        self, targets: Sequence[ListingItem], popover: Gtk.Popover
+    ) -> Gtk.Button | None:
+        """The directories' bookmark action, or ``None`` when not all are folders.
+
+        A file cannot be bookmarked, so a set with a file shows no bookmark
+        item. When every directory is already kept, the item removes them all;
+        otherwise it adds the missing ones and leaves the kept ones in place.
+        """
+        if self._on_bookmark_toggle is None or any(
+            not target.is_dir for target in targets
+        ):
+            return None
+
+        marked = [self._is_bookmarked(Path(target.path)) for target in targets]
+        if all(marked):
+            label = "Удалить из закладок"
+            paths = [Path(target.path) for target in targets]
+        else:
+            label = "Добавить в закладки"
+            paths = [
+                Path(target.path)
+                for target, kept in zip(targets, marked, strict=True)
+                if not kept
+            ]
+
+        button = self._menu_button(label)
+        button.connect(
+            "clicked", lambda _button: self._toggle_bookmarks(paths, popover)
+        )
+        return button
+
+    def _delete_button(
+        self,
+        targets: Sequence[ListingItem],
+        permanent: bool,
+        popover: Gtk.Popover,
+    ) -> Gtk.Button:
+        """Deleting applies to every object; a set goes as one confirmation."""
+        button = self._menu_button("Удалить безвозвратно" if permanent else "Удалить")
+        button.connect(
+            "clicked",
+            lambda _button: self._delete_targets(targets, permanent, popover),
+        )
         return button
 
     def _item_menu(self, x: float, y: float) -> Gtk.Popover:
@@ -935,27 +1015,38 @@ class DirectoryTab:
         separator.set_size_request(-1, 1)
         return separator
 
-    def _open_item(self, item: ListingItem, popover: Gtk.Popover) -> None:
+    def _run_menu_action(
+        self, popover: Gtk.Popover, action: Callable[[], None]
+    ) -> None:
         popover.popdown()
-        self._on_item_activated(item)
+        action()
 
-    def _delete_item(
+    def _open_files(self, targets: Sequence[ListingItem]) -> None:
+        """Open or launch every file of the set, one after another."""
+        for target in targets:
+            self._on_file_activated(Path(target.path), self.path)
+
+    def _delete_targets(
         self,
-        item: ListingItem,
+        targets: Sequence[ListingItem],
         permanent: bool,
         popover: Gtk.Popover,
     ) -> None:
         popover.popdown()
-        self._on_delete((item,), permanent)
+        self._on_delete(targets, permanent)
 
-    def _toggle_bookmark_item(self, item: ListingItem, popover: Gtk.Popover) -> None:
+    def _toggle_bookmarks(self, paths: Sequence[Path], popover: Gtk.Popover) -> None:
         popover.popdown()
-        if self._on_bookmark_toggle is not None:
-            self._on_bookmark_toggle(Path(item.path))
+        if self._on_bookmark_toggle is None:
+            return
+        for path in paths:
+            self._on_bookmark_toggle(path)
 
-    def _restore_item(self, item: ListingItem, popover: Gtk.Popover) -> None:
+    def _restore_items(
+        self, targets: Sequence[ListingItem], popover: Gtk.Popover
+    ) -> None:
         popover.popdown()
-        self._on_restore((item,))
+        self._on_restore(targets)
 
     def _on_item_menu_closed(self, popover: Gtk.Popover | None) -> None:
         if popover is None:

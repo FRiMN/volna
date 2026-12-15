@@ -75,6 +75,32 @@ class RestoreDialog(ConfirmDialog):
             on_confirm=on_confirm,
         )
 
+    def open_set(
+        self,
+        *,
+        count: int,
+        invalid: int,
+        on_confirm: Callable[[], None],
+    ) -> None:
+        """Confirm restoring the selected objects, not the whole trash."""
+        text = (
+            f"Будет восстановлено объектов: {_value(str(count))}.\n"
+            "Существующие объекты не будут перезаписаны."
+        )
+        if invalid:
+            text += (
+                f"\nБез корректного исходного пути: {_value(str(invalid))} — "
+                "они останутся в корзине."
+            )
+
+        self._open(
+            title="Восстановить объекты?",
+            text=text,
+            confirm_label="Восстановить",
+            enabled=count > invalid,
+            on_confirm=on_confirm,
+        )
+
     def open_all(
         self,
         *,

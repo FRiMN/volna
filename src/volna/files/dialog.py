@@ -20,7 +20,7 @@ from ..text import one_line  # noqa: E402
 
 
 class FileDeleteDialog(ConfirmDialog):
-    """The irreversible confirmation for one listing entry."""
+    """The irreversible confirmation for one listing entry or a set."""
 
     def __init__(self, parent: Gtk.Window) -> None:
         super().__init__(
@@ -53,6 +53,23 @@ class FileDeleteDialog(ConfirmDialog):
 
         self._open(
             title=title,
+            text=text,
+            confirm_label="Удалить",
+            enabled=True,
+            on_confirm=on_confirm,
+            focus_confirm=False,
+            default_confirm=False,
+        )
+
+    def open_set(self, *, count: int, on_confirm: Callable[[], None]) -> None:
+        """Confirm deleting several entries and their contents for good."""
+        text = (
+            f"Будет удалено объектов: {count}.\n"
+            "Папки будут удалены вместе с содержимым.\n"
+            "Это действие нельзя отменить."
+        )
+        self._open(
+            title="Удалить объекты?",
             text=text,
             confirm_label="Удалить",
             enabled=True,

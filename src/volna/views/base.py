@@ -124,6 +124,7 @@ class ListingView(abc.ABC):
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
         on_context: Callable[[ListingItem, float, float, bool], bool] | None = None,
+        on_empty_context: Callable[[float, float], bool] | None = None,
         on_select: Callable[[ItemPress], None] | None = None,
         on_clear_selection: Callable[[], None] | None = None,
         on_band: Callable[[frozenset[str]], None] | None = None,
@@ -132,6 +133,9 @@ class ListingView(abc.ABC):
         self._on_activate = on_activate
         self._on_group_action = on_group_action or (lambda *_args: None)
         self._on_context = on_context or (lambda *_args: False)
+        # A right click on the empty tail of the listing is not an item
+        # action; the tab uses it for actions of the directory itself.
+        self._on_empty_context = on_empty_context or (lambda _x, _y: False)
         # Selection is the tab's state; the view reports the press and paints
         # what the tab decided (design/decisions/view/listing-selection.md).
         self._on_select = on_select or (lambda _press: None)
@@ -420,6 +424,10 @@ class ListingView(abc.ABC):
 
         found = self._item_at(x, y)
         if found is None:
+            if self._clears_selection_at(x, y) and self._on_empty_context(x, y):
+                if gesture is not None:
+                    gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+                return True
             return False
 
         item, _widget = found

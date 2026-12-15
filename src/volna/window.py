@@ -45,6 +45,7 @@ from .bookmarks import BookmarkBook, BookmarkStore, MemoryBookmarkStore  # noqa:
 from .bookmarks.actions import BookmarkActions  # noqa: E402
 from .bottom_panel import BottomPanel  # noqa: E402
 from .core import Event, ScanState  # noqa: E402
+from .create_actions import CreateActions  # noqa: E402
 from .delete_actions import DeleteActions  # noqa: E402
 from .devices import Mount, free_space, mount_for  # noqa: E402
 from .display import (  # noqa: E402
@@ -364,6 +365,11 @@ class MainWindow(Gtk.ApplicationWindow):
             operations=self._operations,
             journal=self._journal,
             deleter=services.deleter or delete_targets,
+        )
+        self._creates = CreateActions(
+            self,
+            parent=self,
+            journal=self._journal,
         )
         # Panel sizes are device pixels while the window lives and compact-grid
         # px in the file (design/decisions/panels/panel-sizes.md).
@@ -835,6 +841,9 @@ class MainWindow(Gtk.ApplicationWindow):
             forward=tab is not None and tab.can_go_forward,
             up=tab is not None and tab.can_go_up,
         )
+        can_create = tab is not None and not is_trash_location(tab.path)
+        self._create_file_action.set_enabled(can_create)
+        self._create_folder_action.set_enabled(can_create)
         self._left.set_locate_sensitive(
             tab is not None and not is_trash_location(tab.path)
         )
@@ -1102,6 +1111,14 @@ class MainWindow(Gtk.ApplicationWindow):
         reload_action.connect("activate", self._on_reload_action)
         self.add_action(reload_action)
 
+        self._create_file_action = Gio.SimpleAction.new("create-file", None)
+        self._create_file_action.connect("activate", self._on_create_file_action)
+        self.add_action(self._create_file_action)
+
+        self._create_folder_action = Gio.SimpleAction.new("create-folder", None)
+        self._create_folder_action.connect("activate", self._on_create_folder_action)
+        self.add_action(self._create_folder_action)
+
     def _on_new_tab_action(self, *_args: object) -> None:
         self._open_tab(self._new_tab_path())
 
@@ -1124,6 +1141,12 @@ class MainWindow(Gtk.ApplicationWindow):
         tab = self._active_tab
         if tab is not None:
             tab.refresh_now()
+
+    def _on_create_file_action(self, *_args: object) -> None:
+        self._creates.open_active(directory=False)
+
+    def _on_create_folder_action(self, *_args: object) -> None:
+        self._creates.open_active(directory=True)
 
     def _new_tab_path(self) -> Path:
         if self._active_tab is not None:
@@ -1148,6 +1171,7 @@ class MainWindow(Gtk.ApplicationWindow):
             on_file_activated=self._on_file_activated,
             on_restore=self._trash.request_restore,
             on_delete=self._deletes.request,
+            on_create=self._creates.request,
             on_bookmark_toggle=self._bookmarks.toggle,
             is_bookmarked=self._bookmarks.is_bookmarked,
             trash_uri=self._trash.uri,
@@ -1388,6 +1412,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._bookmarks.close()
         self._trash.close()
         self._deletes.close()
+        self._creates.close()
         self._view_panel.close()
         if self._thumbnails is not None:
             self._thumbnails.close()

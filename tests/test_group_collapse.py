@@ -743,8 +743,12 @@ def test_right_click_outside_a_caption_is_ignored(gtk_display, tmp_path: Path) -
         _pump(0.1)
         assert not any(header._menu.get_visible() for header in view._headers.values())
 
-        # An empty spot under the last caption is nobody's click either.
-        assert not view._handle_group_press(3, 5.0, float(root.get_height() - 5))
+        # An empty spot under the last caption is not a group caption; the
+        # listing's own empty-area menu may open there, never a group menu.
+        view._handle_group_press(3, 5.0, float(root.get_height() - 5))
+        tab._popdown_item_menu()
+        _pump(0.1)
+        assert not any(header._menu.get_visible() for header in view._headers.values())
     finally:
         _close(window)
 

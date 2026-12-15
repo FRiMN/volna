@@ -466,10 +466,17 @@ class SettingsWindow(Gtk.Window):
         hint.add_css_class("volna-settings-hint")
         section.append(hint)
 
-        self._folders_empty = Gtk.Label(
-            label="Привязок пока нет. Привяжите пресет к папке через пин "
-            "в панели «Вид»."
+        add_hint = Gtk.Label(
+            label="Добавить привязку можно в панели «Вид»: нажмите пин рядом "
+            "с полем пресета."
         )
+        add_hint.set_halign(Gtk.Align.START)
+        add_hint.set_wrap(True)
+        add_hint.add_css_class("volna-settings-hint")
+        add_hint.add_css_class("volna-folders-add-hint")
+        section.append(add_hint)
+
+        self._folders_empty = Gtk.Label(label="Привязок пока нет.")
         self._folders_empty.set_halign(Gtk.Align.START)
         self._folders_empty.set_wrap(True)
         self._folders_empty.add_css_class("volna-settings-hint")

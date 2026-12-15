@@ -755,11 +755,21 @@ def test_settings_folders_page_shows_empty_state_and_stays_in_sync(
     settings = window._settings_window
     assert not settings._folders_empty.get_visible()
     assert len(_by_class(settings, "volna-folder-rule")) == 1
+    hints = [
+        label.get_text() for label in _by_class(settings, "volna-folders-add-hint")
+    ]
+    assert hints == [
+        "Добавить привязку можно в панели «Вид»: нажмите пин рядом с полем пресета."
+    ]
+    assert hints[0] in [
+        label.get_text() for label in _by_class(settings, "volna-settings-hint")
+    ]
 
     _click_pin_item(window, "Снять привязку")
     _pump(0.05)
     assert settings._folders_empty.get_visible()
     assert not _by_class(settings, "volna-folder-rule")
+    assert _by_class(settings, "volna-folders-add-hint")[0].get_visible()
 
 
 def test_deleting_a_preset_warns_about_bound_folders_and_removes_rules(

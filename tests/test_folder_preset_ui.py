@@ -549,7 +549,36 @@ def test_without_an_active_preset_binding_is_disabled_with_an_explanation(
         label.get_text()
         for label in _by_class(_section(window).widget(), "volna-preset-hint")
     ]
-    assert "Сначала выберите пресет в списке" in hints
+    assert any("Настроено вручную" in text for text in hints)
+    window._presets.bind_current_preset()
+    _pump(0.03)
+    assert window._presets.folder_book.bindings == ()
+    assert not window._active_tab.is_temporary
+
+
+def test_manual_view_does_not_replace_an_existing_binding(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore(
+        (FolderBinding(normalize_path(paths["a"]), P1.id),)
+    )
+    window = window_factory(paths["a"], folders=folders, settings=P0.settings)
+    _assert_preset(window, P1)
+    _make_manual(window, zoom=77)
+    _open_panel(window)
+
+    replace = _pin_item(window, "Заменить привязку")
+    assert not replace.get_sensitive()
+    assert _pin_item(window, "Снять привязку").get_sensitive()
+    assert window._presets.folder_book.bindings == (
+        FolderBinding(normalize_path(paths["a"]), P1.id),
+    )
+    window._presets.bind_current_preset()
+    _pump(0.03)
+    assert window._presets.folder_book.bindings == (
+        FolderBinding(normalize_path(paths["a"]), P1.id),
+    )
 
 
 def test_pin_is_unavailable_in_the_trash(window_factory, tmp_path: Path) -> None:

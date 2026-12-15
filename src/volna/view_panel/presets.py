@@ -32,6 +32,7 @@ from .controls import section  # noqa: E402
 
 PRESETS_TITLE = "Пресеты"
 UNMANAGED_LABEL = "Настроено вручную"
+MANUAL_BIND_HINT = "Нельзя привязать «Настроено вручную»: выберите пресет в списке"
 
 # The menu is a popup surface: GTK positions it near the anchor but does not
 # scroll it, so a long list used to run off the screen and the tail was
@@ -301,7 +302,7 @@ class PresetsSection:
         bind = self._pin_item(bind_label, self._actions.bind_current_preset)
         bind.set_sensitive(can_bind)
         if not can_bind:
-            reason = "Сначала выберите пресет в списке"
+            reason = MANUAL_BIND_HINT
             bind.set_tooltip_text(reason)
             bind.update_property(
                 [Gtk.AccessibleProperty.DESCRIPTION],
@@ -316,7 +317,7 @@ class PresetsSection:
             self._pin_menu.append(unbind)
 
         if not can_bind:
-            hint = Gtk.Label(label="Сначала выберите пресет в списке")
+            hint = Gtk.Label(label=MANUAL_BIND_HINT)
             hint.add_css_class("volna-preset-hint")
             hint.set_halign(Gtk.Align.START)
             self._pin_menu.append(hint)
@@ -419,4 +420,10 @@ class PresetsSection:
         self._actions.close_panel()
 
 
-__all__ = ["PRESETS_TITLE", "PresetHost", "PresetsSection", "UNMANAGED_LABEL"]
+__all__ = [
+    "MANUAL_BIND_HINT",
+    "PRESETS_TITLE",
+    "PresetHost",
+    "PresetsSection",
+    "UNMANAGED_LABEL",
+]

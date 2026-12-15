@@ -68,7 +68,8 @@ class ColumnsView(ListingView):
         on_band: Callable[[frozenset[str]], None] | None = None,
         thumbnails: Thumbnailer | None = None,
         dnd: DragSession | None = None,
-        on_drag: Callable[[ListingItem], Gdk.ContentProvider | None] | None = None,
+        on_drag: Callable[[ListingItem, frozenset[str]], Gdk.ContentProvider | None]
+        | None = None,
     ) -> None:
         # The callback is stored contract-wide but unused here: «Столбцы» keep
         # static captions — collapsing groups is a «Подробности»/«Значки»

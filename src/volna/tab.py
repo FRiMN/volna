@@ -473,19 +473,34 @@ class DirectoryTab:
         for view in self._views.values():
             view.show_cut(paths)
 
-    def _begin_drag(self, item: ListingItem) -> Gdk.ContentProvider | None:
+    def _begin_drag(
+        self, item: ListingItem, pressed: frozenset[str] = frozenset()
+    ) -> Gdk.ContentProvider | None:
         """A drag started on ``item``: the selection if it is in it, else the item.
 
         The press that began the gesture already selected an unselected item,
         so this reads the same set a right click would
-        (design/decisions/files/context-menu-selection.md).
+        (design/decisions/files/context-menu-selection.md). ``pressed`` is the
+        selection as it was when the press landed: a drag from a member carries
+        that whole set, and puts it back if something narrowed it meanwhile.
         """
         if self._closed or self._dnd is None or is_trash_location(self.path):
             return None
 
+        if pressed and item.path in pressed:
+            if pressed != self._selection.paths:
+                self._set_selection(Selection(frozenset(pressed), item.path, item.path))
+            items = tuple(
+                self._item(entry)
+                for entry in self.model.all_entries()
+                if entry.path in pressed
+            )
+        else:
+            items = self._context_targets(item)
+
         targets = tuple(
             TransferTarget(Path(target.path), target.name, target.is_dir)
-            for target in self._context_targets(item)
+            for target in items
         )
         return self._dnd.begin(self.path, targets)
 

@@ -134,7 +134,8 @@ class ListingView(abc.ABC):
         on_band: Callable[[frozenset[str]], None] | None = None,
         thumbnails: Thumbnailer | None = None,
         dnd: DragSession | None = None,
-        on_drag: Callable[[ListingItem], Gdk.ContentProvider | None] | None = None,
+        on_drag: Callable[[ListingItem, frozenset[str]], Gdk.ContentProvider | None]
+        | None = None,
     ) -> None:
         self._on_activate = on_activate
         self._on_group_action = on_group_action or (lambda *_args: None)
@@ -164,6 +165,9 @@ class ListingView(abc.ABC):
         # A plain press on a member of a multi-item selection waits for the
         # release: a drag must carry the whole set, a click narrows it.
         self._deferred_press: ItemPress | None = None
+        # The set as it was at that press: a drag from a member carries it even
+        # if something narrowed the selection before the drag started.
+        self._pressed_selection: frozenset[str] = frozenset()
         self._scroll_step = (0.0, 0.0)
         self._scroll_timer: int | None = None
         self._settings = ViewSettings()
@@ -271,7 +275,12 @@ class ListingView(abc.ABC):
             return None
 
         self._drag_widget = found[1]
-        return self._on_drag(found[0])
+        snapshot = (
+            self._pressed_selection
+            if found[0].path in self._pressed_selection
+            else frozenset()
+        )
+        return self._on_drag(found[0], snapshot)
 
     def _on_drag_begin(self, source: Gtk.DragSource, _drag: Gdk.Drag) -> None:
         # The set being dragged stays as it is: the click is not a click now.
@@ -288,6 +297,8 @@ class ListingView(abc.ABC):
         # Dropped, cancelled with Esc or released over nothing: always over.
         if self._dnd is not None:
             self._dnd.end()
+        self._deferred_press = None
+        self._pressed_selection = frozenset()
         self._stop_autoscroll()
 
     def _drop_spot(self, x: float, y: float) -> tuple[Path, Gtk.Widget] | None:
@@ -496,6 +507,8 @@ class ListingView(abc.ABC):
     ) -> None:
         press, self._deferred_press = self._deferred_press, None
         if press is not None:
+            # The snapshot stays for one drag start: a backend that reports the
+            # release before the drag begins must not lose the pressed set.
             self._on_select(press)
 
     def _on_group_cancelled(
@@ -587,6 +600,7 @@ class ListingView(abc.ABC):
             return
 
         found = self._item_at(x, y)
+        self._pressed_selection = frozenset()
         if found is None:
             # Ctrl turns the listing into an additive mode: neither a click nor
             # a drag on empty space may drop what is already selected.
@@ -608,8 +622,10 @@ class ListingView(abc.ABC):
         ):
             # Narrowing to this item now would make a drag carry only it.
             self._deferred_press = press
+            self._pressed_selection = self._selected_paths
             return
 
+        self._pressed_selection = frozenset()
         self._on_select(press)
 
     def _clears_selection_at(self, x: float, y: float) -> bool:

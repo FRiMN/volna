@@ -245,7 +245,8 @@ class DetailsView(ListingView):
         on_band: Callable[[frozenset[str]], None] | None = None,
         thumbnails: Thumbnailer | None = None,
         dnd: DragSession | None = None,
-        on_drag: Callable[[ListingItem], Gdk.ContentProvider | None] | None = None,
+        on_drag: Callable[[ListingItem, frozenset[str]], Gdk.ContentProvider | None]
+        | None = None,
     ) -> None:
         super().__init__(
             on_activate=on_activate,

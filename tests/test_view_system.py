@@ -63,6 +63,7 @@ def _window(
     settings: ViewSettings | None = None,
     store=None,
     startup_issues: Sequence[str] = (),
+    thumbnails=None,
 ):
     from volna.window import MainWindow, WindowServices, WindowSnapshot
 
@@ -76,7 +77,7 @@ def _window(
             view=settings,
             issues=tuple(startup_issues),
         ),
-        services=WindowServices(settings_store=storage),
+        services=WindowServices(settings_store=storage, thumbnails=thumbnails),
     )
 
 
@@ -575,3 +576,72 @@ def test_read_only_config_keeps_the_app_usable(gtk_display, tmp_path: Path) -> N
             _close(window)
     finally:
         os.chmod(config, 0o700)
+
+
+def test_the_thumbnail_flag_repaints_flat_icons(
+    gtk_display, project_theme, tmp_path: Path
+) -> None:
+    """Grouping «Без группировки» keeps the same tile items across a render.
+
+    A splice of the same ListingItem objects does not bind the flat grid
+    again, so changing a setting read while filling a tile must force the
+    rebind; otherwise the preview flag does nothing in the flat icons view.
+    """
+    from volna.display import ViewMode
+    from volna.glyph import texture
+
+    class _Thumbs:
+        def close(self) -> None:
+            pass
+
+        def cancel(self, _ticket: object) -> None:
+            pass
+
+        def lookup(self, _path: str, _mtime: float, _size: int):
+            return texture("check", 50)
+
+        def request(self, *_args: object):
+            return None
+
+        def lookup_folder(self, *_args: object):
+            return None
+
+        def request_folder(self, *_args: object):
+            return None
+
+    _make_listing(tmp_path)
+    _touch(tmp_path / "photo.png", 1_600_000_200)
+    window = _window(
+        tmp_path,
+        settings=ViewSettings(
+            view_mode=ViewMode.ICONS,
+            grouping=Grouping.NONE,
+            show_thumbnails=True,
+        ),
+        thumbnails=_Thumbs(),
+    )
+    try:
+        window.present()
+        assert _pump_until(
+            lambda: len(_by_class(window._active_tab.widget, "volna-icons-tile")) == 3
+        )
+        tiles = _by_class(window._active_tab.widget, "volna-icons-tile")
+        img = tiles[0].get_first_child()
+        initial = img.get_property("paintable")
+        assert initial is not None
+        assert img.get_property("gicon") is None
+
+        panel = _open_panel(window)
+        _control(panel.popover, "Показывать превью файлов и папок").set_active(False)
+        assert _pump_until(lambda: not window._active_tab.view_settings.show_thumbnails)
+        assert _pump_until(
+            lambda: (
+                (tile := _by_class(window._active_tab.widget, "volna-icons-tile"))
+                and (
+                    tile[0].get_first_child().get_property("paintable") is not initial
+                    or tile[0].get_first_child().get_property("gicon") is not None
+                )
+            )
+        ), "the flat icons grid kept the old preview after the flag was turned off"
+    finally:
+        _close(window)

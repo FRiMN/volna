@@ -24,6 +24,7 @@ from .glyph import icon  # noqa: E402
 from .naming import location_label  # noqa: E402
 from .places import PLACE_GROUPS, Place, PlaceGroup, PlaceRow, VolumePlace  # noqa: E402
 from .size import px  # noqa: E402
+from .transfer_dnd import DragSession, install_fixed_zone  # noqa: E402
 
 
 class PlacesPanel:
@@ -46,6 +47,7 @@ class PlacesPanel:
         self._places = tuple(places)
         self._on_select = on_select
         self._on_mount = on_mount
+        self._dnd: DragSession | None = None
 
         self._rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self._rows.add_css_class("volna-places-rows")
@@ -55,6 +57,16 @@ class PlacesPanel:
         self.widget.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.widget.set_vexpand(True)
         self.widget.set_child(self._rows)
+
+    def accept_drops(self, session: DragSession) -> None:
+        """Let listing drags be dropped on local-directory rows."""
+        self._dnd = session
+        child = self._rows.get_first_child()
+        while child is not None:
+            path = getattr(child, "volna_drop_path", None)
+            if isinstance(path, Path):
+                install_fixed_zone(child, session, path)
+            child = child.get_next_sibling()
 
     def show(
         self,
@@ -130,6 +142,9 @@ class PlacesPanel:
             row.connect("clicked", self._on_volume_clicked, place.volume_id)
         else:
             row.connect("clicked", self._on_row_clicked, place.path)
+            row.volna_drop_path = place.path
+            if self._dnd is not None:
+                install_fixed_zone(row, self._dnd, place.path)
 
         return row
 

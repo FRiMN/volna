@@ -8,7 +8,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 
-from gi.repository import Gio, GObject, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, Gio, GObject, Gtk, Pango  # noqa: E402
 
 from ..display import (  # noqa: E402
     DATE_MAX_WIDTH,
@@ -24,6 +24,7 @@ from ..display import (  # noqa: E402
 from ..glyph import adapt_icon, show_file_icon, texture  # noqa: E402
 from ..size import px, to_base  # noqa: E402
 from ..thumbnails import Thumbnailer  # noqa: E402
+from ..transfer_dnd import DragSession  # noqa: E402
 from .base import ItemPress, ListingView, Section  # noqa: E402
 from .group_header import GroupHeader  # noqa: E402
 from .item import ListingItem  # noqa: E402
@@ -243,6 +244,8 @@ class DetailsView(ListingView):
         on_clear_selection: Callable[[], None] | None = None,
         on_band: Callable[[frozenset[str]], None] | None = None,
         thumbnails: Thumbnailer | None = None,
+        dnd: DragSession | None = None,
+        on_drag: Callable[[ListingItem], Gdk.ContentProvider | None] | None = None,
     ) -> None:
         super().__init__(
             on_activate=on_activate,
@@ -257,6 +260,8 @@ class DetailsView(ListingView):
             # noise: the tab still hands the generator over, and nothing here
             # asks it for a picture (design/decisions/view/thumbnails.md).
             thumbnails=thumbnails,
+            dnd=dnd,
+            on_drag=on_drag,
         )
         self.store = Gio.ListStore.new(GObject.Object)
         selection = Gtk.NoSelection(model=self.store)

@@ -7006,3 +7006,34 @@ def test_ctrl_c_in_a_text_field_is_not_taken_by_the_listing(
         assert window._transfers.clipboard is None
     finally:
         _close(window)
+
+
+def test_cut_entries_are_dimmed_until_the_clipboard_is_replaced(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("b", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _pump_seconds(0.3)
+
+        def dimmed() -> set[str]:
+            return {
+                item.name
+                for widget, item in tab._active_view._visible_items()
+                if widget.has_css_class("volna-cut")
+            }
+
+        _select_items(tab, "a.txt")
+        assert _press_ctrl(tab, "x")
+        assert dimmed() == {"a.txt"}
+
+        # A copy replaces the clipboard: nothing waits for a move any more.
+        _select_items(tab, "b.txt")
+        assert _press_ctrl(tab, "c")
+        assert dimmed() == set()
+    finally:
+        _close(window)

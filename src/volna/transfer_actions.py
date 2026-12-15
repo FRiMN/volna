@@ -44,6 +44,7 @@ from .journal import Journal, Level  # noqa: E402
 from .operations import OperationBook, OperationState  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
 from .text import one_line  # noqa: E402
+from .transfer_dnd import DragSession  # noqa: E402
 from .trash import is_trash_location  # noqa: E402
 from .views.item import ListingItem  # noqa: E402
 
@@ -110,7 +111,31 @@ class TransferActions:
         self._queue: deque[_Request] = deque()
         self._running = False
         self._note: str | None = None
-        self.clipboard: Clipboard | None = None
+        self._clipboard: Clipboard | None = None
+        # The drag that runs in this window; a drop zone reports into it.
+        self.session = DragSession(self._dropped)
+
+    @property
+    def clipboard(self) -> Clipboard | None:
+        return self._clipboard
+
+    @clipboard.setter
+    def clipboard(self, board: Clipboard | None) -> None:
+        self._clipboard = board
+        self._paint_cut()
+
+    def _paint_cut(self) -> None:
+        """Dim what a cut holds, in the tab that shows its source directory."""
+        board = self._clipboard
+        cut = (
+            frozenset(os.fspath(target.path) for target in board.targets)
+            if board is not None and board.kind is TransferKind.MOVE
+            else frozenset()
+        )
+        for tab in self._host.tabs():
+            tab.show_cut(
+                cut if board is not None and tab.path == board.source else frozenset()
+            )
 
     @property
     def busy(self) -> bool:
@@ -174,6 +199,19 @@ class TransferActions:
         """Stop what runs and what waits; the window is going away."""
         for request in self._queue:
             request.cancellable.cancel()
+
+    def _dropped(self, destination: Path, copy: bool) -> None:
+        """A drop zone accepted the running drag: queue it like a paste.
+
+        A plain drag moves and Ctrl copies; a drop does not touch the
+        clipboard, which belongs to Ctrl+C / Ctrl+X.
+        """
+        payload = self.session.payload
+        if payload is None or self._host.closing:
+            return
+
+        kind = TransferKind.COPY if copy else TransferKind.MOVE
+        self.start(kind, payload.targets, payload.source, destination)
 
     def _take(self, kind: TransferKind, items: Sequence[ListingItem]) -> None:
         tab = self._host.active_tab()

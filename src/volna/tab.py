@@ -36,6 +36,7 @@ from .display import (
     ViewSettings,
     strategy_for,
 )
+from .files.transfer import TransferTarget
 from .filetypes import DIRECTORY_MIME, mime_for
 from .filtering import FilterMode, FilterQuery
 from .history import NavigationHistory
@@ -45,6 +46,7 @@ from .scroll_memory import ReadingPosition, ScrollMemory, child_on_path
 from .selection import Selection
 from .size import px
 from .thumbnails import Thumbnailer, media_kind
+from .transfer_dnd import DragSession
 from .trash import TRASH_URI, is_trash_location
 from .views.base import ItemPress, ListingView, Section
 from .views.format import format_counters, format_date, format_size
@@ -112,6 +114,7 @@ class DirectoryTab:
         on_copy: Callable[[Sequence[ListingItem]], None] | None = None,
         on_cut: Callable[[Sequence[ListingItem]], None] | None = None,
         on_paste: Callable[[], None] | None = None,
+        dnd: DragSession | None = None,
         on_bookmark_toggle: Callable[[Path], None] | None = None,
         is_bookmarked: Callable[[Path], bool] | None = None,
         trash_uri: str = TRASH_URI,
@@ -187,6 +190,9 @@ class DirectoryTab:
         self._on_copy = on_copy
         self._on_cut = on_cut
         self._on_paste = on_paste
+        # Drags start in the listing and end in a drop zone; the window owns
+        # the session that holds the paths of the running drag.
+        self._dnd = dnd
         # Bookmarks are window data too; the row menu asks for the current
         # state when it opens and reports the path to toggle. Without the
         # callback (widget tests) the menu has no bookmark item.
@@ -209,6 +215,8 @@ class DirectoryTab:
                 on_clear_selection=self._on_blank_pressed,
                 on_band=self._on_band_selected,
                 thumbnails=thumbnails,
+                dnd=dnd,
+                on_drag=self._begin_drag,
             )
             for mode, factory in VIEWS_BY_MODE.items()
             if mode in capabilities.modes
@@ -459,6 +467,27 @@ class DirectoryTab:
             return True
 
         return False
+
+    def show_cut(self, paths: frozenset[str]) -> None:
+        """Dim the cut entries in every mode; a hidden mode paints on its bind."""
+        for view in self._views.values():
+            view.show_cut(paths)
+
+    def _begin_drag(self, item: ListingItem) -> Gdk.ContentProvider | None:
+        """A drag started on ``item``: the selection if it is in it, else the item.
+
+        The press that began the gesture already selected an unselected item,
+        so this reads the same set a right click would
+        (design/decisions/files/context-menu-selection.md).
+        """
+        if self._closed or self._dnd is None or is_trash_location(self.path):
+            return None
+
+        targets = tuple(
+            TransferTarget(Path(target.path), target.name, target.is_dir)
+            for target in self._context_targets(item)
+        )
+        return self._dnd.begin(self.path, targets)
 
     def _take_selection(
         self, callback: Callable[[Sequence[ListingItem]], None]

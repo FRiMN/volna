@@ -408,6 +408,12 @@ class MainWindow(Gtk.ApplicationWindow):
             section=panels.left_section,
             width=px(panels.left_width),
         )
+        # Drop zones of the left panel: «Места», «Закладки» and the tree take
+        # a drag from the listing (design/decisions/files/copy-move.md).
+        session = self._transfers.session
+        self._left.places_section.panel.accept_drops(session)
+        self._left.files_section.panel.accept_drops(session)
+        self._bookmarks.section.panel.accept_drops(session)
         self._selection_panel = SelectionPanel(on_remove=self._on_remove_from_selection)
         self._bottom = BottomPanel(
             operations=self._operations,
@@ -1016,6 +1022,7 @@ class MainWindow(Gtk.ApplicationWindow):
             on_activate=self._activate,
             on_close=self._close_tab,
             on_context_menu=self._bookmarks.open_tab_menu,
+            dnd=self._transfers.session,
         )
 
         band.append(self._left.header_widget)
@@ -1226,6 +1233,7 @@ class MainWindow(Gtk.ApplicationWindow):
             on_copy=self._transfers.copy,
             on_cut=self._transfers.cut,
             on_paste=self._transfers.paste,
+            dnd=self._transfers.session,
             on_bookmark_toggle=self._bookmarks.toggle,
             is_bookmarked=self._bookmarks.is_bookmarked,
             trash_uri=self._trash.uri,

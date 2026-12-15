@@ -11,6 +11,8 @@ its stack and renders the loaded listing into the active view only.
 from __future__ import annotations
 
 import logging
+import os
+import stat
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
@@ -104,6 +106,7 @@ class DirectoryTab:
         on_file_activated: Callable[[Path, Path], None] | None = None,
         on_restore: Callable[[Sequence[ListingItem]], None] | None = None,
         on_delete: Callable[[Sequence[ListingItem], bool], None] | None = None,
+        on_create: Callable[[Path, bool], None] | None = None,
         on_bookmark_toggle: Callable[[Path], None] | None = None,
         is_bookmarked: Callable[[Path], bool] | None = None,
         trash_uri: str = TRASH_URI,
@@ -164,6 +167,10 @@ class DirectoryTab:
         # job and the status note. The tab only names the target and whether
         # Shift asked for a permanent delete.
         self._on_delete = on_delete or (lambda _items, _permanent: None)
+        # Create is the window's too: it owns the dialog, the filesystem call
+        # and the status note. The empty-area menu reports the directory and
+        # whether the user asked for a directory.
+        self._on_create = on_create
         # Bookmarks are window data too; the row menu asks for the current
         # state when it opens and reports the path to toggle. Without the
         # callback (widget tests) the menu has no bookmark item.
@@ -181,6 +188,7 @@ class DirectoryTab:
                 on_group_action=self._on_group_action,
                 on_column_widths=self._on_column_widths_changed,
                 on_context=self._on_item_context,
+                on_empty_context=self._on_empty_context,
                 on_select=self._on_item_pressed,
                 on_clear_selection=self._on_blank_pressed,
                 on_band=self._on_band_selected,
@@ -632,6 +640,63 @@ class DirectoryTab:
         for entry in removed:
             self._items.pop(entry.path, None)
 
+    def note_created(self, path: Path) -> None:
+        """Add a just-created entry to the listing without rescanning.
+
+        The watcher would report the new name shortly, but waiting for it
+        leaves a created file or folder invisible when the monitor is absent
+        (a network filesystem, a missed event). The new entry is inserted from
+        the filesystem record, selected when the listing shows it, and the
+        watcher's own event later becomes a no-op.
+        """
+        if self._closed:
+            return
+        normalized = Path(os.path.normpath(os.fspath(path)))
+        if normalized.parent != self.path:
+            return
+        if self.model.state is not ScanState.READY:
+            self._watch_reconcile = True
+            self._watch_full = True
+            self._schedule_watch_refresh()
+            return
+        try:
+            info = os.lstat(normalized)
+        except OSError:
+            return
+
+        if stat.S_ISDIR(info.st_mode):
+            kind = Kind.DIR
+        elif stat.S_ISLNK(info.st_mode):
+            kind = Kind.SYMLINK
+        elif stat.S_ISREG(info.st_mode):
+            kind = Kind.FILE
+        else:
+            kind = Kind.OTHER
+        entry = Entry(
+            name=normalized.name,
+            path=str(normalized),
+            kind=kind,
+            size=info.st_size,
+            mtime=info.st_mtime,
+            mode=info.st_mode,
+        )
+        changed = self.model.apply_refresh(self.model.generation, updated=(entry,))
+        if not changed:
+            return
+
+        self._items.pop(entry.path, None)
+        visible = any(item.path == entry.path for item in self._filtered_entries())
+        if self._active and visible:
+            self._set_selection(self._selection.clicked(entry.path))
+            GLib.idle_add(self._reveal_created, entry.path)
+        self._schedule_refresh()
+
+    def _reveal_created(self, path: str) -> bool:
+        if self._closed or not self._active:
+            return False
+        self._active_view.restore_reading_position(ReadingPosition(path))
+        return False
+
     def navigate(self, path: Path) -> bool:
         """Record ``path`` in the tab history and open it; False if unchanged."""
         if self._closed or path == self.path:
@@ -880,6 +945,48 @@ class DirectoryTab:
         ]
         self._fill_item_menu(popover, *buttons)
         return True
+
+    def _on_empty_context(self, x: float, y: float) -> bool:
+        """The listing's empty area: create a file or a folder here.
+
+        A right click on an item acts on that item (or the selection); creating
+        is an action of the directory itself, so it lives on the empty space
+        and in the main menu (design/decisions/files/create-entries.md).
+        """
+        if self._closed or self._on_create is None:
+            return False
+        if is_trash_location(self.path) or self.model.state is not ScanState.READY:
+            return False
+
+        popover = self._item_menu(x, y)
+        buttons = (
+            self._create_button("Создать файл", False, popover),
+            self._create_button("Создать папку", True, popover),
+        )
+        self._fill_item_menu(popover, *buttons)
+        return True
+
+    def _create_button(
+        self,
+        text: str,
+        is_dir: bool,
+        popover: Gtk.Popover,
+    ) -> Gtk.Button:
+        button = self._menu_button(text)
+        button.connect(
+            "clicked",
+            lambda _button: self._run_menu_action(
+                popover, partial(self._create_in_listing, is_dir)
+            ),
+        )
+        return button
+
+    def _create_in_listing(self, is_dir: bool) -> None:
+        if self._closed or self._on_create is None:
+            return
+        if is_trash_location(self.path):
+            return
+        self._on_create(self.path, is_dir)
 
     def _open_button(
         self, targets: Sequence[ListingItem], popover: Gtk.Popover

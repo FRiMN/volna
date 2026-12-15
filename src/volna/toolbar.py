@@ -157,6 +157,8 @@ class Toolbar(Gtk.Box):
         items = vbox(px(2))
         items.add_css_class("volna-menu-box")
         items.append(self._menu_item("Новая вкладка", "win.new-tab", shortcut="Ctrl+T"))
+        items.append(self._menu_item("Создать файл", "win.create-file"))
+        items.append(self._menu_item("Создать папку", "win.create-folder"))
         items.append(
             self._menu_item(
                 "Добавить в закладки", "win.bookmark-add", shortcut="Ctrl+B"

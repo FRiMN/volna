@@ -4728,6 +4728,14 @@ def _entry_item(tab: object, name: str):
     return tab._item(entry)
 
 
+def _select_items(tab: object, *names: str) -> None:
+    """Put the named entries into the tab's selection, as clicks would."""
+    from volna.views.base import ItemPress
+
+    for index, name in enumerate(names):
+        tab._on_item_pressed(ItemPress(_entry_item(tab, name), ctrl=index > 0))
+
+
 def _item_menu_labels(tab: object) -> list[str]:
     assert tab._context_popover is not None
     assert _pump_until(lambda: tab._context_popover.get_visible())
@@ -4989,6 +4997,326 @@ def test_context_menu_refuses_an_item_from_another_directory(
 
         assert not tab._on_item_context(stale, 10.0, 10.0)
         assert tab._context_popover is None
+    finally:
+        _close(window)
+
+
+def test_a_context_menu_on_a_selected_row_acts_on_the_whole_selection(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.files.delete import DeleteKind, DeleteResult
+
+    for name in ("a.txt", "b.txt", "c.txt"):
+        (tmp_path / name).write_text(name, encoding="utf-8")
+    calls: list[tuple[tuple[object, ...], Path, bool]] = []
+
+    def deleter(targets, directory, permanent):
+        calls.append((tuple(targets), directory, permanent))
+        for target in targets:
+            target.path.unlink()
+        return tuple(DeleteResult(target, DeleteKind.TRASHED) for target in targets)
+
+    window = _main_window(tmp_path, deleter=deleter)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _select_items(tab, "a.txt", "b.txt", "c.txt")
+
+        assert tab._on_item_context(_entry_item(tab, "b.txt"), 10.0, 10.0)
+        assert _item_menu_labels(tab) == ["Открыть", "Удалить"]
+        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        _pump_seconds(0.1)
+
+        assert _pump_until(lambda: len(calls) == 3)
+        assert sorted(target.name for targets, _, _ in calls for target in targets) == [
+            "a.txt",
+            "b.txt",
+            "c.txt",
+        ]
+        assert all(permanent is False for _, _, permanent in calls)
+        assert _pump_until(lambda: _status_text(window) == "В корзину: 3")
+    finally:
+        _close(window)
+
+
+def test_a_context_menu_on_an_unselected_row_acts_on_that_row_alone(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.files.delete import DeleteKind, DeleteResult
+
+    for name in ("a.txt", "b.txt", "c.txt"):
+        (tmp_path / name).write_text(name, encoding="utf-8")
+    calls: list[tuple[tuple[object, ...], Path, bool]] = []
+
+    def deleter(targets, directory, permanent):
+        calls.append((tuple(targets), directory, permanent))
+        return tuple(DeleteResult(target, DeleteKind.TRASHED) for target in targets)
+
+    window = _main_window(tmp_path, deleter=deleter)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _select_items(tab, "a.txt", "b.txt")
+
+        assert tab._on_item_context(_entry_item(tab, "c.txt"), 10.0, 10.0)
+        assert _item_menu_labels(tab) == ["Открыть", "Удалить"]
+        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        _pump_seconds(0.1)
+
+        assert _pump_until(lambda: bool(calls))
+        assert [target.name for targets, _, _ in calls for target in targets] == [
+            "c.txt"
+        ]
+        assert tab.selected_paths == frozenset(
+            {str(tmp_path / "a.txt"), str(tmp_path / "b.txt")}
+        ), "the menu moved the selection"
+    finally:
+        _close(window)
+
+
+def test_a_mixed_selection_shows_only_what_applies_to_every_object(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _select_items(tab, "sub", "a.txt")
+
+        # «Открыть» cannot serve a folder and a file together, and a file
+        # cannot be bookmarked: only «Удалить» is left.
+        assert tab._on_item_context(_entry_item(tab, "sub"), 10.0, 10.0)
+        assert _item_menu_labels(tab) == ["Удалить"]
+    finally:
+        _close(window)
+
+
+def test_a_selection_of_directories_bookmarks_all_of_them(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.bookmarks.store import MemoryBookmarkStore
+
+    for name in ("d1", "d2", "d3"):
+        (tmp_path / name).mkdir()
+    store = MemoryBookmarkStore()
+    window = _main_window(tmp_path, bookmark_store=store)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _select_items(tab, "d1", "d2", "d3")
+
+        # A set of directories has no single «Открыть»: one tab opens one folder.
+        assert tab._on_item_context(_entry_item(tab, "d1"), 10.0, 10.0)
+        assert _item_menu_labels(tab) == ["Добавить в закладки", "Удалить"]
+        _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
+        _pump_seconds(0.2)
+        assert sorted(bookmark.path.name for bookmark in store.saved) == [
+            "d1",
+            "d2",
+            "d3",
+        ]
+
+        assert tab._on_item_context(_entry_item(tab, "d2"), 10.0, 10.0)
+        assert _item_menu_labels(tab) == ["Удалить из закладок", "Удалить"]
+        _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
+        _pump_seconds(0.2)
+        assert store.saved == ()
+    finally:
+        _close(window)
+
+
+def test_a_partly_bookmarked_selection_adds_only_the_missing_directories(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.bookmarks.store import MemoryBookmarkStore
+
+    for name in ("d1", "d2"):
+        (tmp_path / name).mkdir()
+    store = MemoryBookmarkStore()
+    window = _main_window(tmp_path, bookmark_store=store)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        window._bookmarks.toggle(tmp_path / "d1")
+        _pump_seconds(0.1)
+        _select_items(tab, "d1", "d2")
+
+        # d1 is already kept: adding must not remove it.
+        assert tab._on_item_context(_entry_item(tab, "d2"), 10.0, 10.0)
+        assert _item_menu_labels(tab) == ["Добавить в закладки", "Удалить"]
+        _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
+        _pump_seconds(0.2)
+        assert sorted(bookmark.path.name for bookmark in store.saved) == ["d1", "d2"]
+    finally:
+        _close(window)
+
+
+def test_opening_a_selection_of_files_opens_each_of_them(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.launch import LaunchKind, LaunchResult
+
+    for name in ("a.txt", "b.txt", "c.txt"):
+        (tmp_path / name).write_text(name, encoding="utf-8")
+    opened: list[Path] = []
+
+    def launcher(path: Path, directory: Path) -> LaunchResult:
+        opened.append(path)
+        return LaunchResult(LaunchKind.OPENED)
+
+    window = _main_window(tmp_path, launcher=launcher)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _select_items(tab, "a.txt", "b.txt", "c.txt")
+
+        assert tab._on_item_context(_entry_item(tab, "b.txt"), 10.0, 10.0)
+        assert _item_menu_labels(tab) == ["Открыть", "Удалить"]
+        _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
+
+        assert _pump_until(lambda: len(opened) == 3)
+        assert sorted(path.name for path in opened) == ["a.txt", "b.txt", "c.txt"]
+    finally:
+        _close(window)
+
+
+def test_running_a_selection_of_executables_launches_all_of_them(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.launch import LaunchKind, LaunchResult
+
+    for name in ("run1.sh", "run2.sh"):
+        script = tmp_path / name
+        script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        script.chmod(0o755)
+    opened: list[Path] = []
+
+    def launcher(path: Path, directory: Path) -> LaunchResult:
+        opened.append(path)
+        return LaunchResult(LaunchKind.RAN)
+
+    window = _main_window(tmp_path, launcher=launcher)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _select_items(tab, "run1.sh", "run2.sh")
+
+        assert tab._on_item_context(_entry_item(tab, "run1.sh"), 10.0, 10.0)
+        assert _item_menu_labels(tab) == ["Запустить", "Удалить"]
+        _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
+
+        assert _pump_until(lambda: len(opened) == 2)
+        assert sorted(path.name for path in opened) == ["run1.sh", "run2.sh"]
+    finally:
+        _close(window)
+
+
+def test_permanent_delete_of_a_selection_confirms_once_for_the_set(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.files.delete import DeleteKind, DeleteResult
+
+    for name in ("a.txt", "b.txt", "c.txt"):
+        (tmp_path / name).write_text(name, encoding="utf-8")
+    calls: list[tuple[tuple[object, ...], Path, bool]] = []
+
+    def deleter(targets, directory, permanent):
+        calls.append((tuple(targets), directory, permanent))
+        return tuple(DeleteResult(target, DeleteKind.REMOVED) for target in targets)
+
+    window = _main_window(tmp_path, deleter=deleter)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _select_items(tab, "a.txt", "b.txt", "c.txt")
+
+        assert tab._on_item_context(_entry_item(tab, "a.txt"), 10.0, 10.0, shift=True)
+        assert _item_menu_labels(tab) == ["Открыть", "Удалить безвозвратно"]
+        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        _pump_seconds(0.1)
+
+        assert window._deletes.dialog.is_open
+        title = _by_class(window._deletes.dialog.widget, "volna-preset-dialog-title")[0]
+        assert title.get_text() == "Удалить объекты?"
+        text = _by_class(window._deletes.dialog.widget, "volna-preset-dialog-text")[0]
+        assert "3" in text.get_text()
+        assert "нельзя отменить" in text.get_text()
+        _dialog_button(window._deletes.dialog.widget, "Отмена").emit("clicked")
+        _pump_seconds(0.1)
+        assert calls == []
+
+        assert tab._on_item_context(_entry_item(tab, "a.txt"), 10.0, 10.0, shift=True)
+        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        _pump_seconds(0.1)
+        _dialog_button(window._deletes.dialog.widget, "Удалить").emit("clicked")
+
+        assert _pump_until(lambda: len(calls) == 3)
+        assert all(permanent is True for _, _, permanent in calls)
+        assert sorted(target.name for targets, _, _ in calls for target in targets) == [
+            "a.txt",
+            "b.txt",
+            "c.txt",
+        ]
+        assert _pump_until(lambda: _status_text(window) == "Удалено: 3")
+    finally:
+        _close(window)
+
+
+def test_the_trash_menu_restores_the_selection(gtk_display, tmp_path: Path) -> None:
+    from volna.core import ScanState
+    from volna.trash.restore import RestoreOutcome, RestoreResult
+
+    trash = tmp_path / "trash"
+    trash.mkdir()
+    for name in ("a.txt", "b.txt"):
+        (trash / name).write_text(name, encoding="utf-8")
+    calls = []
+
+    def restorer(targets):
+        calls.append(tuple(targets))
+        return tuple(
+            RestoreResult(target, RestoreOutcome.RESTORED) for target in targets
+        )
+
+    window = _main_window(tmp_path, trash_uri=trash.as_uri(), restorer=restorer)
+    try:
+        window.present()
+        window._trash.rail_button.emit("clicked")
+        tab = window._active_tab
+        assert tab is not None
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+        _pump_seconds(0.2)
+        entries = tab.model.entries()
+        for entry in entries:
+            entry.origin = str(tmp_path / "restored" / entry.name)
+        _select_items(tab, *[entry.name for entry in entries])
+
+        assert tab._on_item_context(tab._item(entries[0]), 10.0, 10.0)
+        assert _item_menu_labels(tab) == ["Восстановить"]
+        _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
+        _pump_seconds(0.2)
+
+        assert window._trash.restore_dialog.is_open
+        title = _by_class(
+            window._trash.restore_dialog.widget, "volna-preset-dialog-title"
+        )[0]
+        assert title.get_text() == "Восстановить объекты?"
+        text = _by_class(
+            window._trash.restore_dialog.widget, "volna-preset-dialog-text"
+        )[0]
+        assert "2" in text.get_text()
+        _dialog_button(window._trash.restore_dialog.widget, "Восстановить").emit(
+            "clicked"
+        )
+
+        assert _pump_until(lambda: len(calls) == 2)
+        assert sorted(target.name for call in calls for target in call) == [
+            "a.txt",
+            "b.txt",
+        ]
     finally:
         _close(window)
 

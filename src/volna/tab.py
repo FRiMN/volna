@@ -14,6 +14,7 @@ import logging
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from gi.repository import Gdk, GLib, Gtk
@@ -38,10 +39,11 @@ from .filtering import FilterMode, FilterQuery
 from .history import NavigationHistory
 from .naming import location_label, tab_icon, tab_title
 from .scroll_memory import ReadingPosition, ScrollMemory, child_on_path
+from .selection import Selection
 from .size import px
 from .thumbnails import Thumbnailer, media_kind
 from .trash import TRASH_URI, is_trash_location
-from .views.base import ListingView, Section
+from .views.base import ItemPress, ListingView, Section
 from .views.format import format_counters, format_date, format_size
 from .views.item import ListingItem
 from .views.registry import VIEWS_BY_MODE
@@ -94,6 +96,7 @@ class DirectoryTab:
         on_change: Callable[[DirectoryTab], None],
         on_navigate: Callable[[DirectoryTab], None],
         on_filter: Callable[[DirectoryTab], None] | None = None,
+        on_selection: Callable[[DirectoryTab], None] | None = None,
         view_settings: ViewSettings | None = None,
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
         column_widths: ColumnWidths | None = None,
@@ -119,6 +122,11 @@ class DirectoryTab:
         # restores it along with the listing (design/decisions/view/name-filter.md).
         self._filter = FilterQuery()
         self._filter_match_count: int | None = None
+        # Selected paths of this tab, the range anchor and the current item.
+        # Session state like the filter, not a stored display setting: it is
+        # cleared by navigation and never written to settings.json
+        # (design/decisions/view/listing-selection.md).
+        self._selection = Selection()
         # «Иконки типов файлов» is application-wide (one choice in the settings
         # window), not part of the per-tab snapshot or the presets: the window
         # owns the value and hands it to every tab it creates
@@ -143,6 +151,9 @@ class DirectoryTab:
         # Filter hits are reported separately: a re-render must not touch the
         # status bar, where a transient operation note may still be showing.
         self._on_filter = on_filter or (lambda _tab: None)
+        # The selection is this tab's session state; the window mirrors it into
+        # the bottom panel and pays attention only to the active tab.
+        self._on_selection = on_selection or (lambda _tab: None)
         # A tab does not know how to start a program itself; the window owns the
         # desktop integration and the status-bar feedback.
         self._on_file_activated = on_file_activated or (lambda _path, _directory: None)
@@ -170,6 +181,9 @@ class DirectoryTab:
                 on_group_action=self._on_group_action,
                 on_column_widths=self._on_column_widths_changed,
                 on_context=self._on_item_context,
+                on_select=self._on_item_pressed,
+                on_clear_selection=self._on_blank_pressed,
+                on_band=self._on_band_selected,
                 thumbnails=thumbnails,
             )
             for mode, factory in VIEWS_BY_MODE.items()
@@ -184,6 +198,7 @@ class DirectoryTab:
         self._empty_state = self._create_empty_state()
         self._stack.add_named(self._empty_state, _EMPTY_STATE_PAGE)
         self.widget = self._stack
+        self._install_select_all()
         self._active_view = self._views[self._settings.view_mode]
         self._stack.set_visible_child_name(self._settings.view_mode.value)
         for view in self._views.values():
@@ -306,6 +321,156 @@ class DirectoryTab:
     def filter_match_count(self) -> int | None:
         """Hits in the last rendered listing, or ``None`` when no filter is set."""
         return self._filter_match_count
+
+    @property
+    def selection(self) -> Selection:
+        """The selected paths, the range anchor and the current item."""
+        return self._selection
+
+    @property
+    def selected_paths(self) -> frozenset[str]:
+        return self._selection.paths
+
+    def visible_paths(self) -> tuple[str, ...]:
+        """Paths of the items the active mode shows, in its reading order."""
+        return self._active_view.visible_paths()
+
+    def selected_items(self) -> tuple[ListingItem, ...]:
+        """The selected items in the listing's order, for copy and move.
+
+        Paths are the contract: a next operation resolves them against the
+        directory at the moment it runs, so an index that moved with a sort or
+        a refresh never reaches it. The set can hold objects the listing hides
+        (a collapsed group, «Скрытые файлы» off) — they stay selected and stay
+        in this list.
+        """
+        return tuple(self._item(entry) for entry in self.selected_entries())
+
+    def selected_entries(self) -> tuple[Entry, ...]:
+        """The selected objects as model entries, in the listing's order.
+
+        Read from every loaded entry, not from what the listing shows: the
+        filter, «Скрытые файлы» and a collapsed group hide rows without
+        unselecting them. The bottom panel's «Выделение» sorts them on its own.
+        """
+        selected = self._selection.paths
+        if not selected:
+            return ()
+
+        return tuple(
+            entry for entry in self.model.all_entries() if entry.path in selected
+        )
+
+    def deselect(self, path: str) -> bool:
+        """Take one object out of the set; returns whether it was in it.
+
+        Used by the «Выделение» list's row menu: the set stays the only state,
+        so the listing's outline, the tab label and the list follow at once.
+        """
+        if self._closed or path not in self._selection.paths:
+            return False
+
+        self._set_selection(self._selection.removed(path))
+        return True
+
+    def select_all(self) -> bool:
+        """Select everything the listing shows; returns whether it changed."""
+        if self._closed:
+            return False
+
+        selection = self._selection.all_of(self._active_view.visible_paths())
+        if selection == self._selection:
+            return False
+
+        self._set_selection(selection)
+        return True
+
+    def _install_select_all(self) -> None:
+        """Bind Ctrl+A to this tab's listing, not to the window.
+
+        The controller sits on the tab's stack, so it is only in the key path
+        while the focus is inside the listing; with the focus in the path
+        field, the filter or the journal, Ctrl+A keeps selecting that text.
+        The capture phase is what makes it work at all: the toolkit's own list
+        views claim Ctrl+A for their selection model in their default handler,
+        and a capture-phase controller sees the press first.
+
+        A window-wide accelerator would take Ctrl+A from every entry
+        (design/decisions/view/listing-selection.md).
+        """
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self._on_key_pressed)
+        self._stack.add_controller(keys)
+
+    def _on_key_pressed(
+        self,
+        _controller: Gtk.EventControllerKey,
+        keyval: int,
+        _keycode: int,
+        state: Gdk.ModifierType,
+    ) -> bool:
+        """Ctrl+A selects everything the listing shows; other keys pass on."""
+        if keyval not in (Gdk.KEY_a, Gdk.KEY_A):
+            return False
+        if not state & Gdk.ModifierType.CONTROL_MASK:
+            return False
+        # Ctrl+Shift+A is another command, and Alt/Super chords belong to the
+        # desktop.
+        blocked = (
+            Gdk.ModifierType.SHIFT_MASK
+            | Gdk.ModifierType.ALT_MASK
+            | Gdk.ModifierType.SUPER_MASK
+        )
+        if state & blocked:
+            return False
+
+        self.select_all()
+        return True
+
+    def _on_item_pressed(self, press: ItemPress) -> None:
+        """Apply a primary press: one item, a toggle or a range from the anchor."""
+        if self._closed:
+            return
+
+        selection = self._selection
+        if press.shift and selection.anchor is not None:
+            paths = self._active_view.paths_between(selection.anchor, press.item.path)
+            self._set_selection(selection.ranged(paths, press.item.path))
+            return
+
+        if press.ctrl:
+            self._set_selection(selection.toggled(press.item.path))
+            return
+
+        self._set_selection(selection.clicked(press.item.path))
+
+    def _on_blank_pressed(self) -> None:
+        """A press on empty space drops the selection."""
+        if self._closed:
+            return
+
+        self._set_selection(self._selection.cleared())
+
+    def _on_band_selected(self, paths: frozenset[str]) -> None:
+        """A rubber band reports what it covers, and that is the selection.
+
+        The drag updates on every pointer move, so the preview and the result
+        are the same state; Ctrl+drag starts from the painted set and adds.
+        """
+        if self._closed:
+            return
+
+        self._set_selection(self._selection.banded(paths))
+
+    def _set_selection(self, selection: Selection) -> None:
+        """Store the selection and paint it; nothing re-renders."""
+        if selection == self._selection:
+            return
+
+        self._selection = selection
+        self._active_view.show_selection(selection.paths, selection.current)
+        self._on_selection(self)
 
     def set_filter(
         self,
@@ -567,6 +732,9 @@ class DirectoryTab:
         self._filter_match_count = None
         # Collapsed groups belong to the listing just left (D11).
         self._collapsed_groups.clear()
+        # So does the selection: a path of the previous directory means nothing
+        # here, and a delete must never inherit it.
+        self._set_selection(Selection())
         # The item cache and the pending refresh describe the listing just
         # left; the new one gets its own entries and its own failures.
         self._items.clear()
@@ -652,6 +820,20 @@ class DirectoryTab:
 
         self._on_file_activated(path, self.path)
 
+    def _context_targets(self, item: ListingItem) -> tuple[ListingItem, ...]:
+        """What the row menu acts on: the selection, or the row under the pointer.
+
+        A right click on a selected object works for the whole selection, the
+        way file managers treat a click inside a selection; a right click on an
+        object outside the selection works for that object alone. The click
+        itself never changes the set
+        (design/decisions/files/context-menu-selection.md).
+        """
+        if item.path not in self._selection.paths:
+            return (item,)
+
+        return self.selected_items() or (item,)
+
     def _on_item_context(
         self,
         item: ListingItem,
@@ -659,60 +841,125 @@ class DirectoryTab:
         y: float,
         shift: bool = False,
     ) -> bool:
-        """The row menu: restore in the trash, open/run and delete elsewhere.
+        """The row menu: restore in the trash, open/run, bookmark and delete.
 
         Shift on the right click turns the recoverable delete into the
         irreversible one, so the menu names the consequence before it is
-        chosen (design/decisions/files/context-menu-delete.md). The menu acts
-        on the row under the pointer, not on the selection: a right click does
-        not move the selection.
+        chosen (design/decisions/files/context-menu-delete.md). Every item
+        serves all targets — the selection when the clicked row is part of it,
+        otherwise that row alone — and an item that cannot serve all of them is
+        not shown (design/decisions/files/context-menu-selection.md).
         """
         if self._closed:
             return False
+
+        targets = self._context_targets(item)
 
         if is_trash_location(self.path):
             popover = self._item_menu(x, y)
             restore = self._menu_button("Восстановить")
             restore.connect(
-                "clicked", lambda _button: self._restore_item(item, popover)
+                "clicked", lambda _button: self._restore_items(targets, popover)
             )
             self._fill_item_menu(popover, restore)
             return True
 
-        path = Path(item.path)
         # An item from the previous listing must not act on the new directory.
-        if path.parent != self.path:
+        if any(Path(target.path).parent != self.path for target in targets):
             return False
 
         popover = self._item_menu(x, y)
-        open_label = (
-            "Запустить" if item.is_executable and not item.is_dir else "Открыть"
-        )
-        open_button = self._menu_button(open_label)
-        open_button.connect("clicked", lambda _button: self._open_item(item, popover))
-        delete_button = self._menu_button(
-            "Удалить безвозвратно" if shift else "Удалить"
-        )
-        delete_button.connect(
-            "clicked", lambda _button: self._delete_item(item, shift, popover)
-        )
-        buttons: list[Gtk.Button] = [open_button]
-        if item.is_dir and self._on_bookmark_toggle is not None:
-            buttons.append(self._bookmark_button(item, popover))
-        buttons.append(delete_button)
+        buttons = [
+            button
+            for button in (
+                self._open_button(targets, popover),
+                self._bookmark_button(targets, popover),
+                self._delete_button(targets, shift, popover),
+            )
+            if button is not None
+        ]
         self._fill_item_menu(popover, *buttons)
         return True
 
-    def _bookmark_button(self, item: ListingItem, popover: Gtk.Popover) -> Gtk.Button:
-        """The directory's bookmark toggle, named for the current state."""
-        marked = self._is_bookmarked(Path(item.path))
-        button = self._menu_button(
-            "Удалить из закладок" if marked else "Добавить в закладки"
-        )
-        button.connect(
-            "clicked", lambda _button: self._toggle_bookmark_item(item, popover)
-        )
+    def _open_button(
+        self, targets: Sequence[ListingItem], popover: Gtk.Popover
+    ) -> Gtk.Button | None:
+        """«Открыть»/«Запустить», or ``None`` when it cannot serve every target.
 
+        One object opens as before: a directory in this tab, a file in its
+        application, an executable is launched. Several objects open only when
+        every one is a file — each goes to its application, or is launched when
+        every one is executable. A set that includes a directory has no single
+        «Открыть»: one tab cannot open several directories at once, and a mixed
+        set would open only part of it.
+        """
+        action: Callable[[], None]
+        if len(targets) == 1:
+            target = targets[0]
+            label = (
+                "Запустить" if target.is_executable and not target.is_dir else "Открыть"
+            )
+            action = partial(self._on_item_activated, target)
+        elif all(not target.is_dir for target in targets):
+            label = (
+                "Запустить"
+                if all(target.is_executable for target in targets)
+                else "Открыть"
+            )
+            action = partial(self._open_files, targets)
+        else:
+            return None
+
+        button = self._menu_button(label)
+        button.connect(
+            "clicked", lambda _button: self._run_menu_action(popover, action)
+        )
+        return button
+
+    def _bookmark_button(
+        self, targets: Sequence[ListingItem], popover: Gtk.Popover
+    ) -> Gtk.Button | None:
+        """The directories' bookmark action, or ``None`` when not all are folders.
+
+        A file cannot be bookmarked, so a set with a file shows no bookmark
+        item. When every directory is already kept, the item removes them all;
+        otherwise it adds the missing ones and leaves the kept ones in place.
+        """
+        if self._on_bookmark_toggle is None or any(
+            not target.is_dir for target in targets
+        ):
+            return None
+
+        marked = [self._is_bookmarked(Path(target.path)) for target in targets]
+        if all(marked):
+            label = "Удалить из закладок"
+            paths = [Path(target.path) for target in targets]
+        else:
+            label = "Добавить в закладки"
+            paths = [
+                Path(target.path)
+                for target, kept in zip(targets, marked, strict=True)
+                if not kept
+            ]
+
+        button = self._menu_button(label)
+        button.connect(
+            "clicked", lambda _button: self._toggle_bookmarks(paths, popover)
+        )
+        return button
+
+    def _delete_button(
+        self,
+        targets: Sequence[ListingItem],
+        permanent: bool,
+        popover: Gtk.Popover,
+    ) -> Gtk.Button:
+        """Deleting applies to every object; a set goes as one confirmation."""
+        button = self._menu_button("Удалить безвозвратно" if permanent else "Удалить")
+        button.connect(
+            "clicked",
+            lambda _button: self._delete_targets(targets, permanent, popover),
+        )
         return button
 
     def _item_menu(self, x: float, y: float) -> Gtk.Popover:
@@ -768,27 +1015,38 @@ class DirectoryTab:
         separator.set_size_request(-1, 1)
         return separator
 
-    def _open_item(self, item: ListingItem, popover: Gtk.Popover) -> None:
+    def _run_menu_action(
+        self, popover: Gtk.Popover, action: Callable[[], None]
+    ) -> None:
         popover.popdown()
-        self._on_item_activated(item)
+        action()
 
-    def _delete_item(
+    def _open_files(self, targets: Sequence[ListingItem]) -> None:
+        """Open or launch every file of the set, one after another."""
+        for target in targets:
+            self._on_file_activated(Path(target.path), self.path)
+
+    def _delete_targets(
         self,
-        item: ListingItem,
+        targets: Sequence[ListingItem],
         permanent: bool,
         popover: Gtk.Popover,
     ) -> None:
         popover.popdown()
-        self._on_delete((item,), permanent)
+        self._on_delete(targets, permanent)
 
-    def _toggle_bookmark_item(self, item: ListingItem, popover: Gtk.Popover) -> None:
+    def _toggle_bookmarks(self, paths: Sequence[Path], popover: Gtk.Popover) -> None:
         popover.popdown()
-        if self._on_bookmark_toggle is not None:
-            self._on_bookmark_toggle(Path(item.path))
+        if self._on_bookmark_toggle is None:
+            return
+        for path in paths:
+            self._on_bookmark_toggle(path)
 
-    def _restore_item(self, item: ListingItem, popover: Gtk.Popover) -> None:
+    def _restore_items(
+        self, targets: Sequence[ListingItem], popover: Gtk.Popover
+    ) -> None:
         popover.popdown()
-        self._on_restore((item,))
+        self._on_restore(targets)
 
     def _on_item_menu_closed(self, popover: Gtk.Popover | None) -> None:
         if popover is None:
@@ -859,11 +1117,18 @@ class DirectoryTab:
             return False
         anchor = self._refresh_anchor
         self._refresh_anchor = None
-        self._active_view.render(self._sections())
+        sections = self._sections()
+        pruned = self._retain_selection()
+        self._active_view.render(sections)
+        self._active_view.show_selection(self._selection.paths, self._selection.current)
         self._update_empty_state()
         # The filter count is a property of this render; the window owns the
         # label, so it gets a notification that does not re-run the status bar.
         self._on_filter(self)
+        if pruned:
+            # The render dropped paths the listing no longer shows; whoever
+            # mirrors the selection (the bottom «Выделение» tab) must hear it.
+            self._on_selection(self)
         self._render_pending = False
         if anchor is not None and self._active:
             self._active_view.restore_reading_position(anchor)
@@ -1101,6 +1366,22 @@ class DirectoryTab:
             )
             for group in groups
         )
+
+    def _retain_selection(self) -> bool:
+        """Drop the paths the directory no longer has.
+
+        Hiding entries from the listing is a view choice: the filter, «Скрытые
+        файлы» off and a collapsed group must not unselect what they hide, so
+        the set is kept against every loaded entry — not against the rows a
+        mode happens to show. Only a path that left the directory leaves for
+        good; showing it again must not bring it back
+        (design/spec/05-interactions.md §12,
+        design/decisions/view/selection-keeps-filtered.md).
+        """
+        available = {entry.path for entry in self.model.all_entries()}
+        before = self._selection
+        self._selection = self._selection.retained(available)
+        return self._selection != before
 
     def _filtered_entries(self) -> list[Entry]:
         """The model's visible entries narrowed by the active query."""

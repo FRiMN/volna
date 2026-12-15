@@ -132,11 +132,17 @@ class DeleteActions:
             return
 
         if permanent:
-            self.dialog.open_single(
-                name=targets[0].name,
-                is_dir=targets[0].is_dir,
-                on_confirm=partial(self.start, targets, source.path, permanent),
-            )
+            confirm = partial(self.start, targets, source.path, permanent)
+            if len(targets) == 1:
+                self.dialog.open_single(
+                    name=targets[0].name,
+                    is_dir=targets[0].is_dir,
+                    on_confirm=confirm,
+                )
+            else:
+                # A set asks once for the whole set: one dialog per object
+                # would turn a deliberate Shift+Delete into a wall of modals.
+                self.dialog.open_set(count=len(targets), on_confirm=confirm)
             return
 
         self.start(targets, source.path, permanent)

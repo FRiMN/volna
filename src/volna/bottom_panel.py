@@ -26,13 +26,20 @@ from .glyph import icon  # noqa: E402
 from .journal_panel import JournalPanel  # noqa: E402
 from .operations import Operation, OperationBook  # noqa: E402
 from .operations.panel import OperationsPanel  # noqa: E402
+from .selection_panel import LIST_FROM, SelectionPanel  # noqa: E402
 from .size import px  # noqa: E402
 from .splitter import PanelSplitter  # noqa: E402
 from .widgets import hbox, icon_button, vbox  # noqa: E402
 
 
 class BottomPanel:
-    """The collapsible bottom window with its two views."""
+    """The collapsible bottom window with its views.
+
+    All three tabs are permanent: «Операции», «Журнал» and «Выделение». The
+    selection tab is last in the row and lists the active tab's selected
+    objects from two of them (see .selection_panel.LIST_FROM); below two it
+    says what it is for, and the tab itself never leaves the header.
+    """
 
     def __init__(
         self,
@@ -40,11 +47,13 @@ class BottomPanel:
         operations: OperationBook,
         operations_panel: OperationsPanel,
         journal_panel: JournalPanel,
+        selection_panel: SelectionPanel,
         open_: bool,
         height: int,
     ) -> None:
         self._operations = operations
         self._journal_panel = journal_panel
+        self._selection_panel = selection_panel
         self._open = open_
         self._height = height
         self._view = "ops"
@@ -60,7 +69,7 @@ class BottomPanel:
         self._splitter.set_resizable(open_)
 
         self.tab_buttons: dict[str, Gtk.Button] = {}
-        self.widget = self._build(operations_panel)
+        self.widget = self._build(operations_panel, selection_panel)
         self._operations.subscribe(self._on_operations_changed)
         self._on_operations_changed("", None)
 
@@ -83,7 +92,9 @@ class BottomPanel:
         """Watch drags on ``parent`` and start when the press lands on the grip."""
         self._splitter.attach(parent)
 
-    def _build(self, operations_panel: OperationsPanel) -> Gtk.Box:
+    def _build(
+        self, operations_panel: OperationsPanel, selection_panel: SelectionPanel
+    ) -> Gtk.Box:
         bottom = vbox(0)
         bottom.add_css_class("volna-bottom")
 
@@ -95,14 +106,19 @@ class BottomPanel:
         self.operations_tab = self._tab("Операции", "ops", active=True)
         tabs.append(self.operations_tab)
         tabs.append(self._tab("Журнал", "journal"))
+        self.selection_tab = self._tab("Выделение", "selection")
+        tabs.append(self.selection_tab)
         header.set_start_widget(tabs)
 
         controls = self._journal_panel.controls
         controls.set_visible(False)
+        selection_controls = selection_panel.controls
+        selection_controls.set_visible(False)
 
         actions = hbox(px(8))
         actions.set_margin_end(px(6))
         actions.append(controls)
+        actions.append(selection_controls)
         self.clear_button = icon_button(
             "trash",
             "Очистить завершённые",
@@ -123,6 +139,7 @@ class BottomPanel:
         self.stack.set_size_request(-1, self._height)
         self.stack.add_named(operations_panel.widget, "ops")
         self.stack.add_named(self._journal_panel.widget, "journal")
+        self.stack.add_named(selection_panel.widget, "selection")
         self.stack.set_visible_child_name(self._view)
 
         self._revealer = Gtk.Revealer()
@@ -164,6 +181,16 @@ class BottomPanel:
         if self._view == "journal":
             self._journal_panel.activate()
 
+    def update_selection(self, count: int) -> None:
+        """Reference the selection size in the tab label; the tab stays.
+
+        The label carries the count the list shows, from two objects; below
+        that the tab is still there and explains what it is for.
+        """
+        text = f"Выделение ({count})" if count >= LIST_FROM else "Выделение"
+        if self.selection_tab.get_label() != text:
+            self.selection_tab.set_label(text)
+
     def _toggle_panel(self) -> None:
         self._set_open(not self._open)
 
@@ -189,10 +216,11 @@ class BottomPanel:
         return "max", "Развернуть панель"
 
     def _sync_actions(self) -> None:
-        """Show each tab's own header actions; a collapsed panel shows neither."""
-        journal = self._open and self._view == "journal"
-        self._journal_panel.controls.set_visible(journal)
-        self.clear_button.set_visible(self._open and not journal)
+        """Show each tab's own header actions; a collapsed panel shows none."""
+        view = self._view if self._open else None
+        self._journal_panel.controls.set_visible(view == "journal")
+        self._selection_panel.controls.set_visible(view == "selection")
+        self.clear_button.set_visible(view == "ops")
 
     def _on_clear_operations(self) -> None:
         self._operations.clear_finished()

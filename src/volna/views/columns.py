@@ -19,7 +19,7 @@ from gi.repository import Gio, GLib, Gtk  # noqa: E402
 from ..display import ColumnWidths, GroupAction, ViewMode  # noqa: E402
 from ..size import px  # noqa: E402
 from ..thumbnails import Thumbnailer  # noqa: E402
-from .base import ListingView, Section  # noqa: E402
+from .base import ItemPress, ListingView, Section  # noqa: E402
 from .column_factory import ColumnFactory  # noqa: E402
 from .column_widget import ColumnGroup  # noqa: E402
 from .item import ListingItem  # noqa: E402
@@ -61,6 +61,9 @@ class ColumnsView(ListingView):
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
         on_context: Callable[[ListingItem, float, float, bool], bool] | None = None,
+        on_select: Callable[[ItemPress], None] | None = None,
+        on_clear_selection: Callable[[], None] | None = None,
+        on_band: Callable[[frozenset[str]], None] | None = None,
         thumbnails: Thumbnailer | None = None,
     ) -> None:
         # The callback is stored contract-wide but unused here: «Столбцы» keep
@@ -71,6 +74,9 @@ class ColumnsView(ListingView):
             on_group_action=on_group_action,
             on_column_widths=on_column_widths,
             on_context=on_context,
+            on_select=on_select,
+            on_clear_selection=on_clear_selection,
+            on_band=on_band,
             thumbnails=thumbnails,
         )
         self.store = Gio.ListStore.new(ColumnGroup)
@@ -95,6 +101,7 @@ class ColumnsView(ListingView):
         # into the window (measured on GTK 4.14) instead of scrolling it.
         self._scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         self._scroller.set_child(self._list)
+        self._overlay = self._install_band(self._scroller)
         # The columns have no group captions, but right clicks on their rows
         # still go through the same item routing as the other modes.
         self._install_group_clicks(self._scroller)
@@ -116,6 +123,7 @@ class ColumnsView(ListingView):
             on_activate=self._on_activate,
             settings=lambda: self._settings,
             previews=lambda: self._previews,
+            on_bound=self.mark_selection,
         )
         factory = Gtk.SignalListItemFactory()
         factory.connect("setup", self._columns.setup)
@@ -124,7 +132,7 @@ class ColumnsView(ListingView):
 
     @property
     def widget(self) -> Gtk.Widget:
-        return self._scroller
+        return self._overlay
 
     def render(self, sections: Sequence[Section]) -> None:
         """Split sections into columns that fit the visible band height."""
@@ -321,6 +329,17 @@ class ColumnsView(ListingView):
 
     def _scroll_adjustment(self) -> Gtk.Adjustment | None:
         return self._scroller.get_hadjustment()
+
+    def visible_paths(self) -> tuple[str, ...]:
+        """Column by column: the reading order of this mode, not the model's."""
+        return tuple(
+            item.path
+            for group in (
+                self.store.get_item(position)
+                for position in range(self.store.get_n_items())
+            )
+            for item in group.items
+        )
 
     def _position_of_path(self, path: str) -> int | None:
         for position in range(self.store.get_n_items()):

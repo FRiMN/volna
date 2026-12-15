@@ -478,9 +478,19 @@ class TrashActions:
             )
             return
 
-        self.restore_dialog.open_all(
+        if bulk:
+            self.restore_dialog.open_all(
+                count=len(targets),
+                hidden=hidden,
+                invalid=invalid,
+                on_confirm=lambda: self.start_restore(targets),
+            )
+            return
+
+        # A restore of a selection is not «Восстановить всё»: the dialog says
+        # what it restores and how many.
+        self.restore_dialog.open_set(
             count=len(targets),
-            hidden=hidden,
             invalid=invalid,
             on_confirm=lambda: self.start_restore(targets),
         )

@@ -148,6 +148,22 @@ def test_hover_and_selection_are_visible_on_every_surface(theme: Theme) -> None:
 
 
 @pytest.mark.parametrize("theme", THEMES, ids=[theme.id for theme in THEMES])
+def test_selection_reads_as_different_from_hover(theme: Theme) -> None:
+    """A selected row must not look like the row under the pointer.
+
+    Four palettes had ``volna_selected`` within ΔE 3 of ``volna_hover`` —
+    bellerophon had them equal — and the listing now paints both states in the
+    same place (design/decisions/view/listing-selection.md).
+    """
+    colours = _colours(_palette_path(theme))
+    difference = _delta_e(colours["volna_selected"], colours["volna_hover"])
+
+    assert difference >= 3.0, (
+        f"{theme.id}: selection and hover differ by ΔE {difference:.1f}"
+    )
+
+
+@pytest.mark.parametrize("theme", THEMES, ids=[theme.id for theme in THEMES])
 def test_the_focus_outline_reads_on_every_surface(theme: Theme) -> None:
     """Focus is an @volna_accent outline, not only a fill.
 
@@ -312,3 +328,36 @@ def test_palette_paints_the_canvas_and_the_header(
     finally:
         window.destroy()
         Gtk.StyleContext.remove_provider_for_display(display, palette)
+
+
+def _rule(css: str, selector: str) -> str:
+    """The declaration block of one rule, by its exact selector."""
+    start = css.find(f"{selector} {{")
+    assert start != -1, f"no rule for {selector}"
+    end = css.find("}", start)
+
+    return css[start:end]
+
+
+def test_listing_selection_is_painted_with_the_state_tokens() -> None:
+    """The views add the classes; the stylesheet must style them from a token.
+
+    A literal hex here would leave every palette but one unreadable, which is
+    exactly what the per-palette checks above cannot see
+    (design/decisions/view/listing-selection.md).
+    """
+    css = (SRC / "theme.css").read_text(encoding="utf-8")
+
+    for selector in (
+        ".volna-details-view .volna-selected",
+        ".volna-icons-tile.volna-selected",
+        ".volna-col-item.volna-selected",
+    ):
+        assert "@volna_selected" in _rule(css, selector), selector
+
+    for selector in (
+        ".volna-details-view .volna-current",
+        ".volna-icons-tile.volna-current",
+        ".volna-col-item.volna-current",
+    ):
+        assert "@volna_accent" in _rule(css, selector), selector

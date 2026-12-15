@@ -38,11 +38,16 @@ class ColumnFactory:
         on_activate: Callable[[ListingItem], None],
         settings: Callable[[], ViewSettings],
         previews: Callable[[], Thumbnailer | None],
+        on_bound: Callable[[Gtk.Widget], None],
     ) -> None:
         self._viewport = viewport
         self._on_activate = on_activate
         self._settings = settings
         self._previews = previews
+        # A recycled row shows another item after every fill, so the view
+        # repaints the selection state on it (design/decisions/view/
+        # listing-selection.md).
+        self._on_bound = on_bound
 
     def setup(self, _factory: Gtk.SignalListItemFactory, item: Gtk.ListItem) -> None:
         item.set_child(
@@ -78,6 +83,7 @@ class ColumnFactory:
             zoom=settings.zoom,
             full_names=settings.show_full_names,
         )
+        self._on_bound(row)
 
     def _on_map(self, column: Column) -> None:
         if not column.volna_caption_filled:

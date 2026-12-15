@@ -29,7 +29,7 @@ from ..display import (  # noqa: E402
 )
 from ..size import px  # noqa: E402
 from ..thumbnails import Thumbnailer  # noqa: E402
-from .base import ListingView, Section  # noqa: E402
+from .base import ItemPress, ListingView, Section  # noqa: E402
 from .group_header import GroupHeader  # noqa: E402
 from .item import ListingItem  # noqa: E402
 from .name_label import NameLabel  # noqa: E402
@@ -207,6 +207,9 @@ class IconsView(ListingView):
         on_group_action: Callable[[str, GroupAction], None] | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
         on_context: Callable[[ListingItem, float, float, bool], bool] | None = None,
+        on_select: Callable[[ItemPress], None] | None = None,
+        on_clear_selection: Callable[[], None] | None = None,
+        on_band: Callable[[frozenset[str]], None] | None = None,
         thumbnails: Thumbnailer | None = None,
     ) -> None:
         super().__init__(
@@ -214,6 +217,9 @@ class IconsView(ListingView):
             on_group_action=on_group_action,
             on_column_widths=on_column_widths,
             on_context=on_context,
+            on_select=on_select,
+            on_clear_selection=on_clear_selection,
+            on_band=on_band,
             thumbnails=thumbnails,
         )
 
@@ -251,6 +257,7 @@ class IconsView(ListingView):
         self._scroller = Gtk.ScrolledWindow(vexpand=True)
         self._scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self._scroller.set_child(self._grid)
+        self._overlay = self._install_band(self._scroller)
         # A ListView claims right clicks before they reach a row widget, so the
         # caption clicks are routed from above it (design/grouping.md D14).
         self._install_group_clicks(self._scroller)
@@ -270,7 +277,7 @@ class IconsView(ListingView):
 
     @property
     def widget(self) -> Gtk.Widget:
-        return self._scroller
+        return self._overlay
 
     def _setup_flat_tile(
         self, _factory: Gtk.SignalListItemFactory, item: Gtk.ListItem
@@ -310,6 +317,28 @@ class IconsView(ListingView):
             return
 
         self._render_flat()
+
+    def visible_paths(self) -> tuple[str, ...]:
+        """Tiles in reading order: bands top to bottom, tiles left to right."""
+        if self._grouped:
+            return tuple(
+                item.path
+                for row in (
+                    self._rows.get_item(position)
+                    for position in range(self._rows.get_n_items())
+                )
+                if isinstance(row, TileRow)
+                for item in row.items
+            )
+
+        return tuple(
+            item.path
+            for item in (
+                self._grid_store.get_item(position)
+                for position in range(self._grid_store.get_n_items())
+            )
+            if item is not None
+        )
 
     def _position_of_path(self, path: str) -> int | None:
         if self._grouped:
@@ -366,6 +395,7 @@ class IconsView(ListingView):
             thumbnails=self._previews,
             icon_size=self._tile_icon,
         )
+        self.mark_selection(tile)
 
     # -- bands ----------------------------------------------------------------
 
@@ -547,6 +577,7 @@ class IconsView(ListingView):
                 thumbnails=self._previews,
                 icon_size=self._tile_icon,
             )
+            self.mark_selection(tile)
 
         box.volna_filled = True
 

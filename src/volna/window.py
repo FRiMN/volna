@@ -88,6 +88,7 @@ from .places import Place, read_places  # noqa: E402
 from .preset_actions import PresetActions  # noqa: E402
 from .rail import Rail  # noqa: E402
 from .resize_handles import ResizeHandles  # noqa: E402
+from .selection_panel import SelectionPanel  # noqa: E402
 from .settings_window import SettingsWindow  # noqa: E402
 from .size import px, to_base  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
@@ -381,10 +382,12 @@ class MainWindow(Gtk.ApplicationWindow):
             section=panels.left_section,
             width=px(panels.left_width),
         )
+        self._selection_panel = SelectionPanel(on_remove=self._on_remove_from_selection)
         self._bottom = BottomPanel(
             operations=self._operations,
             operations_panel=self._operations_panel,
             journal_panel=self._journal_panel,
+            selection_panel=self._selection_panel,
             open_=panels.bottom_open,
             height=px(panels.bottom_height),
         )
@@ -1137,6 +1140,7 @@ class MainWindow(Gtk.ApplicationWindow):
             on_change=self._on_tab_change,
             on_navigate=self._on_tab_navigated,
             on_filter=self._on_tab_filter,
+            on_selection=self._on_tab_selection,
             view_settings=view_settings,
             capabilities=self._capabilities,
             column_widths=self._column_widths,
@@ -1190,6 +1194,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._update_nav_buttons()
         self._view_panel.sync()
         self._left.tab_activated(tab, initial=initial)
+        self._sync_selection_panel()
         self._tab_bar.scroll_into_view(tab)
 
     def _close_active_tab(self) -> None:
@@ -1294,6 +1299,32 @@ class MainWindow(Gtk.ApplicationWindow):
         """The tab re-rendered its hits: update only the count label."""
         if tab is self._active_tab:
             self._update_filter_count(tab)
+
+    def _on_tab_selection(self, tab: DirectoryTab) -> None:
+        """The active tab's selection changed: mirror it into the bottom panel."""
+        if tab is self._active_tab:
+            self._sync_selection_panel()
+
+    def _on_remove_from_selection(self, path: str) -> None:
+        """The «Выделение» list's row menu took one object out of the set.
+
+        The tab owns the set, so the listing's outline, the tab label and the
+        list follow from that one change.
+        """
+        tab = self._active_tab
+        if tab is not None:
+            tab.deselect(path)
+
+    def _sync_selection_panel(self) -> None:
+        """Hand the active tab's selected objects to the «Выделение» tab.
+
+        The bottom panel shows one tab at a time and the selection belongs to
+        the active tab; a tab switch or a navigation swaps the list with it.
+        """
+        tab = self._active_tab
+        entries = tuple(tab.selected_entries()) if tab is not None else ()
+        self._selection_panel.update(entries)
+        self._bottom.update_selection(len(entries))
 
     def _sync_filter_controls(self, tab: DirectoryTab) -> None:
         """Mirror the tab's query into the toolbar after a switch or navigation."""

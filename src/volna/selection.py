@@ -16,6 +16,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from .rebasing import rebase_text
+
 EMPTY: frozenset[str] = frozenset()
 
 
@@ -115,3 +117,31 @@ class Selection:
             return self
 
         return Selection(paths, anchor, current)
+
+    def rewritten(self, old: str, new: str) -> Selection:
+        """The set moved with an object or a directory that was renamed.
+
+        The selection names paths, so a rename would otherwise drop what the
+        user had picked: the renamed object leaves the set and its new path
+        takes the same place, and every path under a renamed directory moves
+        with it (design/decisions/files/rename.md).
+        """
+        if old == new:
+            return self
+
+        paths = frozenset(self._rebase(path, old, new) for path in self.paths)
+        anchor = None if self.anchor is None else self._rebase(self.anchor, old, new)
+        current = None if self.current is None else self._rebase(self.current, old, new)
+        if current is not None and current not in paths:
+            current = None
+
+        if paths == self.paths and anchor == self.anchor and current == self.current:
+            return self
+
+        return Selection(paths, anchor, current)
+
+    @staticmethod
+    def _rebase(value: str, old: str, new: str) -> str:
+        """``value`` moved with ``old``, or itself when it is elsewhere."""
+        moved = rebase_text(value, old, new)
+        return value if moved is None else moved

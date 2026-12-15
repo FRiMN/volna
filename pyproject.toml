@@ -116,6 +116,8 @@ module = [
     "volna.trash.restore",
     "volna.dialogs",
     "volna.files.dialog",
+    "volna.files.rename_window",
+    "volna.rename_actions",
     "volna.trash.dialog",
     "volna.views.*",
     "volna.view_panel.*",

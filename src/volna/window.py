@@ -74,6 +74,7 @@ from .files.delete import (  # noqa: E402
     DeleteTarget,
     delete_targets,
 )
+from .files.rename import rename_target  # noqa: E402
 from .filter_bar import FilterBar  # noqa: E402
 from .filtering import FilterQuery  # noqa: E402
 from .glyph import icon  # noqa: E402
@@ -88,6 +89,7 @@ from .path_bar import PathBar  # noqa: E402
 from .places import Place, read_places  # noqa: E402
 from .preset_actions import PresetActions  # noqa: E402
 from .rail import Rail  # noqa: E402
+from .rename_actions import RenameActions, Renamer  # noqa: E402
 from .resize_handles import ResizeHandles  # noqa: E402
 from .selection_panel import SelectionPanel  # noqa: E402
 from .settings_window import SettingsWindow  # noqa: E402
@@ -232,6 +234,7 @@ class WindowServices:
     restorer: Restorer | None = None
     emptier: Emptier | None = None
     deleter: Deleter | None = None
+    renamer: Renamer | None = None
     trash_probe: TrashProbe | None = None
     trash_uri: str = TRASH_URI
 
@@ -370,6 +373,15 @@ class MainWindow(Gtk.ApplicationWindow):
             self,
             parent=self,
             journal=self._journal,
+        )
+        # A rename has its own modeless window and background job: it is not a
+        # queued «Операции» row and it does not touch the status bar
+        # (design/decisions/files/rename.md).
+        self._renames = RenameActions(
+            self,
+            parent=self,
+            journal=self._journal,
+            renamer=services.renamer or rename_target,
         )
         # Panel sizes are device pixels while the window lives and compact-grid
         # px in the file (design/decisions/panels/panel-sizes.md).
@@ -746,6 +758,32 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def bookmarks_changed(self) -> None:
         self._left.refresh_bookmarks()
+
+    def rebase_bookmarks(self, old: Path, new: Path) -> None:
+        """A directory was renamed: move the bookmarks under it and save."""
+        self._bookmarks.rebase(old, new)
+
+    def rename_applied(self) -> None:
+        """A listing entry or a directory was renamed: repaint what names it.
+
+        The tab titles, the active tab's path and the bookmark marks follow
+        from the paths that changed; the status bar is not part of this, since
+        a rename has no result line there
+        (design/decisions/files/rename.md).
+        """
+        for opened in self._tabs:
+            self._tab_bar.refresh(opened)
+
+        tab = self._active_tab
+        if tab is None:
+            return
+        self._remember_directory(tab)
+        self._path.show_location(tab.location_label)
+        self._bookmarks.refresh()
+        self._update_nav_buttons()
+        # A rename has no result line of its own: keep whatever note the status
+        # bar may be showing from an unrelated operation.
+        self._update_active_status(keep_note=True)
 
     def current_settings(self) -> ViewSettings:
         return self._current_view_settings()
@@ -1172,6 +1210,7 @@ class MainWindow(Gtk.ApplicationWindow):
             on_restore=self._trash.request_restore,
             on_delete=self._deletes.request,
             on_create=self._creates.request,
+            on_rename=self._renames.request,
             on_bookmark_toggle=self._bookmarks.toggle,
             is_bookmarked=self._bookmarks.is_bookmarked,
             trash_uri=self._trash.uri,
@@ -1413,6 +1452,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._trash.close()
         self._deletes.close()
         self._creates.close()
+        self._renames.close()
         self._view_panel.close()
         if self._thumbnails is not None:
             self._thumbnails.close()

@@ -27,6 +27,7 @@ gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
 from ..text import one_line, plural  # noqa: E402
+from .listing import listed_child  # noqa: E402
 
 _LOG = logging.getLogger("volna.delete")
 
@@ -72,7 +73,7 @@ def delete_target(
     permanent: bool,
 ) -> DeleteResult:
     """Move one entry to the trash, or delete it permanently."""
-    path = _listed_child(target.path, directory)
+    path = listed_child(target.path, directory)
     if path is None:
         _LOG.warning(
             "refusing to delete %s: not a child of %s",
@@ -176,21 +177,6 @@ def delete_summary(
     if done:
         return f"{verb}: {done} из {len(results)}"
     return f"Не удалось удалить: {len(results)}"
-
-
-def _listed_child(path: Path, directory: Path) -> Path | None:
-    """``path`` normalized, only if it is a direct child of ``directory``."""
-    try:
-        child = Path(os.path.normpath(os.fspath(path)))
-        parent = Path(os.path.normpath(os.fspath(directory)))
-    except (OSError, ValueError):
-        return None
-
-    if not child.is_absolute() or not parent.is_absolute():
-        return None
-    if child == parent or child.parent != parent:
-        return None
-    return child
 
 
 def _move_to_trash(file: Gio.File) -> bool:

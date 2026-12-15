@@ -338,3 +338,65 @@ def test_a_lost_directory_keeps_the_listing_and_reports(
         assert factory.watchers[-1].cancelled
     finally:
         tab.close()
+
+
+def test_our_own_rename_does_not_duplicate_the_row(gtk_display, tmp_path: Path) -> None:
+    """The watcher reports the rename too; the row must not appear twice.
+
+    The tab paints the new name from the operation's own result and the
+    monitor's event for the same change then finds the record already there
+    (design/decisions/files/rename.md).
+    """
+    from volna.files.rename import RenameTarget, rename_target
+
+    (tmp_path / "before.txt").write_text("x")
+    tab = _live_tab(tmp_path)
+    try:
+        renders: list[tuple[object, ...]] = []
+        original = tab._active_view.render
+
+        def render(sections: object) -> None:
+            renders.append(tuple(sections))  # type: ignore[arg-type]
+            original(sections)  # type: ignore[arg-type]
+
+        tab._active_view.render = render  # type: ignore[method-assign]
+
+        result = rename_target(
+            RenameTarget(tmp_path / "before.txt", "before.txt", False),
+            tmp_path,
+            "after.txt",
+        )
+        assert result.done
+        assert tab.rename_entry("before.txt", "after.txt")
+
+        _pump(0.5)
+        assert _names(tab) == {"after.txt"}
+        assert all(sections for sections in renders), "the listing blanked"
+    finally:
+        tab.close()
+
+
+def test_a_renamed_tab_follows_the_directory_to_its_new_path(
+    gtk_display, tmp_path: Path
+) -> None:
+    """A tab inside a renamed directory watches the new path, not the old one."""
+    from volna.files.rename import RenameTarget, rename_target
+
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    (folder / "a.txt").write_text("x")
+    tab = _live_tab(folder)
+    try:
+        result = rename_target(
+            RenameTarget(folder, "folder", True), tmp_path, "renamed"
+        )
+        assert result.done
+        assert tab.retarget(folder, tmp_path / "renamed")
+
+        assert _pump_until(lambda: _ready(tab) and tab.path == tmp_path / "renamed")
+        (tmp_path / "renamed" / "b.txt").write_text("x")
+
+        assert _pump_until(lambda: "b.txt" in _names(tab))
+        assert _names(tab) == {"a.txt", "b.txt"}
+    finally:
+        tab.close()

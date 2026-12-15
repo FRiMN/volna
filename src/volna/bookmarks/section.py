@@ -76,6 +76,21 @@ class BookmarksSection(LeftSection):
         else:
             self._remove(path)
 
+    def rebase(self, old: Path, new: Path) -> None:
+        """A directory was renamed: its bookmarks move and are saved.
+
+        No status note on success: the rename already has its journal row, and
+        the panel shows the new paths (design/decisions/files/rename.md).
+        """
+        if not self._book.rewrite_prefix(old, new):
+            return
+
+        if not self._store.save(self._book.items):
+            self._on_error("Не удалось сохранить закладки")
+        self._current = self._current_path()
+        self.panel.show(self._book.items, self._current)
+        self._on_change()
+
     def close(self) -> None:
         self.panel.close()
 

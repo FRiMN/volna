@@ -124,6 +124,10 @@ class BookmarkActions:
         """Add or remove ``path``; the section refreshes the panel and the star."""
         self.section.toggle(path)
 
+    def rebase(self, old: Path, new: Path) -> None:
+        """Move the bookmarks under a renamed directory to its new path."""
+        self.section.rebase(old, new)
+
     def toggle_active(self) -> None:
         tab = self._host.active_tab()
         if tab is not None and not is_trash_location(tab.path):

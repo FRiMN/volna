@@ -2041,6 +2041,21 @@ window.volna-preset-dialog-window {
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
 }
 
+/* The rename window is modeless and decorated: the title bar belongs to the
+   window manager, so the card is the whole window and drops the border,
+   corners and shadow it carries as a floating card of an undecorated one
+   (design/decisions/files/rename.md). */
+window.volna-rename-window {
+  background-color: @volna_bg_chrome;
+}
+
+window.volna-rename-window .volna-preset-dialog {
+  min-width: 22em;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .volna-preset-dialog-title {
   color: @volna_text_primary;
   font-size: 1em;

@@ -26,12 +26,25 @@ def dialog_button(text: str, css: str) -> Gtk.Button:
     return button
 
 
-def dialog_card(parent: Gtk.Window) -> tuple[Gtk.Window, Gtk.Box]:
-    """The dialog's own window and the card filling it."""
+def dialog_card(
+    parent: Gtk.Window,
+    *,
+    modal: bool = True,
+    decorated: bool = False,
+) -> tuple[Gtk.Window, Gtk.Box]:
+    """The dialog's own window and the card filling it.
+
+    ``modal=False`` is the rename window: it stays above the main window but
+    does not stop it, because the user must be able to keep working while the
+    name is typed and the rename runs. ``decorated=True`` gives that same
+    window a title bar, so it can be moved out of the way; a confirmation does
+    not need one and keeps the borderless card look
+    (design/decisions/files/rename.md).
+    """
     window = Gtk.Window()
     window.set_transient_for(parent)
-    window.set_modal(True)
-    window.set_decorated(False)
+    window.set_modal(modal)
+    window.set_decorated(decorated)
     window.set_resizable(False)
     window.set_destroy_with_parent(True)
     window.add_css_class("volna-preset-dialog-window")

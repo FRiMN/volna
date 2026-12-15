@@ -161,6 +161,9 @@ class ListingView(abc.ABC):
         self._dnd = dnd
         self._on_drag = on_drag
         self._drag_widget: Gtk.Widget | None = None
+        # A plain press on a member of a multi-item selection waits for the
+        # release: a drag must carry the whole set, a click narrows it.
+        self._deferred_press: ItemPress | None = None
         self._scroll_step = (0.0, 0.0)
         self._scroll_timer: int | None = None
         self._settings = ViewSettings()
@@ -228,6 +231,9 @@ class ListingView(abc.ABC):
             click.set_button(button)
             click.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
             click.connect("pressed", self._on_group_pressed, button)
+            if button == 1:
+                click.connect("released", self._on_group_released)
+                click.connect("cancel", self._on_group_cancelled)
             root.add_controller(click)
 
     def _install_dnd(self, root: Gtk.Widget) -> None:
@@ -268,6 +274,8 @@ class ListingView(abc.ABC):
         return self._on_drag(found[0])
 
     def _on_drag_begin(self, source: Gtk.DragSource, _drag: Gdk.Drag) -> None:
+        # The set being dragged stays as it is: the click is not a click now.
+        self._deferred_press = None
         # The picture under the pointer follows it, so the user sees what moves.
         widget = self._drag_widget
         self._drag_widget = None
@@ -483,6 +491,18 @@ class ListingView(abc.ABC):
     ) -> bool:
         return self._handle_group_press(button, x, y, gesture, n_press)
 
+    def _on_group_released(
+        self, _gesture: Gtk.GestureClick, _n_press: int, _x: float, _y: float
+    ) -> None:
+        press, self._deferred_press = self._deferred_press, None
+        if press is not None:
+            self._on_select(press)
+
+    def _on_group_cancelled(
+        self, _gesture: Gtk.GestureClick, _sequence: object = None
+    ) -> None:
+        self._deferred_press = None
+
     def _handle_group_press(
         self,
         button: int,
@@ -577,7 +597,20 @@ class ListingView(abc.ABC):
 
         item, _widget = found
         ctrl, shift = _pressed_modifiers(gesture)
-        self._on_select(ItemPress(item, ctrl, shift))
+        press = ItemPress(item, ctrl, shift)
+        self._deferred_press = None
+        if (
+            not ctrl
+            and not shift
+            and len(self._selected_paths) > 1
+            and item.path in self._selected_paths
+            and gesture is not None
+        ):
+            # Narrowing to this item now would make a drag carry only it.
+            self._deferred_press = press
+            return
+
+        self._on_select(press)
 
     def _clears_selection_at(self, x: float, y: float) -> bool:
         """Whether a press on nothing is empty space rather than a control.

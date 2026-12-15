@@ -177,6 +177,9 @@ def _press(view: object, path: str, *, ctrl: bool = False) -> None:
     assert ok
 
     view._handle_group_press(1, point.x, point.y, _Gesture(ctrl=ctrl))
+    # A click ends with a release: a plain press on a selected member waits for
+    # it, so a drag can still carry the whole set.
+    view._on_group_released(None, 1, point.x, point.y)
 
 
 def _select(window: object, *names: str) -> None:

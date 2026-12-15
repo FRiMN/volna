@@ -354,3 +354,69 @@ def test_tree_rows_carry_a_drop_zone_that_names_their_directory(
         assert len(zones) == 1
     finally:
         _close(window)
+
+
+def test_dragging_a_member_of_a_selection_carries_the_whole_set(
+    gtk_display, pointer, tmp_path: Path
+) -> None:
+    from test_window import (
+        _close,
+        _main_window,
+        _pump_seconds,
+        _pump_until,
+        _ready_tab,
+        _select_items,
+    )
+
+    for name in ("a.txt", "b.txt", "c.txt"):
+        (tmp_path / name).write_text(name)
+    (tmp_path / "folder").mkdir()
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _pump_seconds(0.5)
+        _select_items(tab, "a.txt", "b.txt")
+
+        _drag_to(
+            pointer,
+            _centre(pointer, _row_widget(tab, "a.txt")),
+            _centre(pointer, _row_widget(tab, "folder")),
+        )
+
+        assert _pump_until(lambda: (tmp_path / "folder" / "b.txt").exists())
+        assert (tmp_path / "folder" / "a.txt").exists()
+        assert (tmp_path / "c.txt").exists()
+    finally:
+        _close(window)
+
+
+def test_a_plain_click_on_a_selected_member_still_narrows_the_selection(
+    gtk_display, pointer, tmp_path: Path
+) -> None:
+    from test_window import (
+        _close,
+        _main_window,
+        _pump_seconds,
+        _pump_until,
+        _ready_tab,
+        _select_items,
+    )
+
+    for name in ("a.txt", "b.txt"):
+        (tmp_path / name).write_text(name)
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _pump_seconds(0.5)
+        _select_items(tab, "a.txt", "b.txt")
+        x, y = _centre(pointer, _row_widget(tab, "a.txt"))
+
+        pointer.move(x, y)
+        pointer.press()
+        pointer.release()
+
+        assert _pump_until(lambda: tab.selected_paths == {str(tmp_path / "a.txt")})
+    finally:
+        _close(window)

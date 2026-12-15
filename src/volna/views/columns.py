@@ -14,11 +14,12 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 
-from gi.repository import Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from ..display import ColumnWidths, GroupAction, ViewMode  # noqa: E402
 from ..size import px  # noqa: E402
 from ..thumbnails import Thumbnailer  # noqa: E402
+from ..transfer_dnd import DragSession  # noqa: E402
 from .base import ItemPress, ListingView, Section  # noqa: E402
 from .column_factory import ColumnFactory  # noqa: E402
 from .column_widget import ColumnGroup  # noqa: E402
@@ -66,6 +67,9 @@ class ColumnsView(ListingView):
         on_clear_selection: Callable[[], None] | None = None,
         on_band: Callable[[frozenset[str]], None] | None = None,
         thumbnails: Thumbnailer | None = None,
+        dnd: DragSession | None = None,
+        on_drag: Callable[[ListingItem, frozenset[str]], Gdk.ContentProvider | None]
+        | None = None,
     ) -> None:
         # The callback is stored contract-wide but unused here: «Столбцы» keep
         # static captions — collapsing groups is a «Подробности»/«Значки»
@@ -80,6 +84,8 @@ class ColumnsView(ListingView):
             on_clear_selection=on_clear_selection,
             on_band=on_band,
             thumbnails=thumbnails,
+            dnd=dnd,
+            on_drag=on_drag,
         )
         self.store = Gio.ListStore.new(ColumnGroup)
         self._sections: tuple[Section, ...] = ()

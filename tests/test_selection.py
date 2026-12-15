@@ -421,7 +421,11 @@ def _press(
     if shift:
         state |= Gdk.ModifierType.SHIFT_MASK
 
-    return view._handle_group_press(button, point.x, point.y, _Gesture(state))
+    pressed = view._handle_group_press(button, point.x, point.y, _Gesture(state))
+    # A click ends with a release: some primary presses wait for it so a drag
+    # from a selected member can still carry the whole set.
+    view._on_group_released(None, 1, point.x, point.y)
+    return pressed
 
 
 def _press_on(view: object, widget: object, *, button: int = 1) -> bool:

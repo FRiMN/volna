@@ -10,6 +10,7 @@ from __future__ import annotations
 import abc
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import ClassVar
 
 import gi
@@ -20,7 +21,9 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from ..display import ColumnWidths, GroupAction, ViewMode, ViewSettings  # noqa: E402
 from ..scroll_memory import ReadingPosition  # noqa: E402
+from ..size import px  # noqa: E402
 from ..thumbnails import Thumbnailer  # noqa: E402
+from ..transfer_dnd import DragSession, DropZone  # noqa: E402
 from .group_header import GroupHeader  # noqa: E402
 from .item import ListingItem  # noqa: E402
 
@@ -42,6 +45,7 @@ _SCROLL_SETTLE_PX = 2.0
 # (design/decisions/view/listing-selection.md).
 SELECTED_CLASS = "volna-selected"
 CURRENT_CLASS = "volna-current"
+CUT_CLASS = "volna-cut"
 
 # The rubber band of a drag on empty space: the views paint the rectangle
 # above the listing and report what it covers.
@@ -129,6 +133,9 @@ class ListingView(abc.ABC):
         on_clear_selection: Callable[[], None] | None = None,
         on_band: Callable[[frozenset[str]], None] | None = None,
         thumbnails: Thumbnailer | None = None,
+        dnd: DragSession | None = None,
+        on_drag: Callable[[ListingItem, frozenset[str]], Gdk.ContentProvider | None]
+        | None = None,
     ) -> None:
         self._on_activate = on_activate
         self._on_group_action = on_group_action or (lambda *_args: None)
@@ -148,11 +155,28 @@ class ListingView(abc.ABC):
         # Injected from the application root; ``None`` (tests, a build without
         # previews) keeps every view on glyphs.
         self._thumbnails = thumbnails
+        # Drag and drop inside the window: the session holds the running drag,
+        # ``on_drag`` turns the item under the pointer into the dragged set
+        # (design/decisions/files/copy-move.md). Without them (widget tests of
+        # a bare view) the listing neither starts nor accepts a drag.
+        self._dnd = dnd
+        self._on_drag = on_drag
+        self._drag_widget: Gtk.Widget | None = None
+        # A plain press on a member of a multi-item selection waits for the
+        # release: a drag must carry the whole set, a click narrows it.
+        self._deferred_press: ItemPress | None = None
+        # The set as it was at that press: a drag from a member carries it even
+        # if something narrowed the selection before the drag started.
+        self._pressed_selection: frozenset[str] = frozenset()
+        self._scroll_step = (0.0, 0.0)
+        self._scroll_timer: int | None = None
         self._settings = ViewSettings()
         # The state classes to paint, pushed by :meth:`show_selection` on every
         # render and on every click; empty until the tab has a selection.
         self._selected_paths: frozenset[str] = frozenset()
         self._current_path: str | None = None
+        # Entries waiting in the clipboard for a move: painted dimmed.
+        self._cut_paths: frozenset[str] = frozenset()
         # The rubber band: the rectangle, the selection it started from and
         # whether the current drag is one.
         self._band: Gtk.Widget | None = None
@@ -202,6 +226,7 @@ class ListingView(abc.ABC):
         item and the chevron still reaches its button.
         """
         self._click_root = root
+        self._install_dnd(root)
         # A `Gtk.GestureClick` with the default button (=0) only sees the
         # primary button in this GTK build, so the right button gets its own
         # controller; both capture the press before a ListView row sees it.
@@ -210,7 +235,115 @@ class ListingView(abc.ABC):
             click.set_button(button)
             click.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
             click.connect("pressed", self._on_group_pressed, button)
+            if button == 1:
+                click.connect("released", self._on_group_released)
+                click.connect("cancel", self._on_group_cancelled)
             root.add_controller(click)
+
+    def _install_dnd(self, root: Gtk.Widget) -> None:
+        """One drag source and one drop zone for the whole listing.
+
+        Installed on the scroller, not on item factories: the item under the
+        pointer is found the way clicks find it, so the three modes share one
+        implementation and a recycled row carries no drag state (R-GTK-FACTORY).
+        """
+        session = self._dnd
+        if session is None or self._on_drag is None:
+            return
+
+        source = Gtk.DragSource()
+        source.set_actions(Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
+        source.connect("prepare", self._on_drag_prepare)
+        source.connect("drag-begin", self._on_drag_begin)
+        source.connect("drag-end", self._on_drag_end)
+        root.add_controller(source)
+
+        DropZone(
+            root,
+            session,
+            self._drop_spot,
+            on_motion=self._autoscroll,
+            on_leave=self._stop_autoscroll,
+        )
+
+    def _on_drag_prepare(
+        self, _source: Gtk.DragSource, x: float, y: float
+    ) -> Gdk.ContentProvider | None:
+        # A drag from empty space is a rubber band, from a caption a click.
+        found = self._item_at(x, y)
+        if found is None or self._on_drag is None or self._banding:
+            return None
+
+        self._drag_widget = found[1]
+        snapshot = (
+            self._pressed_selection
+            if found[0].path in self._pressed_selection
+            else frozenset()
+        )
+        return self._on_drag(found[0], snapshot)
+
+    def _on_drag_begin(self, source: Gtk.DragSource, _drag: Gdk.Drag) -> None:
+        # The set being dragged stays as it is: the click is not a click now.
+        self._deferred_press = None
+        # The picture under the pointer follows it, so the user sees what moves.
+        widget = self._drag_widget
+        self._drag_widget = None
+        if widget is not None:
+            source.set_icon(Gtk.WidgetPaintable.new(widget), 0, 0)
+
+    def _on_drag_end(
+        self, _source: Gtk.DragSource, _drag: Gdk.Drag, _delete_data: bool
+    ) -> None:
+        # Dropped, cancelled with Esc or released over nothing: always over.
+        if self._dnd is not None:
+            self._dnd.end()
+        self._deferred_press = None
+        self._pressed_selection = frozenset()
+        self._stop_autoscroll()
+
+    def _drop_spot(self, x: float, y: float) -> tuple[Path, Gtk.Widget] | None:
+        """The folder row under the pointer; a file or empty space is no target."""
+        found = self._item_at(x, y)
+        if found is None:
+            return None
+
+        item, widget = found
+        if not item.is_dir:
+            return None
+
+        return Path(item.path), widget
+
+    def _autoscroll(self, x: float, y: float) -> None:
+        """Scroll toward an edge the pointer is near while a drag is over it."""
+        scroller = self._scroller
+        zone = px(36)
+        step_x = _edge_step(x, scroller.get_width(), zone)
+        step_y = _edge_step(y, scroller.get_height(), zone)
+        self._scroll_step = (step_x, step_y)
+        if (step_x or step_y) and self._scroll_timer is None:
+            self._scroll_timer = GLib.timeout_add(30, self._scroll_tick)
+
+    def _scroll_tick(self) -> bool:
+        step_x, step_y = self._scroll_step
+        if not (step_x or step_y):
+            self._scroll_timer = None
+            return False
+
+        for adjustment, step in (
+            (self._scroller.get_hadjustment(), step_x),
+            (self._scroller.get_vadjustment(), step_y),
+        ):
+            if adjustment is not None and step:
+                limit = adjustment.get_upper() - adjustment.get_page_size()
+                adjustment.set_value(min(max(adjustment.get_value() + step, 0), limit))
+
+        return True
+
+    def _stop_autoscroll(self) -> None:
+        self._scroll_step = (0.0, 0.0)
+        if self._scroll_timer is not None:
+            GLib.source_remove(self._scroll_timer)
+            self._scroll_timer = None
 
     def _install_band(self, root: Gtk.Widget) -> Gtk.Overlay:
         """Wrap the scrollable in an overlay and give it the rubber band.
@@ -311,7 +444,9 @@ class ListingView(abc.ABC):
         self._banding = False
         self._hide_band()
 
-    def _on_band_cancel(self, _gesture: Gtk.GestureDrag) -> None:
+    def _on_band_cancel(
+        self, _gesture: Gtk.GestureDrag, _sequence: object = None
+    ) -> None:
         if not self._banding:
             return
 
@@ -366,6 +501,20 @@ class ListingView(abc.ABC):
         button: int,
     ) -> bool:
         return self._handle_group_press(button, x, y, gesture, n_press)
+
+    def _on_group_released(
+        self, _gesture: Gtk.GestureClick, _n_press: int, _x: float, _y: float
+    ) -> None:
+        press, self._deferred_press = self._deferred_press, None
+        if press is not None:
+            # The snapshot stays for one drag start: a backend that reports the
+            # release before the drag begins must not lose the pressed set.
+            self._on_select(press)
+
+    def _on_group_cancelled(
+        self, _gesture: Gtk.GestureClick, _sequence: object = None
+    ) -> None:
+        self._deferred_press = None
 
     def _handle_group_press(
         self,
@@ -451,6 +600,7 @@ class ListingView(abc.ABC):
             return
 
         found = self._item_at(x, y)
+        self._pressed_selection = frozenset()
         if found is None:
             # Ctrl turns the listing into an additive mode: neither a click nor
             # a drag on empty space may drop what is already selected.
@@ -461,7 +611,24 @@ class ListingView(abc.ABC):
 
         item, _widget = found
         ctrl, shift = _pressed_modifiers(gesture)
-        self._on_select(ItemPress(item, ctrl, shift))
+        press = ItemPress(item, ctrl, shift)
+        self._deferred_press = None
+        selected = item.path in self._selected_paths
+        if (
+            gesture is not None
+            and selected
+            and not shift
+            and (ctrl or len(self._selected_paths) > 1)
+        ):
+            # Applying the press now would change the set a drag carries:
+            # a plain press would narrow it, a Ctrl press would drop this item.
+            # Wait for the release, and let a drag use the set as it was.
+            self._deferred_press = press
+            self._pressed_selection = self._selected_paths
+            return
+
+        self._pressed_selection = frozenset()
+        self._on_select(press)
 
     def _clears_selection_at(self, x: float, y: float) -> bool:
         """Whether a press on nothing is empty space rather than a control.
@@ -484,6 +651,14 @@ class ListingView(abc.ABC):
         self._current_path = current
         self._repaint_selection()
 
+    def show_cut(self, paths: frozenset[str]) -> None:
+        """Dim the entries a ``Ctrl+X`` is holding for a move."""
+        if paths == self._cut_paths:
+            return
+
+        self._cut_paths = paths
+        self._repaint_selection()
+
     def mark_selection(self, widget: Gtk.Widget) -> None:
         """Apply the current selection to a widget just bound to an item.
 
@@ -504,6 +679,7 @@ class ListingView(abc.ABC):
         _set_class(
             widget, CURRENT_CLASS, path is not None and path == self._current_path
         )
+        _set_class(widget, CUT_CLASS, path is not None and path in self._cut_paths)
 
     @abc.abstractmethod
     def visible_paths(self) -> tuple[str, ...]:
@@ -880,3 +1056,14 @@ def _set_class(widget: Gtk.Widget, name: str, present: bool) -> None:
         widget.add_css_class(name)
     else:
         widget.remove_css_class(name)
+
+
+def _edge_step(point: float, extent: float, zone: float) -> float:
+    """Pixels to scroll per tick: faster the closer the point is to an edge."""
+    if extent <= 0 or zone <= 0:
+        return 0.0
+    if point < zone:
+        return -max(2.0, (zone - max(point, 0.0)) / zone * 24.0)
+    if point > extent - zone:
+        return max(2.0, (point - (extent - zone)) / zone * 24.0)
+    return 0.0

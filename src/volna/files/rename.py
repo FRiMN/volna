@@ -233,6 +233,14 @@ def _is_same_object(left: Path, right: Path) -> bool:
     return (one.st_dev, one.st_ino) == (other.st_dev, other.st_ino)
 
 
+def rename_noreplace(source: Path, destination: Path) -> None:
+    """Atomic rename that never replaces; ``OSError`` carries the errno.
+
+    Shared with the move engine, which needs the same guarantee.
+    """
+    _rename_noreplace(source, destination)
+
+
 def _rename_noreplace(source: Path, destination: Path) -> None:
     """``renameat2(..., RENAME_NOREPLACE)``, or ``OSError`` with its errno."""
     renameat2 = _renameat2()

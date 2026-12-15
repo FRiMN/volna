@@ -18,7 +18,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gsk", "4.0")
 gi.require_version("Graphene", "1.0")
 
-from gi.repository import Gio, GLib, GObject, Graphene, Gsk, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, GObject, Graphene, Gsk, Gtk, Pango  # noqa: E402
 
 from ..display import (  # noqa: E402
     ColumnWidths,
@@ -29,6 +29,7 @@ from ..display import (  # noqa: E402
 )
 from ..size import px  # noqa: E402
 from ..thumbnails import Thumbnailer  # noqa: E402
+from ..transfer_dnd import DragSession  # noqa: E402
 from .base import ItemPress, ListingView, Section  # noqa: E402
 from .group_header import GroupHeader  # noqa: E402
 from .item import ListingItem  # noqa: E402
@@ -212,6 +213,9 @@ class IconsView(ListingView):
         on_clear_selection: Callable[[], None] | None = None,
         on_band: Callable[[frozenset[str]], None] | None = None,
         thumbnails: Thumbnailer | None = None,
+        dnd: DragSession | None = None,
+        on_drag: Callable[[ListingItem, frozenset[str]], Gdk.ContentProvider | None]
+        | None = None,
     ) -> None:
         super().__init__(
             on_activate=on_activate,
@@ -223,6 +227,8 @@ class IconsView(ListingView):
             on_clear_selection=on_clear_selection,
             on_band=on_band,
             thumbnails=thumbnails,
+            dnd=dnd,
+            on_drag=on_drag,
         )
 
         # Content zoom: the tile icon is the visible size of the grid. The

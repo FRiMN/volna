@@ -21,6 +21,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 from .glyph import adapt_icon, icon, icon_path  # noqa: E402
 from .size import px  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
+from .transfer_dnd import DragSession, install_fixed_zone  # noqa: E402
 from .widgets import hbox, label, make_clickable  # noqa: E402
 
 
@@ -34,6 +35,7 @@ class TabButton(Gtk.Box):
         on_activate: Callable[[DirectoryTab], None],
         on_close: Callable[[DirectoryTab], None],
         on_context_menu: Callable[[DirectoryTab, Gtk.Widget, float, float], None],
+        dnd: DragSession | None = None,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
         self._tab = tab
@@ -62,6 +64,11 @@ class TabButton(Gtk.Box):
         self.add_controller(menu)
 
         make_clickable(self, lambda: on_activate(tab))
+
+        # A drop on the header goes into the tab's current directory; the zone
+        # reads it at event time, so a navigated tab needs no rebinding.
+        if dnd is not None:
+            install_fixed_zone(self, dnd, lambda: tab.path)
 
     def refresh(self, tab: DirectoryTab) -> None:
         """Repaint the header after the tab's title, icon or path changed."""
@@ -110,6 +117,7 @@ class TabStrip(Gtk.ScrolledWindow):
         on_activate: Callable[[DirectoryTab], None],
         on_close: Callable[[DirectoryTab], None],
         on_context_menu: Callable[[DirectoryTab, Gtk.Widget, float, float], None],
+        dnd: DragSession | None = None,
     ) -> None:
         super().__init__()
         self.add_css_class("volna-tab-scroll")
@@ -126,6 +134,7 @@ class TabStrip(Gtk.ScrolledWindow):
         self._on_activate = on_activate
         self._on_close = on_close
         self._on_context_menu = on_context_menu
+        self._dnd = dnd
 
     def add(self, tab: DirectoryTab) -> TabButton:
         button = TabButton(
@@ -133,6 +142,7 @@ class TabStrip(Gtk.ScrolledWindow):
             on_activate=self._on_activate,
             on_close=self._on_close,
             on_context_menu=self._on_context_menu,
+            dnd=self._dnd,
         )
         self._buttons[tab] = button
         self._strip.append(button)

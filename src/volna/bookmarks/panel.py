@@ -21,6 +21,7 @@ from ..dialogs import dialog_button, dialog_card, escape_cancels  # noqa: E402
 from ..glyph import icon  # noqa: E402
 from ..naming import location_label, tab_icon  # noqa: E402
 from ..size import px  # noqa: E402
+from ..transfer_dnd import DragSession, install_fixed_zone  # noqa: E402
 from ..widgets import dismiss_on_outside_click  # noqa: E402
 from .model import MAX_LABEL_LENGTH, Bookmark  # noqa: E402
 
@@ -47,6 +48,7 @@ class BookmarksPanel:
         self._on_remove = on_remove
         self._on_rename = on_rename
         self._menu: Gtk.Popover | None = None
+        self._dnd: DragSession | None = None
 
         self._rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self._rows.add_css_class("volna-bookmark-rows")
@@ -58,6 +60,16 @@ class BookmarksPanel:
         self.widget.set_child(self._rows)
 
         self._rename_dialog = _RenameDialog(parent)
+
+    def accept_drops(self, session: DragSession) -> None:
+        """Let listing drags be dropped on bookmark rows."""
+        self._dnd = session
+        child = self._rows.get_first_child()
+        while child is not None:
+            path = getattr(child, "volna_drop_path", None)
+            if isinstance(path, Path):
+                install_fixed_zone(child, session, path)
+            child = child.get_next_sibling()
 
     def show(self, bookmarks: Sequence[Bookmark], current: Path | None) -> None:
         """Render ``bookmarks`` in their kept order, marking ``current``."""
@@ -122,6 +134,9 @@ class BookmarksPanel:
         gesture.set_button(3)
         gesture.connect("pressed", self._on_right_click, row, bookmark)
         row.add_controller(gesture)
+        row.volna_drop_path = path
+        if self._dnd is not None:
+            install_fixed_zone(row, self._dnd, path)
 
         return row
 

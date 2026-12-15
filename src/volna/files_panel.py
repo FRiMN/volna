@@ -29,6 +29,7 @@ from gi.repository import Gio, GLib, GObject, Gtk  # noqa: E402
 from .glyph import adapt_icon, icon, texture  # noqa: E402
 from .naming import tab_title  # noqa: E402
 from .size import px  # noqa: E402
+from .transfer_dnd import DragSession, install_fixed_zone  # noqa: E402
 from .trash import is_trash_location  # noqa: E402
 from .tree import has_subdirectories, subdirectories  # noqa: E402
 
@@ -220,6 +221,7 @@ class FilesPanel:
         # only restyles what is on screen instead of rebinding the list.
         self._active_path: Path | None = None
         self._bound_rows: dict[Gtk.Box, Path] = {}
+        self._dnd: DragSession | None = None
 
         self.widget = Gtk.ScrolledWindow()
         self.widget.add_css_class("volna-files")
@@ -231,6 +233,14 @@ class FilesPanel:
         self.widget.connect("map", lambda *_args: self._schedule_scroll())
 
     # -- public ---------------------------------------------------------
+
+    def accept_drops(self, session: DragSession) -> None:
+        """Let listing drags be dropped on directory rows.
+
+        Set before the first row is built: a row installs its zone once, when
+        it is created, and reads the path it shows at event time (R-REBIND).
+        """
+        self._dnd = session
 
     def set_show_hidden(self, show_hidden: bool) -> None:
         """Switch visibility of dot-directories and refresh the loaded tree."""
@@ -390,6 +400,8 @@ class FilesPanel:
         node_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(2))
         node_row.add_css_class("volna-files-node")
         node_row.set_hexpand(True)
+        if self._dnd is not None:
+            install_fixed_zone(node_row, self._dnd, self._row_path(node_row))
 
         # Indentation and the twisty are ours, not Gtk.TreeExpander's: the
         # builtin arrow takes its icon from the GTK theme (Breeze has no
@@ -453,6 +465,14 @@ class FilesPanel:
         node_row._volna_content = content
         node_row._volna_marker = marker
         item.set_child(node_row)
+
+    def _row_path(self, node_row: Gtk.Box) -> Callable[[], Path | None]:
+        """The directory a recycled row shows now, read when a drop asks."""
+
+        def path() -> Path | None:
+            return self._bound_rows.get(node_row)
+
+        return path
 
     def _bind_row(
         self, _factory: Gtk.SignalListItemFactory, item: Gtk.ListItem

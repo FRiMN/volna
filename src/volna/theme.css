@@ -2466,3 +2466,17 @@ label > selection:focus-within {
   outline: 1px solid @volna_accent;
   outline-offset: 1px;
 }
+
+/* A drag from the listing is over a directory that accepts it: a 2 px accent
+   outline, so the target reads without colour as well as with it
+   (design/decisions/files/copy-move.md, R-STATE-CONTRAST). */
+.is-drop-target {
+  outline: 2px solid @volna_accent;
+  outline-offset: -2px;
+}
+
+/* Entries waiting for a paste after Ctrl+X are dimmed until the clipboard is
+   replaced or emptied (design/decisions/files/copy-move.md). */
+.volna-cut {
+  opacity: 0.5;
+}

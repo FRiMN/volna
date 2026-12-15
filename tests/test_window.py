@@ -1337,6 +1337,8 @@ def test_directory_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> Non
         assert tab._on_item_context(item, 10.0, 10.0)
         assert _item_menu_labels(tab) == [
             "Открыть",
+            "Копировать",
+            "Вырезать",
             "Добавить в закладки",
             "Переименовать…",
             "Удалить",
@@ -1348,6 +1350,8 @@ def test_directory_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> Non
         assert tab._on_item_context(item, 10.0, 10.0)
         assert _item_menu_labels(tab) == [
             "Открыть",
+            "Копировать",
+            "Вырезать",
             "Удалить из закладок",
             "Переименовать…",
             "Удалить",
@@ -4790,13 +4794,25 @@ def test_context_menu_opens_a_file_and_moves_it_to_the_trash(
         tab.model.subscribe(Event.SCAN_STATE, lambda state, _gen: states.append(state))
 
         assert tab._on_item_context(item, 10.0, 10.0)
-        assert _item_menu_labels(tab) == ["Открыть", "Переименовать…", "Удалить"]
+        assert _item_menu_labels(tab) == [
+            "Открыть",
+            "Копировать",
+            "Вырезать",
+            "Переименовать…",
+            "Удалить",
+        ]
         _item_menu_button(tab, "Открыть").emit("clicked")
         _pump_seconds(0.1)
         assert opened == [(tmp_path / "a.txt", tmp_path)]
 
         assert tab._on_item_context(item, 10.0, 10.0)
-        assert _item_menu_labels(tab) == ["Открыть", "Переименовать…", "Удалить"]
+        assert _item_menu_labels(tab) == [
+            "Открыть",
+            "Копировать",
+            "Вырезать",
+            "Переименовать…",
+            "Удалить",
+        ]
         _item_menu_button(tab, "Удалить").emit("clicked")
 
         assert _pump_until(lambda: bool(calls))
@@ -4835,6 +4851,8 @@ def test_shift_context_menu_deletes_permanently_after_confirmation(
         assert tab._on_item_context(item, 10.0, 10.0, shift=True)
         assert _item_menu_labels(tab) == [
             "Открыть",
+            "Копировать",
+            "Вырезать",
             "Переименовать…",
             "Удалить безвозвратно",
         ]
@@ -4976,7 +4994,13 @@ def test_context_menu_names_run_for_an_executable(gtk_display, tmp_path: Path) -
         item = _entry_item(tab, "run.sh")
 
         assert tab._on_item_context(item, 10.0, 10.0)
-        assert _item_menu_labels(tab) == ["Запустить", "Переименовать…", "Удалить"]
+        assert _item_menu_labels(tab) == [
+            "Запустить",
+            "Копировать",
+            "Вырезать",
+            "Переименовать…",
+            "Удалить",
+        ]
     finally:
         _close(window)
 
@@ -4994,6 +5018,8 @@ def test_context_menu_opens_a_directory(gtk_display, tmp_path: Path) -> None:
         assert tab._on_item_context(item, 10.0, 10.0)
         assert _item_menu_labels(tab) == [
             "Открыть",
+            "Копировать",
+            "Вырезать",
             "Добавить в закладки",
             "Переименовать…",
             "Удалить",
@@ -5046,7 +5072,12 @@ def test_a_context_menu_on_a_selected_row_acts_on_the_whole_selection(
 
         assert tab._on_item_context(_entry_item(tab, "b.txt"), 10.0, 10.0)
         # A rename names one object, so a multi-item selection has no such item.
-        assert _item_menu_labels(tab) == ["Открыть", "Удалить"]
+        assert _item_menu_labels(tab) == [
+            "Открыть",
+            "Копировать",
+            "Вырезать",
+            "Удалить",
+        ]
         _item_menu_button(tab, "Удалить").emit("clicked")
         _pump_seconds(0.1)
 
@@ -5084,7 +5115,13 @@ def test_a_context_menu_on_an_unselected_row_acts_on_that_row_alone(
         assert tab._on_item_context(_entry_item(tab, "c.txt"), 10.0, 10.0)
         # The row under the pointer is the whole target set here, so one of
         # the items can rename it.
-        assert _item_menu_labels(tab) == ["Открыть", "Переименовать…", "Удалить"]
+        assert _item_menu_labels(tab) == [
+            "Открыть",
+            "Копировать",
+            "Вырезать",
+            "Переименовать…",
+            "Удалить",
+        ]
         _item_menu_button(tab, "Удалить").emit("clicked")
         _pump_seconds(0.1)
 
@@ -5114,7 +5151,7 @@ def test_a_mixed_selection_shows_only_what_applies_to_every_object(
         # «Открыть» cannot serve a folder and a file together, and a file
         # cannot be bookmarked: only «Удалить» is left.
         assert tab._on_item_context(_entry_item(tab, "sub"), 10.0, 10.0)
-        assert _item_menu_labels(tab) == ["Удалить"]
+        assert _item_menu_labels(tab) == ["Копировать", "Вырезать", "Удалить"]
     finally:
         _close(window)
 
@@ -5135,8 +5172,13 @@ def test_a_selection_of_directories_bookmarks_all_of_them(
 
         # A set of directories has no single «Открыть»: one tab opens one folder.
         assert tab._on_item_context(_entry_item(tab, "d1"), 10.0, 10.0)
-        assert _item_menu_labels(tab) == ["Добавить в закладки", "Удалить"]
-        _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
+        assert _item_menu_labels(tab) == [
+            "Копировать",
+            "Вырезать",
+            "Добавить в закладки",
+            "Удалить",
+        ]
+        _by_class(tab._context_popover, "volna-menu-item")[2].emit("clicked")
         _pump_seconds(0.2)
         assert sorted(bookmark.path.name for bookmark in store.saved) == [
             "d1",
@@ -5145,8 +5187,13 @@ def test_a_selection_of_directories_bookmarks_all_of_them(
         ]
 
         assert tab._on_item_context(_entry_item(tab, "d2"), 10.0, 10.0)
-        assert _item_menu_labels(tab) == ["Удалить из закладок", "Удалить"]
-        _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
+        assert _item_menu_labels(tab) == [
+            "Копировать",
+            "Вырезать",
+            "Удалить из закладок",
+            "Удалить",
+        ]
+        _by_class(tab._context_popover, "volna-menu-item")[2].emit("clicked")
         _pump_seconds(0.2)
         assert store.saved == ()
     finally:
@@ -5171,8 +5218,13 @@ def test_a_partly_bookmarked_selection_adds_only_the_missing_directories(
 
         # d1 is already kept: adding must not remove it.
         assert tab._on_item_context(_entry_item(tab, "d2"), 10.0, 10.0)
-        assert _item_menu_labels(tab) == ["Добавить в закладки", "Удалить"]
-        _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
+        assert _item_menu_labels(tab) == [
+            "Копировать",
+            "Вырезать",
+            "Добавить в закладки",
+            "Удалить",
+        ]
+        _by_class(tab._context_popover, "volna-menu-item")[2].emit("clicked")
         _pump_seconds(0.2)
         assert sorted(bookmark.path.name for bookmark in store.saved) == ["d1", "d2"]
     finally:
@@ -5199,7 +5251,12 @@ def test_opening_a_selection_of_files_opens_each_of_them(
         _select_items(tab, "a.txt", "b.txt", "c.txt")
 
         assert tab._on_item_context(_entry_item(tab, "b.txt"), 10.0, 10.0)
-        assert _item_menu_labels(tab) == ["Открыть", "Удалить"]
+        assert _item_menu_labels(tab) == [
+            "Открыть",
+            "Копировать",
+            "Вырезать",
+            "Удалить",
+        ]
         _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
 
         assert _pump_until(lambda: len(opened) == 3)
@@ -5230,7 +5287,12 @@ def test_running_a_selection_of_executables_launches_all_of_them(
         _select_items(tab, "run1.sh", "run2.sh")
 
         assert tab._on_item_context(_entry_item(tab, "run1.sh"), 10.0, 10.0)
-        assert _item_menu_labels(tab) == ["Запустить", "Удалить"]
+        assert _item_menu_labels(tab) == [
+            "Запустить",
+            "Копировать",
+            "Вырезать",
+            "Удалить",
+        ]
         _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
 
         assert _pump_until(lambda: len(opened) == 2)
@@ -5259,8 +5321,13 @@ def test_permanent_delete_of_a_selection_confirms_once_for_the_set(
         _select_items(tab, "a.txt", "b.txt", "c.txt")
 
         assert tab._on_item_context(_entry_item(tab, "a.txt"), 10.0, 10.0, shift=True)
-        assert _item_menu_labels(tab) == ["Открыть", "Удалить безвозвратно"]
-        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        assert _item_menu_labels(tab) == [
+            "Открыть",
+            "Копировать",
+            "Вырезать",
+            "Удалить безвозвратно",
+        ]
+        _by_class(tab._context_popover, "volna-menu-item")[3].emit("clicked")
         _pump_seconds(0.1)
 
         assert window._deletes.dialog.is_open
@@ -5274,7 +5341,7 @@ def test_permanent_delete_of_a_selection_confirms_once_for_the_set(
         assert calls == []
 
         assert tab._on_item_context(_entry_item(tab, "a.txt"), 10.0, 10.0, shift=True)
-        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        _by_class(tab._context_popover, "volna-menu-item")[3].emit("clicked")
         _pump_seconds(0.1)
         _dialog_button(window._deletes.dialog.widget, "Удалить").emit("clicked")
 
@@ -5402,6 +5469,8 @@ def test_shift_right_click_offers_permanent_delete(gtk_display, tmp_path: Path) 
         labels = _by_class(tab._context_popover, "volna-menu-label")
         assert [label.get_text() for label in labels] == [
             "Открыть",
+            "Копировать",
+            "Вырезать",
             "Переименовать…",
             "Удалить безвозвратно",
         ]
@@ -6181,6 +6250,8 @@ def test_the_row_menu_names_the_rename_before_delete(
 
         assert _item_menu_labels(tab) == [
             "Открыть",
+            "Копировать",
+            "Вырезать",
             "Переименовать…",
             "Удалить",
         ]
@@ -6817,5 +6888,152 @@ def test_the_dialog_card_stays_borderless_by_default(
         finally:
             card_window.destroy()
             decorated.destroy()
+    finally:
+        _close(window)
+
+
+def _press_ctrl(tab, key: str) -> bool:
+    from gi.repository import Gdk
+
+    keyval = {"c": Gdk.KEY_c, "x": Gdk.KEY_x, "v": Gdk.KEY_v}[key]
+    return tab._on_key_pressed(None, keyval, 0, Gdk.ModifierType.CONTROL_MASK)
+
+
+def test_ctrl_c_ctrl_v_copies_the_selection_into_another_directory(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "dst").mkdir()
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+    (tmp_path / "tree").mkdir()
+    (tmp_path / "tree" / "f").write_text("f", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _select_items(tab, "a.txt", "tree")
+
+        assert _press_ctrl(tab, "c")
+        window._navigate_active_tab(tmp_path / "dst")
+        _wait_for_listing(window)
+        assert _press_ctrl(window._active_tab, "v")
+
+        assert _pump_until(lambda: _status_text(window) == "Скопировано: 2")
+        assert (tmp_path / "dst" / "tree" / "f").exists()
+        assert (tmp_path / "dst" / "a.txt").read_text(encoding="utf-8") == "a"
+        # A copy leaves the source and the clipboard in place.
+        assert (tmp_path / "a.txt").exists()
+        assert window._transfers.clipboard is not None
+    finally:
+        _close(window)
+
+
+def test_ctrl_x_ctrl_v_moves_and_clears_the_clipboard(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "dst").mkdir()
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _select_items(tab, "a.txt")
+
+        assert _press_ctrl(tab, "x")
+        window._navigate_active_tab(tmp_path / "dst")
+        _wait_for_listing(window)
+        assert _press_ctrl(window._active_tab, "v")
+
+        assert _pump_until(lambda: _status_text(window) == "Перенесено: a.txt")
+        assert not (tmp_path / "a.txt").exists()
+        assert (tmp_path / "dst" / "a.txt").exists()
+        assert window._transfers.clipboard is None
+    finally:
+        _close(window)
+
+
+def test_two_pastes_queue_and_a_conflicting_move_is_partial(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.operations import OperationState
+
+    (tmp_path / "dst").mkdir()
+    (tmp_path / "dst" / "a.txt").write_text("old", encoding="utf-8")
+    (tmp_path / "a.txt").write_text("new", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("b", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _select_items(tab, "a.txt", "b.txt")
+        assert _press_ctrl(tab, "x")
+        window._navigate_active_tab(tmp_path / "dst")
+        _wait_for_listing(window)
+        window._transfers.paste()
+        window._transfers.paste()
+
+        assert _pump_until(
+            lambda: (
+                all(op.finished for op in window._operations.operations())
+                and len(window._operations.operations()) == 2
+            )
+        )
+        states = [op.state for op in window._operations.operations()]
+        assert OperationState.PARTIAL in states
+        # The skipped object stays in the source and the destination keeps its
+        # own file.
+        assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "new"
+        assert (tmp_path / "dst" / "a.txt").read_text(encoding="utf-8") == "old"
+        assert (tmp_path / "dst" / "b.txt").exists()
+    finally:
+        _close(window)
+
+
+def test_ctrl_c_in_a_text_field_is_not_taken_by_the_listing(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+
+        # Nothing selected: the key passes on, so a focused entry copies text.
+        assert not _press_ctrl(tab, "c")
+        assert window._transfers.clipboard is None
+    finally:
+        _close(window)
+
+
+def test_cut_entries_are_dimmed_until_the_clipboard_is_replaced(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("b", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _pump_seconds(0.3)
+
+        def dimmed() -> set[str]:
+            return {
+                item.name
+                for widget, item in tab._active_view._visible_items()
+                if widget.has_css_class("volna-cut")
+            }
+
+        _select_items(tab, "a.txt")
+        assert _press_ctrl(tab, "x")
+        assert dimmed() == {"a.txt"}
+
+        # A copy replaces the clipboard: nothing waits for a move any more.
+        _select_items(tab, "b.txt")
+        assert _press_ctrl(tab, "c")
+        assert dimmed() == set()
     finally:
         _close(window)

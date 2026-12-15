@@ -98,6 +98,7 @@ from .tab import DirectoryTab  # noqa: E402
 from .tabs import TabStrip  # noqa: E402
 from .thumbnails import Thumbnailer  # noqa: E402
 from .toolbar import Toolbar  # noqa: E402
+from .transfer_actions import TransferActions  # noqa: E402
 from .trash import TRASH_LOCATION, TRASH_URI, is_trash_location  # noqa: E402
 from .trash.empty import EmptyResult, empty_trash  # noqa: E402
 from .trash.restore import (  # noqa: E402
@@ -369,6 +370,13 @@ class MainWindow(Gtk.ApplicationWindow):
             journal=self._journal,
             deleter=services.deleter or delete_targets,
         )
+        # Copy and move share one session clipboard and one queue
+        # (design/decisions/files/copy-move.md).
+        self._transfers = TransferActions(
+            self,
+            operations=self._operations,
+            journal=self._journal,
+        )
         self._creates = CreateActions(
             self,
             parent=self,
@@ -400,6 +408,12 @@ class MainWindow(Gtk.ApplicationWindow):
             section=panels.left_section,
             width=px(panels.left_width),
         )
+        # Drop zones of the left panel: «Места», «Закладки» and the tree take
+        # a drag from the listing (design/decisions/files/copy-move.md).
+        session = self._transfers.session
+        self._left.places_section.panel.accept_drops(session)
+        self._left.files_section.panel.accept_drops(session)
+        self._bookmarks.section.panel.accept_drops(session)
         self._selection_panel = SelectionPanel(on_remove=self._on_remove_from_selection)
         self._bottom = BottomPanel(
             operations=self._operations,
@@ -1008,6 +1022,7 @@ class MainWindow(Gtk.ApplicationWindow):
             on_activate=self._activate,
             on_close=self._close_tab,
             on_context_menu=self._bookmarks.open_tab_menu,
+            dnd=self._transfers.session,
         )
 
         band.append(self._left.header_widget)
@@ -1157,6 +1172,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self._create_folder_action.connect("activate", self._on_create_folder_action)
         self.add_action(self._create_folder_action)
 
+        paste_action = Gio.SimpleAction.new("paste", None)
+        paste_action.connect("activate", lambda *_args: self._transfers.paste())
+        self.add_action(paste_action)
+
     def _on_new_tab_action(self, *_args: object) -> None:
         self._open_tab(self._new_tab_path())
 
@@ -1211,6 +1230,10 @@ class MainWindow(Gtk.ApplicationWindow):
             on_delete=self._deletes.request,
             on_create=self._creates.request,
             on_rename=self._renames.request,
+            on_copy=self._transfers.copy,
+            on_cut=self._transfers.cut,
+            on_paste=self._transfers.paste,
+            dnd=self._transfers.session,
             on_bookmark_toggle=self._bookmarks.toggle,
             is_bookmarked=self._bookmarks.is_bookmarked,
             trash_uri=self._trash.uri,
@@ -1306,6 +1329,9 @@ class MainWindow(Gtk.ApplicationWindow):
         if self._deletes.busy:
             self._status_label.set_text("Удаление…")
             return
+        if self._transfers.busy:
+            self._status_label.set_text("Копирование и перенос…")
+            return
         if self._trash.restoring:
             self._status_label.set_text("Восстановление…")
             return
@@ -1321,6 +1347,10 @@ class MainWindow(Gtk.ApplicationWindow):
             delete_note = self._deletes.take_note()
             if delete_note is not None:
                 self._show_status_note(delete_note)
+                return
+            transfer_note = self._transfers.take_note()
+            if transfer_note is not None:
+                self._show_status_note(transfer_note)
                 return
             trash_note = self._trash.take_note()
             if trash_note is not None:
@@ -1451,6 +1481,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._bookmarks.close()
         self._trash.close()
         self._deletes.close()
+        self._transfers.close()
         self._creates.close()
         self._renames.close()
         self._view_panel.close()

@@ -483,3 +483,51 @@ def test_a_drag_carries_the_selection_the_press_landed_on(
         assert tab.selected_paths == {str(tmp_path / "a.txt"), str(tmp_path / "b.txt")}
     finally:
         _close(window)
+
+
+def test_ctrl_dragging_selected_files_copies_the_whole_set(
+    gtk_display, pointer, tmp_path: Path
+) -> None:
+    from test_window import (
+        _close,
+        _main_window,
+        _pump_seconds,
+        _pump_until,
+        _ready_tab,
+        _select_items,
+    )
+
+    for name in ("a.txt", "b.txt"):
+        (tmp_path / name).write_text(name)
+    (tmp_path / "folder").mkdir()
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _pump_seconds(0.5)
+        _select_items(tab, "a.txt", "b.txt")
+
+        # Ctrl is held before the button goes down: the press must not toggle
+        # the file under the cursor out of the selection.
+        _hold_ctrl(True)
+        try:
+            start = _centre(pointer, _row_widget(tab, "a.txt"))
+            end = _centre(pointer, _row_widget(tab, "folder"))
+            pointer.move(*start)
+            pointer.press()
+            for step in range(1, 21):
+                pointer.move(
+                    start[0] + (end[0] - start[0]) * step // 20,
+                    start[1] + (end[1] - start[1]) * step // 20,
+                )
+            _pump_seconds(0.4)
+            pointer.release()
+        finally:
+            _hold_ctrl(False)
+
+        assert _pump_until(lambda: (tmp_path / "folder" / "b.txt").exists())
+        assert (tmp_path / "folder" / "a.txt").exists()
+        assert (tmp_path / "a.txt").exists()
+        assert (tmp_path / "b.txt").exists()
+    finally:
+        _close(window)

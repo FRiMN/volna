@@ -613,14 +613,16 @@ class ListingView(abc.ABC):
         ctrl, shift = _pressed_modifiers(gesture)
         press = ItemPress(item, ctrl, shift)
         self._deferred_press = None
+        selected = item.path in self._selected_paths
         if (
-            not ctrl
+            gesture is not None
+            and selected
             and not shift
-            and len(self._selected_paths) > 1
-            and item.path in self._selected_paths
-            and gesture is not None
+            and (ctrl or len(self._selected_paths) > 1)
         ):
-            # Narrowing to this item now would make a drag carry only it.
+            # Applying the press now would change the set a drag carries:
+            # a plain press would narrow it, a Ctrl press would drop this item.
+            # Wait for the release, and let a drag use the set as it was.
             self._deferred_press = press
             self._pressed_selection = self._selected_paths
             return

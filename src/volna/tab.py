@@ -109,6 +109,9 @@ class DirectoryTab:
         on_delete: Callable[[Sequence[ListingItem], bool], None] | None = None,
         on_create: Callable[[Path, bool], None] | None = None,
         on_rename: Callable[[DirectoryTab, ListingItem], None] | None = None,
+        on_copy: Callable[[Sequence[ListingItem]], None] | None = None,
+        on_cut: Callable[[Sequence[ListingItem]], None] | None = None,
+        on_paste: Callable[[], None] | None = None,
         on_bookmark_toggle: Callable[[Path], None] | None = None,
         is_bookmarked: Callable[[Path], bool] | None = None,
         trash_uri: str = TRASH_URI,
@@ -177,6 +180,13 @@ class DirectoryTab:
         # background job that fixes the target when the window opens. Without
         # the callback (widget tests) the row menu has no rename item.
         self._on_rename = on_rename
+        # Copy, cut and paste are the window's: it owns the session clipboard
+        # and the transfer queue (design/decisions/files/copy-move.md). Without
+        # the callbacks (widget tests) the listing has neither the shortcuts
+        # nor the menu items.
+        self._on_copy = on_copy
+        self._on_cut = on_cut
+        self._on_paste = on_paste
         # Bookmarks are window data too; the row menu asks for the current
         # state when it opens and reports the path to toggle. Without the
         # callback (widget tests) the menu has no bookmark item.
@@ -424,13 +434,11 @@ class DirectoryTab:
         _keycode: int,
         state: Gdk.ModifierType,
     ) -> bool:
-        """Ctrl+A selects everything the listing shows; other keys pass on."""
-        if keyval not in (Gdk.KEY_a, Gdk.KEY_A):
-            return False
+        """Ctrl+A/C/X/V act on the listing; other keys pass on."""
         if not state & Gdk.ModifierType.CONTROL_MASK:
             return False
-        # Ctrl+Shift+A is another command, and Alt/Super chords belong to the
-        # desktop.
+        # Ctrl+Shift+<key> is another command, and Alt/Super chords belong to
+        # the desktop.
         blocked = (
             Gdk.ModifierType.SHIFT_MASK
             | Gdk.ModifierType.ALT_MASK
@@ -439,7 +447,28 @@ class DirectoryTab:
         if state & blocked:
             return False
 
-        self.select_all()
+        if keyval in (Gdk.KEY_a, Gdk.KEY_A):
+            self.select_all()
+            return True
+        if keyval in (Gdk.KEY_c, Gdk.KEY_C) and self._on_copy is not None:
+            return self._take_selection(self._on_copy)
+        if keyval in (Gdk.KEY_x, Gdk.KEY_X) and self._on_cut is not None:
+            return self._take_selection(self._on_cut)
+        if keyval in (Gdk.KEY_v, Gdk.KEY_V) and self._on_paste is not None:
+            self._on_paste()
+            return True
+
+        return False
+
+    def _take_selection(
+        self, callback: Callable[[Sequence[ListingItem]], None]
+    ) -> bool:
+        """Hand the selection to copy or cut; with none, the key passes on."""
+        items = self.selected_items()
+        if not items:
+            return False
+
+        callback(items)
         return True
 
     def _on_item_pressed(self, press: ItemPress) -> None:
@@ -1020,6 +1049,8 @@ class DirectoryTab:
             button
             for button in (
                 self._open_button(targets, popover),
+                self._transfer_button("Копировать", self._on_copy, targets, popover),
+                self._transfer_button("Вырезать", self._on_cut, targets, popover),
                 self._bookmark_button(targets, popover),
                 self._rename_button(targets, popover),
                 self._delete_button(targets, shift, popover),
@@ -1045,9 +1076,24 @@ class DirectoryTab:
         buttons = (
             self._create_button("Создать файл", False, popover),
             self._create_button("Создать папку", True, popover),
+            self._paste_button(popover),
         )
-        self._fill_item_menu(popover, *buttons)
+        self._fill_item_menu(popover, *(b for b in buttons if b is not None))
         return True
+
+    def _paste_button(self, popover: Gtk.Popover) -> Gtk.Button | None:
+        """«Вставить» into this directory, when the window handles pastes."""
+        callback = self._on_paste
+        if callback is None:
+            return None
+
+        def paste(_button: Gtk.Button) -> None:
+            popover.popdown()
+            callback()
+
+        button = self._menu_button("Вставить")
+        button.connect("clicked", paste)
+        return button
 
     def _create_button(
         self,
@@ -1136,6 +1182,25 @@ class DirectoryTab:
         button.connect(
             "clicked", lambda _button: self._toggle_bookmarks(paths, popover)
         )
+        return button
+
+    def _transfer_button(
+        self,
+        text: str,
+        callback: Callable[[Sequence[ListingItem]], None] | None,
+        targets: Sequence[ListingItem],
+        popover: Gtk.Popover,
+    ) -> Gtk.Button | None:
+        """«Копировать» / «Вырезать»: put the menu's targets in the clipboard."""
+        if callback is None:
+            return None
+
+        def take(_button: Gtk.Button) -> None:
+            popover.popdown()
+            callback(targets)
+
+        button = self._menu_button(text)
+        button.connect("clicked", take)
         return button
 
     def _delete_button(

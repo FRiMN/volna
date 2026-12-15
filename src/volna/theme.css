@@ -1915,6 +1915,82 @@ popover.volna-view-popover > contents > scrolledwindow {
   color: @volna_text_primary;
 }
 
+.volna-preset-pin > button {
+  min-width: 2em;
+  min-height: 2em;
+  padding: 0;
+  background-color: @volna_bg_field;
+  background-image: none;
+  border: 1px solid @volna_line;
+  border-radius: 4px;
+  box-shadow: none;
+  color: @volna_text_secondary;
+}
+
+.volna-preset-pin > button:hover {
+  background-color: @volna_hover;
+  color: @volna_text_primary;
+}
+
+.volna-preset-pin > button:checked,
+.volna-preset-pin > button:focus-visible {
+  border-color: @volna_accent;
+}
+
+.volna-preset-pin button contents {
+  background-color: transparent;
+  background-image: none;
+}
+
+.volna-preset-pin > button:disabled {
+  color: @volna_text_muted;
+}
+
+.volna-preset-binding {
+  color: @volna_text_secondary;
+  font-size: 0.8571em;
+  margin-bottom: 0.2857em;
+}
+
+popover.volna-preset-pin-popover {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+popover.volna-preset-pin-popover > contents {
+  background-color: @volna_bg_field;
+  border: 1px solid @volna_line_hover;
+  border-radius: 6px;
+  padding: 0.2857em;
+  min-width: 13em;
+}
+
+.volna-preset-pin-menu {
+  background: transparent;
+}
+
+.volna-preset-pin-item {
+  min-height: 1.7143em;
+  padding: 0 0.4286em;
+  background: transparent;
+  background-image: none;
+  border: none;
+  border-radius: 4px;
+  box-shadow: none;
+  color: @volna_text_primary;
+  font-size: 1em;
+}
+
+.volna-preset-pin-item:hover,
+.volna-preset-pin-item:focus-visible {
+  background-color: @volna_hover;
+}
+
+.volna-preset-pin-item:disabled {
+  color: @volna_text_muted;
+}
+
 /* The list is the field's dropdown menu, a popup surface of its own: it is not
    clipped by the panel and grows with the number of presets. */
 popover.volna-preset-menu-popover {
@@ -2085,6 +2161,12 @@ window.volna-rename-window .volna-preset-dialog {
 
 .volna-preset-dialog-text {
   color: @volna_text_secondary;
+  font-size: 0.9em;
+  margin-bottom: 1.2857em;
+}
+
+.volna-preset-dialog-warning {
+  color: @volna_warning_text;
   font-size: 0.9em;
   margin-bottom: 1.2857em;
 }
@@ -2301,6 +2383,51 @@ window.volna-rename-window .volna-preset-dialog {
   font-size: 0.8571em;
   font-weight: 600;
   margin-top: 0.5714em;
+}
+
+/* «Папки»: own folder-preset rules with a remove action. */
+.volna-folders-list {
+  background: transparent;
+}
+
+.volna-folder-rule {
+  min-height: 2.2857em;
+  padding: 0 0.4286em;
+  background-color: @volna_bg_field;
+  border: 1px solid @volna_line;
+  border-radius: 4px;
+}
+
+.volna-folder-rule-path {
+  color: @volna_text_primary;
+  font-size: 1em;
+}
+
+.volna-folder-rule-preset {
+  color: @volna_text_secondary;
+  font-size: 0.8571em;
+}
+
+.volna-folder-rule-preset.is-broken {
+  color: @volna_warning_text;
+}
+
+.volna-folder-rule-remove {
+  min-width: 1.5714em;
+  min-height: 1.5714em;
+  padding: 0;
+  background: transparent;
+  background-image: none;
+  border: none;
+  border-radius: 4px;
+  box-shadow: none;
+  color: @volna_text_secondary;
+}
+
+.volna-folder-rule-remove:hover,
+.volna-folder-rule-remove:focus-visible {
+  background-color: @volna_hover_strong;
+  color: @volna_error;
 }
 
 /* «Тема» in the settings window: a menu button, the same select pattern as

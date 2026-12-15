@@ -14,6 +14,8 @@ design/view-panel.md §10.1 for the dropdown decision).
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Protocol
 
 import gi
@@ -22,6 +24,7 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk  # noqa: E402
 
+from ..display.folder_presets import single_line_path  # noqa: E402
 from ..display.presets import Preset  # noqa: E402
 from ..glyph import icon  # noqa: E402
 from ..size import px  # noqa: E402
@@ -38,6 +41,20 @@ _MENU_MAX_ROWS = 14
 _MENU_MIN_ROWS = 4
 _MENU_ROW_PX = 26  # the row height; the list has no extra spacing
 _MENU_CHROME_PX = 220  # panel anchor, margins, popup padding
+
+
+@dataclass(frozen=True, slots=True)
+class BindingView:
+    """What the «Пресеты» section shows about the active folder's binding."""
+
+    state: str = "unavailable"  # unavailable | none | own | inherited | broken
+    preset_name: str | None = None
+    origin: str | None = None
+    own: bool = False
+    temporary: bool = False
+    base_preset_name: str | None = None
+    active_preset_name: str | None = None
+    trash: bool = False
 
 
 class PresetHost(Protocol):
@@ -58,6 +75,12 @@ class PresetHost(Protocol):
     def close_panel(self) -> None:
         """Dismiss the View panel itself (the preset is chosen, the task is done)."""
         ...
+
+    def binding_view(self) -> BindingView: ...
+
+    def bind_current_preset(self) -> None: ...
+
+    def unbind_current_preset(self) -> None: ...
 
 
 class PresetsSection:
@@ -110,11 +133,35 @@ class PresetsSection:
         self._save.set_child(icon("save", px(16)))
         self._save.connect("clicked", lambda _b: self._actions.open_save_dialog())
 
+        self._binding = Gtk.Label()
+        self._binding.add_css_class("volna-preset-binding")
+        self._binding.set_halign(Gtk.Align.START)
+        self._binding.set_xalign(0)
+        self._binding.set_wrap(True)
+        self._binding.set_visible(False)
+
+        self._pin = Gtk.MenuButton()
+        self._pin.add_css_class("volna-preset-pin")
+        self._pin.set_valign(Gtk.Align.CENTER)
+        self._pin.set_child(icon("pin", px(16)))
+        self._pin_popover = Gtk.Popover()
+        self._pin_popover.add_css_class("volna-preset-pin-popover")
+        self._pin_popover.set_has_arrow(False)
+        self._pin_popover.set_halign(Gtk.Align.START)
+        self._pin_popover.set_offset(0, px(4))
+        self._pin_menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
+        self._pin_menu.add_css_class("volna-preset-pin-menu")
+        self._pin_popover.set_child(self._pin_menu)
+        self._pin_popover.connect("show", self._on_pin_show)
+        self._pin.set_popover(self._pin_popover)
+
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(4))
         row.add_css_class("volna-preset-row")
         row.append(self._select)
         row.append(self._save)
+        row.append(self._pin)
         self._body.append(row)
+        self._body.append(self._binding)
 
     # -- public surface ---------------------------------------------------
 
@@ -167,6 +214,123 @@ class PresetsSection:
             [Gtk.AccessibleProperty.LABEL], [f"Пресет: {label_text}"]
         )
         self._rebuild_rows(active)
+        self._sync_binding(self._actions.binding_view())
+
+    def _sync_binding(self, view: BindingView) -> None:
+        """Show the folder rule state, pin state and return-to-base hint."""
+        state_label = self._pin_state_label(view)
+        self._pin.update_property([Gtk.AccessibleProperty.LABEL], [state_label])
+        self._pin.set_sensitive(not view.trash and view.state != "unavailable")
+
+        hint = self._return_hint(view)
+        tooltip = state_label if hint is None else f"{state_label}. {hint}"
+        self._pin.set_tooltip_text(tooltip)
+        self._pin.update_property(
+            [Gtk.AccessibleProperty.DESCRIPTION],
+            [hint or state_label],
+        )
+
+        text = self._binding_text(view)
+        self._binding.set_text(text)
+        self._binding.set_visible(bool(text))
+        self._binding.set_tooltip_text(hint)
+        if not self._pin_popover.get_visible():
+            self._rebuild_pin_menu(view)
+
+    @staticmethod
+    def _pin_state_label(view: BindingView) -> str:
+        if view.trash:
+            return "Привязка папки: недоступно в корзине"
+        if view.state == "unavailable":
+            return "Привязка папки: не привязан"
+        if view.state == "own":
+            return f"Привязка папки: своя — «{view.preset_name}»"
+        if view.state == "inherited":
+            origin = single_line_path(view.origin or "")
+            return f"Привязка папки: наследуется от {origin} — «{view.preset_name}»"
+        if view.state == "broken":
+            origin = (
+                ""
+                if view.own or not view.origin
+                else f" наследуется от {single_line_path(view.origin)}"
+            )
+            return f"Привязка папки: битая{origin} — пресет не найден"
+
+        return "Привязка папки: не привязан"
+
+    @staticmethod
+    def _return_hint(view: BindingView) -> str | None:
+        if not view.temporary:
+            return None
+        if view.base_preset_name is None:
+            return "При выходе вернётся: настроено вручную"
+
+        return f"При выходе вернётся: «{view.base_preset_name}»"
+
+    @staticmethod
+    def _binding_text(view: BindingView) -> str:
+        if view.state == "own":
+            text = f"Папка и вложенные: «{view.preset_name}»"
+            return f"{text} · временно" if view.temporary else text
+        if view.state == "inherited":
+            origin = single_line_path(view.origin or "")
+            text = f"Наследуется от {origin}: «{view.preset_name}»"
+            return f"{text} · временно" if view.temporary else text
+        if view.state == "broken":
+            if view.own or not view.origin:
+                return "Папка и вложенные: пресет не найден"
+            return f"Наследуется от {single_line_path(view.origin)}: пресет не найден"
+
+        return ""
+
+    def _on_pin_show(self, *_args: object) -> None:
+        self._rebuild_pin_menu(self._actions.binding_view())
+
+    def _rebuild_pin_menu(self, view: BindingView) -> None:
+        child = self._pin_menu.get_first_child()
+        while child is not None:
+            following = child.get_next_sibling()
+            self._pin_menu.remove(child)
+            child = following
+
+        if view.trash or view.state == "unavailable":
+            return
+
+        bind_label = "Заменить привязку" if view.own else "Привязать текущий пресет"
+        can_bind = view.active_preset_name is not None
+        bind = self._pin_item(bind_label, self._actions.bind_current_preset)
+        bind.set_sensitive(can_bind)
+        if not can_bind:
+            reason = "Сначала выберите пресет в списке"
+            bind.set_tooltip_text(reason)
+            bind.update_property(
+                [Gtk.AccessibleProperty.DESCRIPTION],
+                [reason],
+            )
+        self._pin_menu.append(bind)
+
+        if view.own:
+            unbind = self._pin_item(
+                "Снять привязку", self._actions.unbind_current_preset
+            )
+            self._pin_menu.append(unbind)
+
+        if not can_bind:
+            hint = Gtk.Label(label="Сначала выберите пресет в списке")
+            hint.add_css_class("volna-preset-hint")
+            hint.set_halign(Gtk.Align.START)
+            self._pin_menu.append(hint)
+
+    def _pin_item(self, label: str, callback: Callable[[], None]) -> Gtk.Button:
+        button = Gtk.Button(label=label)
+        button.add_css_class("volna-preset-pin-item")
+        button.set_halign(Gtk.Align.FILL)
+        button.connect("clicked", self._on_pin_item, callback)
+        return button
+
+    def _on_pin_item(self, _button: Gtk.Button, callback: Callable[[], None]) -> None:
+        self._pin.set_active(False)
+        callback()
 
     # -- construction -----------------------------------------------------
 

@@ -3759,6 +3759,7 @@ def test_settings_window_has_appearance_behavior_and_places_tabs(
             "Оформление",
             "Поведение",
             "Места",
+            "Папки",
         ]
         assert settings._settings_switcher.get_stack() is tabs
         assert settings._settings_switcher.get_visible()

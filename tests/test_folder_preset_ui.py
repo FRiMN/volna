@@ -1,0 +1,961 @@
+"""System tests for folder-to-preset bindings through the real window."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("gi")
+
+from volna.display import (  # noqa: E402
+    BUILTIN_PRESETS,
+    DEFAULT_CAPABILITIES,
+    FolderBinding,
+    MemoryFolderPresetsStore,
+    MemoryViewSettingsStore,
+    Preset,
+    ViewSettings,
+    normalize_path,
+)
+from volna.display.presets_store import MemoryPresetStore  # noqa: E402
+from volna.trash import TRASH_LOCATION  # noqa: E402
+
+P0 = BUILTIN_PRESETS[0]  # По умолчанию
+P1 = BUILTIN_PRESETS[2]  # Без группировки
+P2 = BUILTIN_PRESETS[1]  # Крупные значки
+
+
+def _walk(widget: object) -> Iterator[object]:
+    child = widget.get_first_child()
+    while child is not None:
+        yield child
+        yield from _walk(child)
+        child = child.get_next_sibling()
+
+
+def _by_class(root: object, name: str) -> list[object]:
+    return [widget for widget in _walk(root) if widget.has_css_class(name)]
+
+
+def _pump(seconds: float = 0.05) -> None:
+    import gi
+
+    gi.require_version("GLib", "2.0")
+    from gi.repository import GLib
+
+    context = GLib.MainContext.default()
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        while context.pending():
+            context.iteration(False)
+        time.sleep(0.005)
+
+
+def _pump_until(condition: Callable[[], bool], timeout: float = 5.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        _pump(0.02)
+        if condition():
+            return True
+    return False
+
+
+def _window(
+    path: Path,
+    *,
+    presets: object = None,
+    folders: object = None,
+    settings: ViewSettings | None = None,
+    settings_store: object = None,
+):
+    from volna.window import MainWindow, WindowServices, WindowSnapshot
+
+    return MainWindow(
+        snapshot=WindowSnapshot(start_path=path, view=settings or ViewSettings()),
+        services=WindowServices(
+            settings_store=settings_store or MemoryViewSettingsStore(),
+            preset_store=presets or MemoryPresetStore(),
+            folder_presets_store=folders or MemoryFolderPresetsStore(),
+        ),
+    )
+
+
+def _close(window: object) -> None:
+    for dialog in (
+        window._presets.save_dialog,
+        window._presets.rename_dialog,
+        window._presets.delete_dialog,
+    ):
+        dialog.close()
+    if getattr(window, "_settings_window", None) is not None:
+        window._settings_window.close()
+    window._on_close_request()
+    window.destroy()
+    _pump(0.03)
+
+
+@pytest.fixture
+def window_factory(gtk_display, project_theme) -> Iterator[Callable[..., object]]:
+    created: list[object] = []
+
+    def factory(path: Path, **kwargs: object) -> object:
+        window = _window(path, **kwargs)
+        created.append(window)
+        return window
+
+    yield factory
+
+    for window in created:
+        _close(window)
+
+
+def _tree(root: Path) -> dict[str, Path]:
+    paths = {
+        "p": root / "p",
+        "x": root / "x",
+        "a": root / "a",
+        "ab": root / "a" / "b",
+        "abc": root / "a" / "b" / "c",
+        "abc_sibling": root / "a" / "bc",
+    }
+    for name in ("p", "x", "a", "ab", "abc", "abc_sibling"):
+        paths[name].mkdir(parents=True, exist_ok=True)
+    return paths
+
+
+def _navigate(window: object, path: Path) -> None:
+    window.navigate(path)
+    _pump(0.05)
+    assert window._active_tab.path == Path(normalize_path(path))
+
+
+def _view_is(window: object, preset: Preset) -> bool:
+    expected = preset.settings.normalized(DEFAULT_CAPABILITIES)
+    return window._active_tab.view_settings == expected
+
+
+def _assert_preset(window: object, preset: Preset) -> None:
+    assert _view_is(window, preset), (
+        f"expected {preset.name}, got {window._active_tab.view_settings}"
+    )
+
+
+def _open_panel(window: object) -> None:
+    window.present()
+    panel = window._view_panel
+    panel.open()
+    assert _pump_until(lambda: panel.popover.get_visible())
+    _pump(0.03)
+
+
+def _section(window: object) -> object:
+    return window._view_panel.presets
+
+
+def _binding_text(window: object) -> str | None:
+    labels = _by_class(_section(window).widget(), "volna-preset-binding")
+    if not labels or not labels[0].get_visible():
+        return None
+    return labels[0].get_text()
+
+
+def _pin_item(window: object, label: str):
+    for button in _by_class(_section(window).widget(), "volna-preset-pin-item"):
+        if button.get_label() == label:
+            return button
+    raise AssertionError(f"pin item {label!r} not found")
+
+
+def _pin_items(window: object) -> list[str]:
+    return [
+        button.get_label()
+        for button in _by_class(_section(window).widget(), "volna-preset-pin-item")
+    ]
+
+
+def _click_pin_item(window: object, label: str) -> None:
+    _pin_item(window, label).emit("clicked")
+    _pump(0.05)
+
+
+def _dialog_button(dialog: object, label: str):
+    for button in _by_class(dialog.widget, "volna-preset-dialog-button"):
+        if button.get_label() == label:
+            return button
+    raise AssertionError(f"dialog button {label!r} not found")
+
+
+def _apply_preset(window: object, preset_id: str) -> None:
+    window._presets.apply_preset(preset_id)
+    _pump(0.03)
+
+
+def _make_manual(window: object, zoom: int = 77) -> None:
+    window._view_panel._on_change({"zoom": zoom})
+    _pump(0.03)
+
+
+# -- rules, base and temporary view -----------------------------------------
+
+
+def test_deepest_rule_wins_and_segment_boundaries_hold(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore(
+        (
+            FolderBinding(normalize_path(paths["a"]), P1.id),
+            FolderBinding(normalize_path(paths["ab"]), P2.id),
+        )
+    )
+    window = window_factory(paths["p"], folders=folders, settings=P0.settings)
+    _assert_preset(window, P0)
+
+    _navigate(window, paths["a"])
+    _assert_preset(window, P1)
+    _navigate(window, paths["abc_sibling"])
+    _assert_preset(window, P1)
+    _navigate(window, paths["abc"])
+    _assert_preset(window, P2)
+    _navigate(window, paths["ab"])
+    _assert_preset(window, P2)
+    _navigate(window, paths["a"])
+    _assert_preset(window, P1)
+
+
+def test_exit_restores_the_base_after_nested_rules(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore(
+        (
+            FolderBinding(normalize_path(paths["a"]), P1.id),
+            FolderBinding(normalize_path(paths["ab"]), P2.id),
+        )
+    )
+    window = window_factory(paths["p"], folders=folders, settings=P0.settings)
+
+    _navigate(window, paths["a"])
+    _assert_preset(window, P1)
+    _navigate(window, paths["ab"])
+    _assert_preset(window, P2)
+    _navigate(window, paths["x"])
+    _assert_preset(window, P0)
+
+    _navigate(window, paths["a"])
+    _assert_preset(window, P1)
+    _navigate(window, paths["x"])
+    _assert_preset(window, P0)
+
+
+def test_manual_change_in_an_unbound_folder_becomes_the_base(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore(
+        (FolderBinding(normalize_path(paths["a"]), P1.id),)
+    )
+    window = window_factory(paths["p"], folders=folders, settings=P0.settings)
+    _make_manual(window, zoom=80)
+    manual = window._active_tab.view_settings
+
+    _navigate(window, paths["a"])
+    _assert_preset(window, P1)
+    _navigate(window, paths["x"])
+    assert window._active_tab.view_settings == manual
+
+
+def test_manual_and_preset_changes_inside_a_bound_folder_are_temporary(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore(
+        (FolderBinding(normalize_path(paths["a"]), P1.id),)
+    )
+    window = window_factory(paths["p"], folders=folders, settings=P0.settings)
+
+    _navigate(window, paths["a"])
+    _assert_preset(window, P1)
+    _make_manual(window, zoom=80)
+    _navigate(window, paths["x"])
+    _assert_preset(window, P0)
+
+    _navigate(window, paths["a"])
+    _assert_preset(window, P1)
+    _apply_preset(window, P2.id)
+    _assert_preset(window, P2)
+    assert window._active_tab.is_temporary
+    _navigate(window, paths["x"])
+    _assert_preset(window, P0)
+    _navigate(window, paths["a"])
+    _assert_preset(window, P1)
+
+
+def test_broken_rule_ends_the_temporary_view_and_reports_it(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore(
+        (
+            FolderBinding(normalize_path(paths["a"]), P1.id),
+            FolderBinding(normalize_path(paths["ab"]), "gone"),
+        )
+    )
+    window = window_factory(paths["p"], folders=folders, settings=P0.settings)
+
+    _navigate(window, paths["a"])
+    _assert_preset(window, P1)
+    _navigate(window, paths["abc"])
+    _assert_preset(window, P0)
+    assert not window._active_tab.is_temporary
+    _open_panel(window)
+    assert "пресет не найден" in (_binding_text(window) or "")
+    assert "пресет не найден" in _section(window)._pin.get_tooltip_text()
+
+
+def test_new_tab_inherits_the_base_not_the_temporary_view(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore(
+        (FolderBinding(normalize_path(paths["a"]), P1.id),)
+    )
+    window = window_factory(paths["p"], folders=folders, settings=P0.settings)
+    _navigate(window, paths["a"])
+    _assert_preset(window, P1)
+    first = window._active_tab
+
+    second = window._open_tab(paths["a"])
+    _pump(0.05)
+    assert second is not first
+    _assert_preset(window, P1)
+    assert second.persisted_view_settings == P0.settings.normalized(
+        DEFAULT_CAPABILITIES
+    )
+    _navigate(window, paths["x"])
+    _assert_preset(window, P0)
+
+    window._activate(first)
+    _pump(0.03)
+    _assert_preset(window, P1)
+
+
+def test_new_tab_from_a_bound_folder_returns_to_the_same_base(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore(
+        (FolderBinding(normalize_path(paths["a"]), P1.id),)
+    )
+    window = window_factory(paths["p"], folders=folders, settings=P0.settings)
+    _navigate(window, paths["a"])
+    _assert_preset(window, P1)
+
+    _new = window._open_tab(paths["x"])
+    _pump(0.05)
+    _assert_preset(window, P0)
+
+
+def test_switching_tabs_does_not_reapply_the_rule(
+    gtk_display, project_theme, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore(
+        (FolderBinding(normalize_path(paths["a"]), P1.id),)
+    )
+    window = _window(paths["p"], folders=folders, settings=P0.settings)
+    try:
+        _navigate(window, paths["a"])
+        _assert_preset(window, P1)
+        first = window._active_tab
+        _make_manual(window, zoom=80)
+        manual = first.view_settings
+
+        second = window._open_tab(paths["x"])
+        _pump(0.03)
+        _assert_preset(window, P0)
+
+        window._activate(first)
+        _pump(0.03)
+        assert first.view_settings == manual
+        assert first.is_temporary
+
+        window._activate(second)
+        _pump(0.03)
+        _assert_preset(window, P0)
+    finally:
+        _close(window)
+
+
+def test_startup_closed_and_reopened_in_a_bound_folder_keeps_the_base(
+    gtk_display, project_theme, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    settings_store = MemoryViewSettingsStore(view=P0.settings)
+    folders = MemoryFolderPresetsStore(
+        (FolderBinding(normalize_path(paths["a"]), P1.id),)
+    )
+    first = _window(
+        paths["a"],
+        settings_store=settings_store,
+        folders=folders,
+        settings=P0.settings,
+    )
+    try:
+        _pump(0.05)
+        _assert_preset(first, P1)
+        assert first._active_tab.persisted_view_settings == P0.settings.normalized(
+            DEFAULT_CAPABILITIES
+        )
+        first._on_close_request()
+        first.destroy()
+        saved = settings_store.load().view
+        assert saved == P0.settings.normalized(DEFAULT_CAPABILITIES)
+    finally:
+        if getattr(first, "_active_tab", None) is not None:
+            _close(first)
+
+    second = _window(
+        paths["a"],
+        settings_store=MemoryViewSettingsStore(view=saved),
+        folders=MemoryFolderPresetsStore(
+            (FolderBinding(normalize_path(paths["a"]), P1.id),)
+        ),
+        settings=saved,
+    )
+    try:
+        _pump(0.05)
+        _assert_preset(second, P1)
+        _navigate(second, paths["x"])
+        _assert_preset(second, P0)
+    finally:
+        _close(second)
+
+
+# -- pin, binding row and binding changes -----------------------------------
+
+
+def test_pin_binds_the_active_preset_and_shows_the_binding_row(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore()
+    window = window_factory(paths["p"], folders=folders, settings=P0.settings)
+    _open_panel(window)
+    assert _binding_text(window) is None
+    assert _pin_items(window) == ["Привязать текущий пресет"]
+
+    _click_pin_item(window, "Привязать текущий пресет")
+
+    assert _binding_text(window) == f"Папка и вложенные: «{P0.name}» · временно"
+    assert folders.saved == (FolderBinding(normalize_path(paths["p"]), P0.id),)
+    assert window._view_panel.popover.get_visible()
+    status = _by_class(window, "volna-status")[0].get_text()
+    assert "привязана" in status
+    assert "При выходе вернётся: «По умолчанию»" in (
+        _by_class(_section(window).widget(), "volna-preset-binding")[
+            0
+        ].get_tooltip_text()
+    )
+
+
+def test_binding_in_an_unbound_folder_starts_a_temporary_layer(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore()
+    window = window_factory(paths["p"], folders=folders, settings=P0.settings)
+    _open_panel(window)
+    _click_pin_item(window, "Привязать текущий пресет")
+    assert window._active_tab.is_temporary
+
+    _make_manual(window, zoom=80)
+    _navigate(window, paths["x"])
+    _assert_preset(window, P0)
+
+
+def test_inherited_binding_can_be_overridden_and_unbound(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore(
+        (FolderBinding(normalize_path(paths["a"]), P1.id),)
+    )
+    window = window_factory(paths["p"], folders=folders, settings=P2.settings)
+    _navigate(window, paths["ab"])
+    _assert_preset(window, P1)
+    _open_panel(window)
+
+    origin = normalize_path(paths["a"])
+    assert _binding_text(window) == f"Наследуется от {origin}: «{P1.name}» · временно"
+    assert _pin_items(window) == ["Привязать текущий пресет"]
+
+    _click_pin_item(window, "Привязать текущий пресет")
+    assert folders.saved is not None
+    assert any(
+        binding.path == normalize_path(paths["ab"]) and binding.preset_id == P1.id
+        for binding in folders.saved
+    )
+    assert _binding_text(window) == f"Папка и вложенные: «{P1.name}» · временно"
+
+    _click_pin_item(window, "Снять привязку")
+    assert _binding_text(window) == f"Наследуется от {origin}: «{P1.name}» · временно"
+    _navigate(window, paths["x"])
+    _assert_preset(window, P2)
+
+
+def test_unbinding_the_active_rule_recalculates_immediately(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore(
+        (
+            FolderBinding(normalize_path(paths["a"]), P1.id),
+            FolderBinding(normalize_path(paths["ab"]), P2.id),
+        )
+    )
+    window = window_factory(paths["p"], folders=folders, settings=P0.settings)
+    _navigate(window, paths["ab"])
+    _assert_preset(window, P2)
+    _open_panel(window)
+    _click_pin_item(window, "Снять привязку")
+
+    _assert_preset(window, P1)
+    assert _binding_text(window) == (
+        f"Наследуется от {normalize_path(paths['a'])}: «{P1.name}» · временно"
+    )
+
+    _navigate(window, paths["a"])
+    _click_pin_item(window, "Снять привязку")
+    _assert_preset(window, P0)
+    assert not window._active_tab.is_temporary
+
+
+def test_without_an_active_preset_binding_is_disabled_with_an_explanation(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    window = window_factory(paths["p"], folders=MemoryFolderPresetsStore())
+    _open_panel(window)
+    _make_manual(window, zoom=77)
+    _open_panel(window)
+
+    button = _pin_item(window, "Привязать текущий пресет")
+    assert not button.get_sensitive()
+    hints = [
+        label.get_text()
+        for label in _by_class(_section(window).widget(), "volna-preset-hint")
+    ]
+    assert "Сначала выберите пресет в списке" in hints
+
+
+def test_pin_is_unavailable_in_the_trash(window_factory, tmp_path: Path) -> None:
+    paths = _tree(tmp_path)
+    window = window_factory(paths["p"], folders=MemoryFolderPresetsStore())
+    _open_panel(window)
+    window._navigate_active_tab(TRASH_LOCATION)
+    _pump(0.05)
+    window._view_panel.sync()
+
+    pin = _section(window)._pin
+    assert not pin.get_sensitive()
+    assert "корзине" in pin.get_tooltip_text()
+
+
+def test_rename_keeps_the_binding_and_updates_the_row(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    preset = Preset("custom-a", "Фото", P2.settings)
+    window = window_factory(
+        paths["a"],
+        presets=MemoryPresetStore((preset,)),
+        folders=MemoryFolderPresetsStore(
+            (FolderBinding(normalize_path(paths["a"]), "custom-a"),)
+        ),
+        settings=P0.settings,
+    )
+    _assert_preset(window, P2)
+    window._presets._rename_preset("custom-a", "Снимки")
+    _pump(0.03)
+    _assert_preset(window, P2)
+    _open_panel(window)
+    assert "«Снимки»" in (_binding_text(window) or "")
+
+
+def test_overwriting_a_custom_preset_applies_on_the_next_entry_only(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    preset = Preset("custom-a", "Фото", P2.settings)
+    window = window_factory(
+        paths["p"],
+        presets=MemoryPresetStore((preset,)),
+        folders=MemoryFolderPresetsStore(
+            (FolderBinding(normalize_path(paths["a"]), "custom-a"),)
+        ),
+        settings=P0.settings,
+    )
+    _navigate(window, paths["a"])
+    _assert_preset(window, P2)
+    _navigate(window, paths["x"])
+    _assert_preset(window, P0)
+
+    window._presets.book.save("Фото", P1.settings)
+    window._presets.persist()
+    _pump(0.03)
+    _assert_preset(window, P0)
+    _navigate(window, paths["a"])
+    _assert_preset(window, P1)
+
+
+def test_a_builtin_id_binding_resolves_through_an_override_and_back(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    window = window_factory(
+        paths["p"],
+        folders=MemoryFolderPresetsStore(
+            (FolderBinding(normalize_path(paths["a"]), P2.id),)
+        ),
+        settings=P0.settings,
+    )
+    _navigate(window, paths["a"])
+    _assert_preset(window, P2)
+    _navigate(window, paths["x"])
+
+    override_settings = ViewSettings(
+        view_mode=P1.settings.view_mode,
+        grouping=P1.settings.grouping,
+        zoom=90,
+    )
+    override = window._presets.book.save(P2.name, override_settings)
+    window._presets.persist()
+    _pump(0.03)
+    _navigate(window, paths["a"])
+    assert window._active_tab.view_settings == override.settings.normalized(
+        DEFAULT_CAPABILITIES
+    )
+
+    window._presets._delete_preset(override.id)
+    _pump(0.03)
+    _navigate(window, paths["x"])
+    _navigate(window, paths["a"])
+    _assert_preset(window, P2)
+
+
+# -- settings page and preset deletion --------------------------------------
+
+
+def test_settings_folders_page_lists_and_removes_rules(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    preset = Preset("custom-a", "Фото", P2.settings)
+    folders = MemoryFolderPresetsStore(
+        (
+            FolderBinding(normalize_path(paths["a"]), "custom-a"),
+            FolderBinding(normalize_path(paths["ab"]), "missing"),
+        )
+    )
+    window = window_factory(
+        paths["ab"],
+        presets=MemoryPresetStore((preset,)),
+        folders=folders,
+        settings=P0.settings,
+    )
+    _open_panel(window)
+    _assert_preset(window, P0)
+    window._view_panel.close()
+    _pump(0.03)
+    window._open_settings()
+    _pump(0.05)
+    settings = window._settings_window
+    assert settings is not None
+    titles = [page.get_title() for page in settings._settings_tabs.get_pages()]
+    assert "Папки" in titles
+
+    rows = _by_class(settings, "volna-folder-rule")
+    assert len(rows) == 2
+    texts = [
+        label.get_text()
+        for row in rows
+        for label in _by_class(row, "volna-folder-rule-path")
+    ]
+    assert texts == [normalize_path(paths["a"]), normalize_path(paths["ab"])]
+    broken = _by_class(settings, "volna-folder-rule-preset")
+    assert [label.get_text() for label in broken] == ["Фото", "пресет не найден"]
+    assert broken[1].has_css_class("is-broken")
+
+    remove = _by_class(rows[1], "volna-folder-rule-remove")[0]
+    remove.emit("clicked")
+    _pump(0.05)
+    paths_left = [
+        label.get_text() for label in _by_class(settings, "volna-folder-rule-path")
+    ]
+    assert paths_left == [normalize_path(paths["a"])]
+    origin = normalize_path(paths["a"])
+    assert _binding_text(window) == f"Наследуется от {origin}: «Фото» · временно"
+    _assert_preset(window, P2)
+    assert folders.saved is not None
+    assert len(folders.saved) == 1
+    _by_class(settings, "volna-folder-rule-remove")[0].emit("clicked")
+    _pump(0.05)
+    assert not _by_class(settings, "volna-folder-rule-path")
+    assert folders.saved == ()
+    assert _binding_text(window) is None
+    _assert_preset(window, P0)
+
+
+def test_settings_folders_page_shows_empty_state_and_stays_in_sync(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    window = window_factory(
+        paths["a"], folders=MemoryFolderPresetsStore(), settings=P0.settings
+    )
+    _open_panel(window)
+    _click_pin_item(window, "Привязать текущий пресет")
+    window._view_panel.close()
+    _pump(0.03)
+    window._open_settings()
+    _pump(0.05)
+    settings = window._settings_window
+    assert not settings._folders_empty.get_visible()
+    assert len(_by_class(settings, "volna-folder-rule")) == 1
+
+    _click_pin_item(window, "Снять привязку")
+    _pump(0.05)
+    assert settings._folders_empty.get_visible()
+    assert not _by_class(settings, "volna-folder-rule")
+
+
+def test_deleting_a_preset_warns_about_bound_folders_and_removes_rules(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    preset = Preset("custom-a", "Фото", P2.settings)
+    folders = MemoryFolderPresetsStore(
+        (
+            FolderBinding(normalize_path(paths["a"]), "custom-a"),
+            FolderBinding(normalize_path(paths["ab"]), "custom-a"),
+            FolderBinding(normalize_path(paths["x"]), "custom-a"),
+        )
+    )
+    window = window_factory(
+        paths["p"],
+        presets=MemoryPresetStore((preset,)),
+        folders=folders,
+        settings=P0.settings,
+    )
+    _navigate(window, paths["a"])
+    _assert_preset(window, P2)
+    window._presets.open_delete_dialog("custom-a")
+    _pump(0.03)
+    dialog = window._presets.delete_dialog
+    assert dialog.is_open
+    warnings = _by_class(dialog.widget, "volna-preset-dialog-warning")
+    assert warnings[0].get_visible()
+    assert warnings[0].get_text() == (
+        "Пресет привязан к 3 папкам. Привязки будут удалены."
+    )
+
+    _dialog_button(dialog, "Удалить").emit("clicked")
+    _pump(0.05)
+    _assert_preset(window, P0)
+    assert window._presets.folder_book.bindings == ()
+    assert folders.saved == ()
+
+
+def test_deleting_a_preset_uses_the_singular_form(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    preset = Preset("custom-a", "Фото", P2.settings)
+    window = window_factory(
+        paths["p"],
+        presets=MemoryPresetStore((preset,)),
+        folders=MemoryFolderPresetsStore(
+            (FolderBinding(normalize_path(paths["a"]), "custom-a"),)
+        ),
+        settings=P0.settings,
+    )
+    window._presets.open_delete_dialog("custom-a")
+    _pump(0.03)
+    warning = _by_class(
+        window._presets.delete_dialog.widget, "volna-preset-dialog-warning"
+    )[0]
+    assert warning.get_text() == ("Пресет привязан к 1 папке. Привязки будут удалены.")
+
+
+def test_broken_binding_file_does_not_block_startup(
+    gtk_display, project_theme, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    directory = tmp_path / "config"
+    directory.mkdir()
+    (directory / "folder_presets.json").write_text("{oops", encoding="utf-8")
+    from volna.display import SettingsPaths
+    from volna.display.folder_presets_store import JsonFolderPresetsStore
+
+    storage = SettingsPaths(directory=directory, file=directory / "settings.json")
+    window = _window(
+        paths["p"],
+        folders=JsonFolderPresetsStore(storage),
+        settings=P0.settings,
+    )
+    try:
+        _pump(0.05)
+        assert window._presets.folder_book.bindings == ()
+        assert _pump_until(
+            lambda: "повреждён" in _by_class(window, "volna-status")[0].get_text()
+        )
+    finally:
+        _close(window)
+
+
+class _ReadOnlyFolderStore:
+    def __init__(self, bindings: tuple[FolderBinding, ...] = ()) -> None:
+        self._bindings = bindings
+        self.save_calls = 0
+
+    def load(self):
+        from volna.display.folder_presets_store import FolderPresetsDocument
+
+        return FolderPresetsDocument(self._bindings)
+
+    def save(self, bindings):
+        self.save_calls += 1
+        return False
+
+
+class _FailingPresetStore:
+    def __init__(self, presets: tuple[Preset, ...] = ()) -> None:
+        from volna.display.presets_store import PresetDocument
+
+        self._document = PresetDocument(presets)
+
+    def load(self):
+        return self._document
+
+    def save(self, presets):
+        return False
+
+
+def test_binding_write_failure_keeps_the_rule_in_memory_and_says_not_saved(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = _ReadOnlyFolderStore()
+    window = window_factory(paths["p"], folders=folders, settings=P0.settings)
+    _open_panel(window)
+    _click_pin_item(window, "Привязать текущий пресет")
+
+    assert folders.save_calls == 1
+    assert window._presets.folder_book.bindings == (
+        FolderBinding(normalize_path(paths["p"]), P0.id),
+    )
+    assert window._active_tab.is_temporary
+    status = _by_class(window, "volna-status")[0].get_text()
+    assert "не сохранено" in status
+
+
+def test_deleting_a_preset_skips_binding_write_when_presets_write_failed(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    preset = Preset("custom-a", "Фото", P2.settings)
+    folders = _ReadOnlyFolderStore(
+        (FolderBinding(normalize_path(paths["a"]), "custom-a"),)
+    )
+    window = window_factory(
+        paths["p"],
+        presets=_FailingPresetStore((preset,)),
+        folders=folders,
+        settings=P0.settings,
+    )
+    _navigate(window, paths["a"])
+    _assert_preset(window, P2)
+
+    window._presets.open_delete_dialog("custom-a")
+    _pump(0.03)
+    _dialog_button(window._presets.delete_dialog, "Удалить").emit("clicked")
+    _pump(0.05)
+
+    assert folders.save_calls == 0
+    assert window._presets.book.custom == ()
+    assert window._presets.folder_book.bindings == ()
+    _assert_preset(window, P0)
+    assert "не сохранено" in _by_class(window, "volna-status")[0].get_text()
+
+
+def test_folder_write_failure_after_preset_delete_says_not_saved(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    preset = Preset("custom-a", "Фото", P2.settings)
+    folders = _ReadOnlyFolderStore(
+        (FolderBinding(normalize_path(paths["a"]), "custom-a"),)
+    )
+
+    class _WorkingPresets:
+        def __init__(self, items: tuple[Preset, ...]) -> None:
+            from volna.display.presets_store import PresetDocument
+
+            self._items = items
+            self._document = PresetDocument(items)
+
+        def load(self):
+            return self._document
+
+        def save(self, presets):
+            self._document = type(self._document)(tuple(presets))
+            return True
+
+    window = window_factory(
+        paths["p"],
+        presets=_WorkingPresets((preset,)),
+        folders=folders,
+        settings=P0.settings,
+    )
+    _navigate(window, paths["a"])
+    _assert_preset(window, P2)
+    window._presets.open_delete_dialog("custom-a")
+    _pump(0.03)
+    _dialog_button(window._presets.delete_dialog, "Удалить").emit("clicked")
+    _pump(0.05)
+
+    assert folders.save_calls == 1
+    assert window._presets.folder_book.bindings == ()
+    _assert_preset(window, P0)
+    assert "не сохранено" in _by_class(window, "volna-status")[0].get_text()
+
+
+def test_hidden_tab_recomputes_after_a_binding_change(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore(
+        (FolderBinding(normalize_path(paths["a"]), P1.id),)
+    )
+    window = window_factory(paths["p"], folders=folders, settings=P0.settings)
+    _navigate(window, paths["a"])
+    _assert_preset(window, P1)
+    bound_tab = window._active_tab
+    assert bound_tab.is_temporary
+
+    other = window._open_tab(paths["x"])
+    _pump(0.03)
+    assert other is window._active_tab
+
+    window._presets.unbind_folder(normalize_path(paths["a"]))
+    _pump(0.03)
+    assert bound_tab.is_temporary
+
+    window._activate(bound_tab)
+    _pump(0.03)
+    assert not bound_tab.is_temporary
+    _assert_preset(window, P0)

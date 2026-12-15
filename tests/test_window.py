@@ -6225,6 +6225,9 @@ def test_the_rename_window_is_modeless_and_starts_on_the_current_name(
         assert rename.is_open
         assert not rename._root.get_modal(), "the window must not block the main one"
         assert _rename_entry_field(window).get_text() == "a.txt"
+        # A modeless window must be movable: that needs a title bar.
+        assert rename._root.get_decorated()
+        assert rename._root.get_title() == "Переименовать"
     finally:
         _close(window)
 
@@ -6765,5 +6768,54 @@ def test_losing_focus_neither_applies_nor_cancels_the_rename(
         assert not [
             event for event in window._journal.events() if event.source == "files"
         ]
+    finally:
+        _close(window)
+
+
+def test_the_rename_window_survives_its_title_bar_close(
+    gtk_display, tmp_path: Path
+) -> None:
+    """Closing from the title bar hides it; it must open again, not stay black."""
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _open_rename(tab, "a.txt")
+        rename = _rename_window(window)
+
+        rename._root.close()
+        _pump_seconds(0.2)
+
+        assert not rename.is_open
+        # The same object comes back: a destroyed window would paint empty.
+        _open_rename(tab, "a.txt")
+        assert rename.is_open
+        assert _rename_entry_field(window).get_text() == "a.txt"
+    finally:
+        _close(window)
+
+
+def test_the_dialog_card_stays_borderless_by_default(
+    gtk_display, tmp_path: Path
+) -> None:
+    """Confirmations keep the card look; only the rename window is decorated."""
+    from volna.dialogs import dialog_card
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        _pump_seconds(0.1)
+        card_window, _card = dialog_card(window)
+        decorated, _card = dialog_card(window, modal=False, decorated=True)
+        try:
+            assert not card_window.get_decorated()
+            assert card_window.get_modal()
+            assert decorated.get_decorated()
+            assert not decorated.get_modal()
+        finally:
+            card_window.destroy()
+            decorated.destroy()
     finally:
         _close(window)

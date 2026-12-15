@@ -33,13 +33,15 @@ class RenameWindow:
     def __init__(self, parent: Gtk.Window) -> None:
         self._on_confirm: Callable[[str], None] | None = None
         self._busy = False
-        self._root, card = dialog_card(parent, modal=False)
+        # Decorated like the settings window: a modeless window must be
+        # movable, and the title bar is what the desktop uses as its handle.
+        self._root, card = dialog_card(parent, modal=False, decorated=True)
+        self._root.add_css_class("volna-rename-window")
         self._root.set_title("Переименовать")
-
-        title = Gtk.Label(label="Переименовать")
-        title.set_halign(Gtk.Align.START)
-        title.add_css_class("volna-preset-dialog-title")
-        card.append(title)
+        # The title bar's close button hides the window: a destroyed one would
+        # paint black when presented again, and the renamed object may still be
+        # waiting for an answer (R-RECOVER, like the settings window).
+        self._root.set_hide_on_close(True)
 
         caption = Gtk.Label(label="Новое имя")
         caption.set_halign(Gtk.Align.START)

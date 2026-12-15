@@ -1161,6 +1161,12 @@ popover.volna-menu > contents {
   min-height: 2.8571em;
 }
 
+.volna-sel-summary {
+  color: @volna_text_secondary;
+  font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;
+  font-size: 0.8571em;
+}
+
 .volna-bottom-tab {
   padding: 0 0.8571em;
   min-height: 2.8571em;

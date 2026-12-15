@@ -24,15 +24,16 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gdk, Gio, Gtk  # noqa: E402
 
-from .core import Entry, SortKey, sort_entries  # noqa: E402
+from .core import Entry, SortKey, counters_of, sort_entries  # noqa: E402
 from .glyph import adapt_icon, icon, texture  # noqa: E402
 from .size import px  # noqa: E402
-from .views.format import format_date, format_size  # noqa: E402
+from .views.format import format_counters, format_date, format_size  # noqa: E402
 from .views.item import ListingItem  # noqa: E402
 from .widgets import dismiss_on_outside_click, hbox, label, vbox  # noqa: E402
 
 # «от двух выделенных»: below this the tab explains what it is for.
 LIST_FROM = 2
+
 
 _KEY_OPTIONS: tuple[tuple[SortKey, str], ...] = (
     (SortKey.NAME, "Имя"),
@@ -320,7 +321,12 @@ class SelectionPanel:
         self._controls = hbox(px(6))
         self._controls.add_css_class("volna-sel-controls")
         self._controls.set_valign(Gtk.Align.CENTER)
+
+        # Before the sort menu, always shown: «0 папок · 0 файлов (0 Б)» too.
+        self._summary = label("", "volna-sel-summary")
+        self._controls.append(self._summary)
         self._controls.append(self._sort_menu)
+        self._update_summary()
 
         self._context_menu = _RowMenu(self._scroller, self._view, self._on_remove)
 
@@ -352,9 +358,14 @@ class SelectionPanel:
     def update(self, entries: Sequence[Entry]) -> None:
         """Show ``entries`` in the panel's own order, from two of them."""
         self._entries = tuple(entries)
+        self._update_summary()
         shown = len(self._entries) >= LIST_FROM
         self._content.set_visible_child_name("list" if shown else "empty")
         self._rebuild()
+
+    def _update_summary(self) -> None:
+        """Folders, files and the files' total size, as the listing counts them."""
+        self._summary.set_text(format_counters(counters_of(self._entries)))
 
     def _rebuild(self) -> None:
         if len(self._entries) < LIST_FROM:

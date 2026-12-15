@@ -765,6 +765,33 @@ def test_the_sort_controls_belong_to_the_selection_tab(
         _close(window)
 
 
+def test_the_summary_precedes_the_sort_menu_and_is_always_shown(
+    gtk_display, tmp_path: Path
+) -> None:
+    """Folders, files and the files' total size sit before the sort controls."""
+    _files(
+        tmp_path,
+        sizes={"alpha.txt": 10, "beta.txt": 300, "gamma.txt": 40, "delta.txt": 2000},
+    )
+    window = _window(tmp_path)
+    try:
+        assert _await_listing(window, tmp_path)
+        panel = window._selection_panel
+        summary = _by_class(panel.controls, "volna-sel-summary")[0]
+        assert summary.get_next_sibling() is panel._sort_menu
+
+        assert summary.get_visible()
+        assert summary.get_text() == "0 папок · 0 файлов (0 Б)"
+
+        _select(window, *_all_names())
+        assert summary.get_text() == "1 папок · 4 файлов (2,3 КиБ)"
+
+        _select(window, "Папка")
+        assert summary.get_text() == "1 папок · 0 файлов (0 Б)"
+    finally:
+        _close(window)
+
+
 def test_the_sort_choice_survives_a_new_selection(gtk_display, tmp_path: Path) -> None:
     """The order is the panel's session state, not a property of one set."""
     _files(

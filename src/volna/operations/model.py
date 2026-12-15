@@ -84,7 +84,7 @@ class Operation:
 
 
 class OperationBook:
-    """The session's operations, in the order the user asked for them.
+    """The session's operations, newest first.
 
     Listeners receive ``("added" | "changed" | "cleared", operation | None)``.
     The panel keys rows by ``operation.id`` and updates them in place, so a
@@ -126,7 +126,7 @@ class OperationBook:
             cancel=cancel,
         )
         self._next_id += 1
-        self._operations.append(operation)
+        self._operations.insert(0, operation)
         self._notify("added", operation)
         return operation
 

@@ -214,3 +214,37 @@ def test_the_stop_hook_is_kept_on_the_operation() -> None:
     assert operation.cancel is not None
     operation.cancel()
     assert stopped == [True]
+
+
+def test_a_new_operation_goes_first() -> None:
+    book, _events = _book()
+    older = book.add("trash", "Удаление a.txt", total=1)
+    newer = book.add("trash", "Удаление b.txt", total=1)
+
+    assert [operation.id for operation in book.operations()] == [newer.id, older.id]
+
+
+def test_progress_and_finish_keep_the_order() -> None:
+    book, _events = _book()
+    older = book.add("trash", "Удаление a.txt", total=1)
+    newer = book.add("trash", "Удаление b.txt", total=1)
+
+    book.start(older.id)
+    book.progress(older.id, 1)
+    book.finish(older.id, OperationState.DONE, status="В корзину")
+
+    assert [operation.id for operation in book.operations()] == [newer.id, older.id]
+
+
+def test_clearing_keeps_the_order_of_the_rest() -> None:
+    book, _events = _book()
+    first = book.add("trash", "Удаление a.txt", total=1)
+    done = book.add("trash", "Удаление b.txt", total=1)
+    book.start(done.id)
+    book.finish(done.id, OperationState.DONE, status="В корзину")
+    last = book.add("trash", "Удаление c.txt", total=1)
+    book.start(first.id)
+
+    book.clear_finished()
+
+    assert [operation.id for operation in book.operations()] == [last.id, first.id]

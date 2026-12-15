@@ -34,6 +34,7 @@ _STATE_CLASS = {
     OperationState.CANCELLED: "is-cancelled",
 }
 _ALL_STATE_CLASSES = frozenset(_STATE_CLASS.values())
+ROW_HEIGHT = 24
 
 
 class OperationRow:
@@ -43,7 +44,7 @@ class OperationRow:
         self.operation = operation
         self.widget = hbox(px(8))
         self.widget.add_css_class("volna-op-row")
-        self.widget.set_size_request(-1, px(24))
+        self.widget.set_size_request(-1, px(ROW_HEIGHT))
 
         slot = Gtk.CenterBox()
         slot.set_size_request(px(20), -1)
@@ -162,12 +163,17 @@ class OperationsPanel:
 
     @property
     def rows(self) -> tuple[OperationRow, ...]:
-        return tuple(self._rows.values())
+        # Visual order (newest first), which follows the book, not dict order.
+        return tuple(
+            self._rows[operation.id]
+            for operation in self._book.operations()
+            if operation.id in self._rows
+        )
 
     def _on_change(self, kind: str, operation: Operation | None) -> None:
         if kind == "added":
             assert operation is not None
-            self._add_row(operation)
+            self._add_on_top(operation)
         elif kind == "changed":
             assert operation is not None
             row = self._rows.get(operation.id)
@@ -182,21 +188,31 @@ class OperationsPanel:
             for current in self._book.operations():
                 self._add_row(current)
 
-        # A progress tick must not yank the list back while the user is
-        # reading an earlier row; only a new row asks for the end.
-        self._sync(scroll=kind in ("added", "cleared"))
+        self._sync()
 
-    def _add_row(self, operation: Operation) -> None:
+    def _add_on_top(self, operation: Operation) -> None:
+        # A new row goes above the others. At the top the view stays there; a
+        # scrolled list shifts its content by one row, so the offset grows by
+        # the same amount and the rows the user reads do not move.
+        adjustment = self._scroller.get_vadjustment()
+        offset = adjustment.get_value()
+        self._add_row(operation, top=True)
+        if offset > 0:
+            GLib.idle_add(self._keep_offset, offset + px(ROW_HEIGHT))
+
+    def _keep_offset(self, offset: float) -> bool:
+        # The new row is measured on the next layout pass; setting the value
+        # earlier would clamp it to the old, shorter range.
+        self._scroller.get_vadjustment().set_value(offset)
+        return False
+
+    def _add_row(self, operation: Operation, *, top: bool = False) -> None:
         row = OperationRow(operation)
         self._rows[operation.id] = row
-        self._list.append(row.widget)
+        if top:
+            self._list.prepend(row.widget)
+        else:
+            self._list.append(row.widget)
 
-    def _sync(self, *, scroll: bool = False) -> None:
+    def _sync(self) -> None:
         self.widget.set_visible_child_name("list" if self._rows else "empty")
-        if scroll and self._rows:
-            GLib.idle_add(self._scroll_to_end)
-
-    def _scroll_to_end(self) -> bool:
-        adjustment = self._scroller.get_vadjustment()
-        adjustment.set_value(adjustment.get_upper() - adjustment.get_page_size())
-        return False

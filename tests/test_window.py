@@ -1513,7 +1513,7 @@ def test_an_unmounted_volume_mounts_and_opens_from_the_devices_section(
 
         assert window._active_tab.path == target
         assert not window._volumes.busy
-        operation = window._operations.operations()[-1]
+        operation = window._operations.operations()[0]
         assert operation.state.value == "done"
         assert operation.status == "Подключено"
         assert operation.detail == str(target)
@@ -1570,7 +1570,7 @@ def test_a_cancelled_volume_mount_is_a_note_not_an_error(
         calls[0][2](None, MOUNT_CANCELLED)
 
         assert _status_text(window) == MOUNT_CANCELLED
-        operation = window._operations.operations()[-1]
+        operation = window._operations.operations()[0]
         assert operation.state.value == "cancelled"
         assert operation.status == "Отменено"
         assert not window._volumes.busy
@@ -1610,7 +1610,7 @@ def test_a_failed_volume_mount_reaches_the_journal(
         ]
         assert len(events) == 1
         assert events[0].level.value == "error"
-        operation = window._operations.operations()[-1]
+        operation = window._operations.operations()[0]
         assert operation.state.value == "failed"
         assert operation.status == "Не удалось"
         assert "нет прав" in operation.detail
@@ -1636,7 +1636,7 @@ def test_mounting_a_volume_is_a_running_operation(
         window._rail.devices.emit("clicked")
         _unmounted_device_rows(window)[0].emit("clicked")
 
-        operation = window._operations.operations()[-1]
+        operation = window._operations.operations()[0]
         assert operation.title == "Подключение: stick"
         assert operation.state.value == "running"
         assert operation.status == "Ожидание ответа"
@@ -1666,7 +1666,7 @@ def test_the_mount_operation_cancels_the_gio_mount(
         window._rail.devices.emit("clicked")
         _unmounted_device_rows(window)[0].emit("clicked")
 
-        operation = window._operations.operations()[-1]
+        operation = window._operations.operations()[0]
         cancellable = calls[0][3]
         assert cancellable is not None
         assert not cancellable.is_cancelled()
@@ -1752,7 +1752,7 @@ def test_a_mounted_volume_menu_starts_an_unmount(
         items[0].emit("clicked")
 
         assert [call[0] for call in calls] == ["u-1"]
-        operation = window._operations.operations()[-1]
+        operation = window._operations.operations()[0]
         assert operation.title == "Отмонтирование: usb"
         assert operation.state.value == "running"
         assert operation.cancel is not None
@@ -1802,7 +1802,7 @@ def test_the_safe_remove_item_stops_the_drive(
         items[1].emit("clicked")
 
         assert [call[0] for call in stop_calls] == [usb]
-        operation = window._operations.operations()[-1]
+        operation = window._operations.operations()[0]
         assert operation.title == "Извлечение: USB disk"
         assert operation.state.value == "running"
         assert operation.cancel is not None
@@ -1830,7 +1830,7 @@ def test_a_stopped_drive_moves_the_tab_out_of_any_of_its_mounts(
         stop_calls[0][2]("")
 
         assert window._active_tab.path == tmp_path
-        operation = window._operations.operations()[-1]
+        operation = window._operations.operations()[0]
         assert operation.state.value == "done"
         assert operation.status == "Извлечено"
         assert str(usb) in operation.detail
@@ -1853,7 +1853,7 @@ def test_a_failed_drive_stop_reaches_the_journal(
 
         stop_calls[0][2]("Не удалось извлечь «USB disk»: device is busy")
 
-        operation = window._operations.operations()[-1]
+        operation = window._operations.operations()[0]
         assert operation.state.value == "failed"
         assert operation.status == "Не удалось"
         assert "device is busy" in operation.detail
@@ -1884,7 +1884,7 @@ def test_an_unmount_moves_the_tab_out_of_the_mount(
         calls[0][2]("")
 
         assert window._active_tab.path == tmp_path
-        operation = window._operations.operations()[-1]
+        operation = window._operations.operations()[0]
         assert operation.state.value == "done"
         assert operation.status == "Отмонтировано"
         assert operation.detail == str(usb)
@@ -1908,7 +1908,7 @@ def test_a_cancelled_unmount_is_not_an_error(
 
         calls[0][2](UNMOUNT_CANCELLED)
 
-        operation = window._operations.operations()[-1]
+        operation = window._operations.operations()[0]
         assert operation.state.value == "cancelled"
         assert operation.status == "Отменено"
         assert _status_text(window) == UNMOUNT_CANCELLED
@@ -1934,7 +1934,7 @@ def test_a_failed_unmount_reaches_the_journal(
 
         calls[0][2]("Не удалось отмонтировать «usb»: target is busy")
 
-        operation = window._operations.operations()[-1]
+        operation = window._operations.operations()[0]
         assert operation.state.value == "failed"
         assert operation.status == "Не удалось"
         assert "target is busy" in operation.detail
@@ -4211,7 +4211,7 @@ def test_a_second_restore_waits_in_the_operations_queue(
         window._trash.start_restore((targets[1],))
 
         assert _pump_until(lambda: len(window._operations_panel.rows) == 2)
-        first, second = window._operations_panel.rows
+        second, first = window._operations_panel.rows  # новее выше
         assert first.operation.state is OperationState.RUNNING
         assert second.operation.state is OperationState.QUEUED
         assert second._status.get_text() == "В очереди"
@@ -4921,7 +4921,7 @@ def test_a_second_delete_waits_in_the_operations_queue(
 
         assert _pump_until(lambda: len(window._operations_panel.rows) == 2)
         assert window._bottom.operations_tab.get_label() == "Операции (2)"
-        first, second = window._operations_panel.rows
+        second, first = window._operations_panel.rows  # новее выше
         assert first.operation.state is OperationState.RUNNING
         assert second.operation.state is OperationState.QUEUED
         assert second._status.get_text() == "В очереди"

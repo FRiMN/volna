@@ -222,3 +222,59 @@ def test_an_operation_without_a_total_shows_a_dash(gtk_display) -> None:
         assert panel.rows[0]._percent.get_text() == "—"
     finally:
         parent.destroy()
+
+
+def test_a_new_row_goes_above_the_others(gtk_display) -> None:
+    book, panel, parent = _panel(gtk_display)
+    try:
+        older = book.add("trash", "Удаление a.txt", total=1)
+        newer = book.add("trash", "Удаление b.txt", total=1)
+        _pump()
+
+        assert [row.operation.id for row in panel.rows] == [newer.id, older.id]
+        first_widget = panel._list.get_first_child()
+        assert first_widget is panel.rows[0].widget
+    finally:
+        parent.destroy()
+
+
+def test_adding_keeps_a_scrolled_list_in_place(gtk_display) -> None:
+    from volna.operations.panel import ROW_HEIGHT
+    from volna.size import px
+
+    book, panel, parent = _panel(gtk_display)
+    try:
+        for index in range(20):
+            book.add("trash", f"Удаление {index}.txt", total=1)
+        _pump()
+        adjustment = panel._scroller.get_vadjustment()
+        assert adjustment.get_upper() > adjustment.get_page_size()
+
+        adjustment.set_value(adjustment.get_upper() - adjustment.get_page_size())
+        _pump()
+        scrolled = adjustment.get_value()
+        assert scrolled > 0
+
+        book.add("trash", "Удаление новый.txt", total=1)
+        _pump()
+
+        assert adjustment.get_value() == pytest.approx(scrolled + px(ROW_HEIGHT))
+    finally:
+        parent.destroy()
+
+
+def test_a_list_at_the_top_stays_at_the_top(gtk_display) -> None:
+    book, panel, parent = _panel(gtk_display)
+    try:
+        for index in range(20):
+            book.add("trash", f"Удаление {index}.txt", total=1)
+        _pump()
+        adjustment = panel._scroller.get_vadjustment()
+        assert adjustment.get_value() == 0
+
+        book.add("trash", "Удаление новый.txt", total=1)
+        _pump()
+
+        assert adjustment.get_value() == 0
+    finally:
+        parent.destroy()

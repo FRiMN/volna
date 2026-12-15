@@ -11,6 +11,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
 
+from ..rebasing import rebase_path
+
 
 class NavigationHistory:
     """Visited directories of one tab with a cursor for back/forward.
@@ -110,6 +112,32 @@ class NavigationHistory:
             return None
 
         return self.visit(self.current.parent)
+
+    def rewrite_prefix(self, old: Path, new: Path) -> bool:
+        """Move every remembered directory from under ``old`` to ``new``.
+
+        Renaming a directory changes where everything inside it lives, not the
+        user's trail: the cursor and the forward branch stay exactly where they
+        were, only the paths move (design/decisions/files/rename.md). Returns
+        whether any entry changed.
+        """
+        if old == new:
+            return False
+
+        entries: list[Path] = []
+        changed = False
+        for entry in self._entries:
+            moved = rebase_path(entry, old, new)
+            if moved is None:
+                entries.append(entry)
+                continue
+            entries.append(moved)
+            changed = changed or moved != entry
+
+        if changed:
+            self._entries = entries
+
+        return changed
 
 
 class RecentVisit(NamedTuple):

@@ -23,6 +23,39 @@ from volna.bookmarks import (
 from volna.trash import TRASH_LOCATION
 
 
+def test_a_renamed_directory_moves_the_bookmark_and_keeps_its_label() -> None:
+    book = BookmarkBook([Bookmark(Path("/work/photos"), "Снимки")])
+
+    assert book.rewrite_prefix(Path("/work/photos"), Path("/work/pictures")) == 1
+
+    [bookmark] = book.items
+    assert bookmark.path == Path("/work/pictures")
+    assert bookmark.label == "Снимки"
+
+
+def test_a_rename_moves_bookmarks_nested_inside_the_directory() -> None:
+    book = BookmarkBook(
+        [
+            Bookmark(Path("/work/photos/2026"), "Этот год"),
+            Bookmark(Path("/work/notes"), "Заметки"),
+        ]
+    )
+
+    assert book.rewrite_prefix(Path("/work/photos"), Path("/work/pictures")) == 1
+
+    assert [bookmark.path for bookmark in book.items] == [
+        Path("/work/pictures/2026"),
+        Path("/work/notes"),
+    ]
+
+
+def test_a_path_that_is_only_a_common_prefix_is_not_moved() -> None:
+    book = BookmarkBook([Bookmark(Path("/workshop"), "Мастерская")])
+
+    assert book.rewrite_prefix(Path("/work"), Path("/office")) == 0
+    assert book.items[0].path == Path("/workshop")
+
+
 def test_default_label_names_the_directory(tmp_path: Path) -> None:
     home = Path.home()
 

@@ -24,6 +24,45 @@ pytest.importorskip("gi")
 
 from volna.selection import Selection  # noqa: E402
 
+
+def test_a_renamed_object_keeps_its_place_in_the_selection() -> None:
+    selection = Selection().clicked("/d/a.txt").toggled("/d/b.txt")
+
+    moved = selection.rewritten("/d/a.txt", "/d/c.txt")
+
+    assert moved.paths == frozenset({"/d/c.txt", "/d/b.txt"})
+    assert moved.current == "/d/b.txt"
+
+
+def test_a_renamed_directory_moves_the_selected_paths_inside_it() -> None:
+    selection = Selection(
+        frozenset({"/d/photos/2026/a.jpg", "/d/notes.txt"}),
+        "/d/photos/2026/a.jpg",
+        "/d/notes.txt",
+    )
+
+    moved = selection.rewritten("/d/photos", "/d/pictures")
+
+    assert moved.paths == frozenset({"/d/pictures/2026/a.jpg", "/d/notes.txt"})
+    assert moved.anchor == "/d/pictures/2026/a.jpg"
+    assert moved.current == "/d/notes.txt"
+
+
+def test_a_renamed_directory_moves_its_own_path_in_the_selection() -> None:
+    selection = Selection().clicked("/d/photos")
+
+    moved = selection.rewritten("/d/photos", "/d/pictures")
+
+    assert moved.paths == frozenset({"/d/pictures"})
+    assert moved.current == "/d/pictures"
+
+
+def test_a_rename_leaves_a_selection_elsewhere_alone() -> None:
+    selection = Selection().clicked("/d/a.txt")
+
+    assert selection.rewritten("/d/b.txt", "/d/c.txt") is selection
+
+
 # -- the model -----------------------------------------------------------------
 
 

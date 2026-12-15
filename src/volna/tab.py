@@ -40,6 +40,7 @@ from .filetypes import DIRECTORY_MIME, mime_for
 from .filtering import FilterMode, FilterQuery
 from .history import NavigationHistory
 from .naming import location_label, tab_icon, tab_title
+from .rebasing import rebase_path
 from .scroll_memory import ReadingPosition, ScrollMemory, child_on_path
 from .selection import Selection
 from .size import px
@@ -107,6 +108,7 @@ class DirectoryTab:
         on_restore: Callable[[Sequence[ListingItem]], None] | None = None,
         on_delete: Callable[[Sequence[ListingItem], bool], None] | None = None,
         on_create: Callable[[Path, bool], None] | None = None,
+        on_rename: Callable[[DirectoryTab, ListingItem], None] | None = None,
         on_bookmark_toggle: Callable[[Path], None] | None = None,
         is_bookmarked: Callable[[Path], bool] | None = None,
         trash_uri: str = TRASH_URI,
@@ -171,6 +173,10 @@ class DirectoryTab:
         # and the status note. The empty-area menu reports the directory and
         # whether the user asked for a directory.
         self._on_create = on_create
+        # Renaming is the window's too: it owns the modeless window and the
+        # background job that fixes the target when the window opens. Without
+        # the callback (widget tests) the row menu has no rename item.
+        self._on_rename = on_rename
         # Bookmarks are window data too; the row menu asks for the current
         # state when it opens and reports the path to toggle. Without the
         # callback (widget tests) the menu has no bookmark item.
@@ -697,6 +703,82 @@ class DirectoryTab:
         self._active_view.restore_reading_position(ReadingPosition(path))
         return False
 
+    def rename_entry(self, old_name: str, new_name: str) -> bool:
+        """Show a renamed child under its new name without a rescan.
+
+        Renaming inside the directory changes one row: re-reading the whole
+        listing would blank a large catalog and fill it again for a name. The
+        new entry is built from the old one, because a rename moves the name
+        and leaves the metadata alone, so the watcher's own event for the same
+        change carries the same record and is ignored instead of doubling the
+        row (design/decisions/files/rename.md).
+        """
+        if self._closed or self.model.state is not ScanState.READY:
+            return False
+
+        old_path = os.fspath(self.path / old_name)
+        new_path = os.fspath(self.path / new_name)
+        entry = next(
+            (entry for entry in self.model.all_entries() if entry.path == old_path),
+            None,
+        )
+        if entry is None:
+            return False
+
+        renamed = Entry(
+            new_name,
+            new_path,
+            entry.kind,
+            entry.size,
+            entry.mtime,
+            entry.mode,
+            entry.origin,
+        )
+        self._items.pop(old_path, None)
+        self._items.pop(new_path, None)
+        self.model.apply_refresh(
+            self.model.generation,
+            removed=(old_path,),
+            updated=(renamed,),
+        )
+        self._set_selection(self._selection.rewritten(old_path, new_path))
+        self._schedule_refresh()
+        return True
+
+    def retarget(self, old: Path, new: Path) -> bool:
+        """Follow a renamed directory: the tab now shows ``new``.
+
+        The directory is the same one under a new path, so its trail and its
+        selection move with it; only the path and the monitor change. The
+        listing is read again — the watcher watched the old path — and the
+        reading position is applied to the reloaded rows, which are the same
+        records. A tab outside the renamed directory still rewrites its own
+        history: it may remember the old path from an earlier visit
+        (design/decisions/files/rename.md).
+        """
+        if self._closed or old == new:
+            return False
+
+        self._history.rewrite_prefix(old, new)
+        moved = rebase_path(self.path, old, new)
+        if moved is None or moved == self.path:
+            return False
+
+        position = (
+            self._active_view.reading_position()
+            if self._active and self.model.state is ScanState.READY
+            else None
+        )
+        self._set_selection(self._selection.rewritten(os.fspath(old), os.fspath(new)))
+        self.path = moved
+        self._navigation += 1
+        self._pending_scroll = _PendingScroll(
+            self.path, position, None, self._navigation
+        )
+        self.reload()
+        self._on_navigate(self)
+        return True
+
     def navigate(self, path: Path) -> bool:
         """Record ``path`` in the tab history and open it; False if unchanged."""
         if self._closed or path == self.path:
@@ -939,6 +1021,7 @@ class DirectoryTab:
             for button in (
                 self._open_button(targets, popover),
                 self._bookmark_button(targets, popover),
+                self._rename_button(targets, popover),
                 self._delete_button(targets, shift, popover),
             )
             if button is not None
@@ -1068,6 +1151,32 @@ class DirectoryTab:
             lambda _button: self._delete_targets(targets, permanent, popover),
         )
         return button
+
+    def _rename_button(
+        self,
+        targets: Sequence[ListingItem],
+        popover: Gtk.Popover,
+    ) -> Gtk.Button | None:
+        """«Переименовать…», only where it names exactly one object.
+
+        The rename window remembers its target when it opens, so it cannot
+        serve a set: a right click on a row that belongs to a multi-item
+        selection shows the other actions and no rename
+        (design/decisions/files/rename.md).
+        """
+        if self._on_rename is None or len(targets) != 1:
+            return None
+
+        button = self._menu_button("Переименовать…")
+        button.connect(
+            "clicked", lambda _button: self._rename_target(targets[0], popover)
+        )
+        return button
+
+    def _rename_target(self, item: ListingItem, popover: Gtk.Popover) -> None:
+        popover.popdown()
+        if self._on_rename is not None:
+            self._on_rename(self, item)
 
     def _item_menu(self, x: float, y: float) -> Gtk.Popover:
         """The tab's menu, anchored at the clicked point."""

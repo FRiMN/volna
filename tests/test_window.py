@@ -216,6 +216,7 @@ def _main_window(
     restorer=None,
     emptier=None,
     deleter=None,
+    renamer=None,
     trash_probe=None,
     journal=None,
     startup_issues=(),
@@ -260,6 +261,7 @@ def _main_window(
             restorer=restorer,
             emptier=emptier,
             deleter=deleter,
+            renamer=renamer,
             trash_probe=trash_probe,
             trash_uri=TRASH_URI if trash_uri is None else trash_uri,
             watch_factory=watch_factory,
@@ -1336,9 +1338,10 @@ def test_directory_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> Non
         assert _item_menu_labels(tab) == [
             "Открыть",
             "Добавить в закладки",
+            "Переименовать…",
             "Удалить",
         ]
-        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        _item_menu_button(tab, "Добавить в закладки").emit("clicked")
         _pump_seconds(0.2)
         assert [bookmark.path for bookmark in store.saved] == [tmp_path / "sub"]
 
@@ -1346,9 +1349,10 @@ def test_directory_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> Non
         assert _item_menu_labels(tab) == [
             "Открыть",
             "Удалить из закладок",
+            "Переименовать…",
             "Удалить",
         ]
-        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        _item_menu_button(tab, "Удалить из закладок").emit("clicked")
         _pump_seconds(0.2)
         assert store.saved == ()
     finally:
@@ -4743,6 +4747,19 @@ def _item_menu_labels(tab: object) -> list[str]:
     return [button.get_child().get_text() for button in buttons]
 
 
+def _item_menu_button(tab: object, label: str):
+    """The row menu's item that reads ``label``, whatever its position."""
+    buttons = _by_class(tab._context_popover, "volna-menu-item")
+    for button in buttons:
+        if button.get_child().get_text() == label:
+            return button
+
+    raise AssertionError(
+        f"no row menu item {label!r} in "
+        f"{[button.get_child().get_text() for button in buttons]}"
+    )
+
+
 def test_context_menu_opens_a_file_and_moves_it_to_the_trash(
     gtk_display, tmp_path: Path
 ) -> None:
@@ -4773,14 +4790,14 @@ def test_context_menu_opens_a_file_and_moves_it_to_the_trash(
         tab.model.subscribe(Event.SCAN_STATE, lambda state, _gen: states.append(state))
 
         assert tab._on_item_context(item, 10.0, 10.0)
-        assert _item_menu_labels(tab) == ["Открыть", "Удалить"]
-        _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
+        assert _item_menu_labels(tab) == ["Открыть", "Переименовать…", "Удалить"]
+        _item_menu_button(tab, "Открыть").emit("clicked")
         _pump_seconds(0.1)
         assert opened == [(tmp_path / "a.txt", tmp_path)]
 
         assert tab._on_item_context(item, 10.0, 10.0)
-        assert _item_menu_labels(tab) == ["Открыть", "Удалить"]
-        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        assert _item_menu_labels(tab) == ["Открыть", "Переименовать…", "Удалить"]
+        _item_menu_button(tab, "Удалить").emit("clicked")
 
         assert _pump_until(lambda: bool(calls))
         targets, directory, permanent = calls[0]
@@ -4816,8 +4833,12 @@ def test_shift_context_menu_deletes_permanently_after_confirmation(
         item = _entry_item(tab, "a.txt")
 
         assert tab._on_item_context(item, 10.0, 10.0, shift=True)
-        assert _item_menu_labels(tab) == ["Открыть", "Удалить безвозвратно"]
-        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        assert _item_menu_labels(tab) == [
+            "Открыть",
+            "Переименовать…",
+            "Удалить безвозвратно",
+        ]
+        _item_menu_button(tab, "Удалить безвозвратно").emit("clicked")
         _pump_seconds(0.1)
 
         assert window._deletes.dialog.is_open
@@ -4829,7 +4850,7 @@ def test_shift_context_menu_deletes_permanently_after_confirmation(
         assert calls == []
 
         assert tab._on_item_context(item, 10.0, 10.0, shift=True)
-        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        _item_menu_button(tab, "Удалить безвозвратно").emit("clicked")
         _pump_seconds(0.1)
         _dialog_button(window._deletes.dialog.widget, "Удалить").emit("clicked")
 
@@ -4955,7 +4976,7 @@ def test_context_menu_names_run_for_an_executable(gtk_display, tmp_path: Path) -
         item = _entry_item(tab, "run.sh")
 
         assert tab._on_item_context(item, 10.0, 10.0)
-        assert _item_menu_labels(tab) == ["Запустить", "Удалить"]
+        assert _item_menu_labels(tab) == ["Запустить", "Переименовать…", "Удалить"]
     finally:
         _close(window)
 
@@ -4974,9 +4995,10 @@ def test_context_menu_opens_a_directory(gtk_display, tmp_path: Path) -> None:
         assert _item_menu_labels(tab) == [
             "Открыть",
             "Добавить в закладки",
+            "Переименовать…",
             "Удалить",
         ]
-        _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
+        _item_menu_button(tab, "Открыть").emit("clicked")
 
         assert _pump_until(lambda: tab.path == folder)
         assert _path_label(window) == str(folder)
@@ -5023,8 +5045,9 @@ def test_a_context_menu_on_a_selected_row_acts_on_the_whole_selection(
         _select_items(tab, "a.txt", "b.txt", "c.txt")
 
         assert tab._on_item_context(_entry_item(tab, "b.txt"), 10.0, 10.0)
+        # A rename names one object, so a multi-item selection has no such item.
         assert _item_menu_labels(tab) == ["Открыть", "Удалить"]
-        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        _item_menu_button(tab, "Удалить").emit("clicked")
         _pump_seconds(0.1)
 
         assert _pump_until(lambda: len(calls) == 3)
@@ -5059,8 +5082,10 @@ def test_a_context_menu_on_an_unselected_row_acts_on_that_row_alone(
         _select_items(tab, "a.txt", "b.txt")
 
         assert tab._on_item_context(_entry_item(tab, "c.txt"), 10.0, 10.0)
-        assert _item_menu_labels(tab) == ["Открыть", "Удалить"]
-        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        # The row under the pointer is the whole target set here, so one of
+        # the items can rename it.
+        assert _item_menu_labels(tab) == ["Открыть", "Переименовать…", "Удалить"]
+        _item_menu_button(tab, "Удалить").emit("clicked")
         _pump_seconds(0.1)
 
         assert _pump_until(lambda: bool(calls))
@@ -5340,7 +5365,7 @@ def test_permanent_delete_dialog_keeps_cancel_as_the_safe_default(
         item = _entry_item(tab, "a.txt")
 
         assert tab._on_item_context(item, 10.0, 10.0, shift=True)
-        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        _item_menu_button(tab, "Удалить безвозвратно").emit("clicked")
         _pump_seconds(0.1)
 
         dialog = window._deletes.dialog
@@ -5377,6 +5402,7 @@ def test_shift_right_click_offers_permanent_delete(gtk_display, tmp_path: Path) 
         labels = _by_class(tab._context_popover, "volna-menu-label")
         assert [label.get_text() for label in labels] == [
             "Открыть",
+            "Переименовать…",
             "Удалить безвозвратно",
         ]
     finally:
@@ -5395,7 +5421,7 @@ def test_permanent_delete_runs_the_real_backend(gtk_display, tmp_path: Path) -> 
         item = _entry_item(tab, "a.txt")
 
         assert tab._on_item_context(item, 10.0, 10.0, shift=True)
-        _by_class(tab._context_popover, "volna-menu-item")[1].emit("clicked")
+        _item_menu_button(tab, "Удалить безвозвратно").emit("clicked")
         _pump_seconds(0.1)
         _dialog_button(window._deletes.dialog.widget, "Удалить").emit("clicked")
 
@@ -6102,3 +6128,642 @@ def test_closing_in_the_trash_keeps_the_last_real_directory(
 
     document = JsonViewSettingsStore(paths).load()
     assert document.last_directory == str(work)
+
+
+# -- renaming a listing entry (issue #80) ------------------------------------
+
+
+def _rename_window(window: object):
+    return window._renames.window
+
+
+def _rename_entry_field(window: object):
+    fields = _by_class(_rename_window(window).widget, "volna-preset-dialog-entry")
+    assert len(fields) == 1
+    return fields[0]
+
+
+def _rename_note(window: object) -> str:
+    texts = _by_class(_rename_window(window).widget, "volna-preset-dialog-text")
+    assert texts
+    return texts[0].get_text()
+
+
+def _press_key(widget: object, keyval: int) -> bool:
+    """Deliver a key press to the widget's key controller (the real handler)."""
+    for controller in widget.observe_controllers():
+        if type(controller).__name__ == "EventControllerKey":
+            return bool(controller.emit("key-pressed", keyval, 0, 0))
+
+    raise AssertionError("the widget has no key controller")
+
+
+def _open_rename(tab: object, name: str) -> None:
+    assert tab._on_item_context(_entry_item(tab, name), 10.0, 10.0)
+    _item_menu_button(tab, "Переименовать…").emit("clicked")
+    _pump_seconds(0.1)
+
+
+def _entry_names(tab: object) -> list[str]:
+    return sorted(entry.name for entry in tab.model.entries())
+
+
+def test_the_row_menu_names_the_rename_before_delete(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        assert tab._on_item_context(_entry_item(tab, "a.txt"), 10.0, 10.0)
+
+        assert _item_menu_labels(tab) == [
+            "Открыть",
+            "Переименовать…",
+            "Удалить",
+        ]
+    finally:
+        _close(window)
+
+
+def test_the_trash_menu_has_no_rename(gtk_display, tmp_path: Path) -> None:
+    from volna.core import ScanState
+
+    trash = tmp_path / "trash"
+    trash.mkdir()
+    (trash / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path, trash_uri=trash.as_uri())
+    try:
+        window.present()
+        window._trash.rail_button.emit("clicked")
+        tab = window._active_tab
+        assert tab is not None
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+        entry = tab.model.entries()[0]
+
+        assert tab._on_item_context(tab._item(entry), 10.0, 10.0)
+        assert _item_menu_labels(tab) == ["Восстановить"]
+    finally:
+        _close(window)
+
+
+def test_the_rename_window_is_modeless_and_starts_on_the_current_name(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _open_rename(tab, "a.txt")
+
+        rename = _rename_window(window)
+        assert rename.is_open
+        assert not rename._root.get_modal(), "the window must not block the main one"
+        assert _rename_entry_field(window).get_text() == "a.txt"
+    finally:
+        _close(window)
+
+
+def test_the_initial_selection_covers_the_stem_of_a_file(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "archive.tar.gz").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _open_rename(tab, "archive.tar.gz")
+        _pump_seconds(0.2)
+
+        field = _rename_entry_field(window)
+        assert field.get_selection_bounds() == (0, len("archive.tar"))
+    finally:
+        _close(window)
+
+
+def test_a_directory_is_selected_whole_in_the_rename_window(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "photos.2026").mkdir()
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _open_rename(tab, "photos.2026")
+        _pump_seconds(0.2)
+
+        field = _rename_entry_field(window)
+        assert field.get_selection_bounds() == (0, len("photos.2026"))
+    finally:
+        _close(window)
+
+
+def test_an_unchanged_name_closes_the_window_without_a_write(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _open_rename(tab, "a.txt")
+
+        _rename_entry_field(window).emit("activate")
+
+        assert not _rename_window(window).is_open
+        assert (tmp_path / "a.txt").exists()
+        assert not [
+            event for event in window._journal.events() if event.source == "files"
+        ]
+    finally:
+        _close(window)
+
+
+def test_escape_closes_the_window_without_a_write(gtk_display, tmp_path: Path) -> None:
+    from gi.repository import Gdk
+
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _open_rename(tab, "a.txt")
+        field = _rename_entry_field(window)
+        field.set_text("b.txt")
+
+        assert _press_key(field, Gdk.KEY_Escape)
+
+        assert not _rename_window(window).is_open
+        assert (tmp_path / "a.txt").exists()
+        assert not (tmp_path / "b.txt").exists()
+    finally:
+        _close(window)
+
+
+def test_a_second_request_raises_the_open_window_and_keeps_its_state(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("b", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _open_rename(tab, "a.txt")
+        _rename_entry_field(window).set_text("typed")
+
+        _open_rename(tab, "b.txt")
+
+        assert _rename_window(window).is_open
+        assert _rename_entry_field(window).get_text() == "typed"
+    finally:
+        _close(window)
+
+
+def test_the_window_keeps_its_target_across_a_navigation(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _open_rename(tab, "a.txt")
+        _rename_entry_field(window).set_text("b.txt")
+
+        assert tab.navigate(tmp_path / "sub")
+        assert _pump_until(lambda: tab.path == tmp_path / "sub")
+        # A tab switch must not change the target either.
+        window._open_tab(tmp_path)
+        _pump_seconds(0.2)
+
+        _rename_entry_field(window).emit("activate")
+
+        assert _pump_until(lambda: (tmp_path / "b.txt").exists())
+        assert not (tmp_path / "a.txt").exists()
+    finally:
+        _close(window)
+
+
+def test_the_listing_shows_the_new_name_without_a_rescan(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.core import Event, ScanState
+
+    (tmp_path / "a.txt").write_text("payload", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        states: list[object] = []
+        tab.model.subscribe(Event.SCAN_STATE, lambda state, _gen: states.append(state))
+        _open_rename(tab, "a.txt")
+        _rename_entry_field(window).set_text("b.txt")
+
+        _rename_entry_field(window).emit("activate")
+
+        assert _pump_until(lambda: "b.txt" in _entry_names(tab))
+        _pump_seconds(0.2)
+        assert _entry_names(tab) == ["b.txt"]
+        assert ScanState.SCANNING not in states
+        assert not _rename_window(window).is_open
+    finally:
+        _close(window)
+
+
+def test_the_rename_is_one_journal_row_and_no_operation_or_status_line(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _open_rename(tab, "a.txt")
+        _rename_entry_field(window).set_text("b.txt")
+
+        _rename_entry_field(window).emit("activate")
+
+        assert _pump_until(lambda: not _rename_window(window).is_open)
+        rows = [event for event in window._journal.events() if event.source == "files"]
+        assert len(rows) == 1
+        assert rows[0].message == "Переименовано: a.txt → b.txt"
+        assert window._operations.operations() == ()
+        assert _status_text(window) != "Переименовано: a.txt → b.txt"
+    finally:
+        _close(window)
+
+
+def test_a_rejected_name_keeps_the_text_and_says_why(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _open_rename(tab, "a.txt")
+
+        for typed, reason in (
+            ("", "Имя не может быть пустым"),
+            ("..", "Служебное имя"),
+            ("a/b", "«/»"),
+        ):
+            field = _rename_entry_field(window)
+            field.set_text(typed)
+            field.emit("activate")
+
+            assert _rename_window(window).is_open
+            assert reason in _rename_note(window)
+            assert _rename_entry_field(window).get_text() == typed
+            assert (tmp_path / "a.txt").exists()
+    finally:
+        _close(window)
+
+
+def test_an_occupied_name_is_refused_and_the_error_stays_in_the_window(
+    gtk_display, tmp_path: Path
+) -> None:
+    (tmp_path / "a.txt").write_text("source", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("target", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _open_rename(tab, "a.txt")
+        _rename_entry_field(window).set_text("b.txt")
+
+        _rename_entry_field(window).emit("activate")
+
+        assert _pump_until(lambda: "занято" in _rename_note(window))
+        assert _rename_window(window).is_open
+        assert _rename_entry_field(window).get_text() == "b.txt"
+        assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "source"
+        assert (tmp_path / "b.txt").read_text(encoding="utf-8") == "target"
+    finally:
+        _close(window)
+
+
+def test_the_window_waits_while_the_rename_runs(gtk_display, tmp_path: Path) -> None:
+    import threading
+
+    from volna.files.rename import RenameKind, RenameResult
+
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+    started = threading.Event()
+    release = threading.Event()
+
+    def renamer(target, directory, new_name):
+        started.set()
+        release.wait(5)
+        (directory / target.name).rename(directory / new_name)
+        return RenameResult(target, RenameKind.RENAMED, directory / new_name)
+
+    window = _main_window(tmp_path, renamer=renamer)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _open_rename(tab, "a.txt")
+        field = _rename_entry_field(window)
+        field.set_text("b.txt")
+        field.emit("activate")
+
+        assert started.wait(5)
+        _pump_seconds(0.1)
+        assert _rename_window(window).is_busy
+        assert not _rename_entry_field(window).get_sensitive()
+        assert _rename_note(window) == "Переименование…"
+
+        # A second request while the job runs must not open anything new.
+        _open_rename(tab, "a.txt")
+        assert _rename_window(window).is_open
+
+        release.set()
+        assert _pump_until(lambda: not _rename_window(window).is_open)
+        assert (tmp_path / "b.txt").exists()
+    finally:
+        release.set()
+        _close(window)
+
+
+def test_renaming_a_directory_moves_the_open_tabs_and_their_history(
+    gtk_display, tmp_path: Path
+) -> None:
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    (photos / "2026").mkdir()
+    (photos / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        # A tab inside the directory, and its history remembers the directory.
+        assert tab.navigate(photos)
+        assert _pump_until(lambda: tab.path == photos)
+        assert tab.navigate(photos / "2026")
+        assert _pump_until(lambda: tab.path == photos / "2026")
+
+        back = tab
+        back.navigate(tmp_path)
+        assert _pump_until(lambda: back.path == tmp_path)
+        _pump_seconds(0.2)
+
+        _open_rename(back, "photos")
+        _rename_entry_field(window).set_text("pictures")
+        _rename_entry_field(window).emit("activate")
+
+        assert _pump_until(lambda: (tmp_path / "pictures").exists())
+        assert _pump_until(lambda: back.path == tmp_path)
+        _pump_seconds(0.2)
+        assert [entry.name for entry in back.model.entries()] == ["pictures"]
+        # The history kept the trail and moved the path with the directory.
+        assert _pump_until(lambda: (tmp_path / "pictures" / "2026").is_dir())
+        assert _pump_until(
+            lambda: (
+                back._history.entries
+                == (
+                    tmp_path,
+                    tmp_path / "pictures",
+                    tmp_path / "pictures" / "2026",
+                    tmp_path,
+                )
+            )
+        )
+    finally:
+        _close(window)
+
+
+def test_renaming_a_directory_moves_the_bookmark_and_saves_it(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.bookmarks.store import MemoryBookmarkStore
+
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    store = MemoryBookmarkStore()
+
+    window = _main_window(tmp_path, bookmark_store=store)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        window._bookmarks.toggle(photos)
+        _pump_seconds(0.1)
+        assert [bookmark.path for bookmark in store.saved] == [photos]
+
+        _open_rename(tab, "photos")
+        _rename_entry_field(window).set_text("pictures")
+        _rename_entry_field(window).emit("activate")
+
+        assert _pump_until(lambda: (tmp_path / "pictures").exists())
+        assert _pump_until(
+            lambda: (
+                [bookmark.path for bookmark in store.saved] == [tmp_path / "pictures"]
+            )
+        )
+        assert store.saved[0].label == "photos"
+    finally:
+        _close(window)
+
+
+def test_a_rename_keeps_the_object_selected(gtk_display, tmp_path: Path) -> None:
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _select_items(tab, "a.txt")
+        _open_rename(tab, "a.txt")
+        _rename_entry_field(window).set_text("b.txt")
+        _rename_entry_field(window).emit("activate")
+
+        assert _pump_until(lambda: not _rename_window(window).is_open)
+        assert tab.selected_paths == frozenset({str(tmp_path / "b.txt")})
+    finally:
+        _close(window)
+
+
+def test_the_rename_item_and_window_work_in_all_three_view_modes(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.display import ViewMode
+
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        for mode in (ViewMode.DETAILS, ViewMode.ICONS, ViewMode.COLUMNS):
+            tab.update_view_settings(view_mode=mode)
+            _pump_seconds(0.2)
+            assert tab._settings.view_mode is mode
+            _open_rename(tab, "a.txt")
+            assert _rename_window(window).is_open, mode
+            assert _rename_entry_field(window).get_text() == "a.txt", mode
+            _rename_window(window).cancel()
+            _pump_seconds(0.1)
+    finally:
+        _close(window)
+
+
+def test_a_failed_rename_keeps_the_window_and_writes_an_error_row(
+    gtk_display, tmp_path: Path
+) -> None:
+    """The object vanished while the window was open: nothing changes, and the
+    window keeps the typed name while the journal explains the failure."""
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _open_rename(tab, "a.txt")
+        field = _rename_entry_field(window)
+        field.set_text("b.txt")
+        (tmp_path / "a.txt").unlink()
+
+        field.emit("activate")
+
+        assert _pump_until(lambda: "исчез" in _rename_note(window))
+        assert _rename_window(window).is_open
+        assert _rename_entry_field(window).get_text() == "b.txt"
+        assert not (tmp_path / "b.txt").exists()
+        rows = [event for event in window._journal.events() if event.source == "files"]
+        assert len(rows) == 1
+        assert rows[0].level == "error"
+        assert rows[0].message == "Не удалось переименовать: a.txt → b.txt"
+        assert rows[0].detail
+    finally:
+        _close(window)
+
+
+def test_an_error_from_the_backend_is_shown_and_journalled(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.files.rename import RenameKind, RenameResult, RenameTarget
+
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    def renamer(target, _directory, _new_name):
+        return RenameResult(
+            RenameTarget(target.path, target.name, False),
+            RenameKind.FAILED,
+            error="Каталог доступен только для чтения",
+            detail="EACCES: Permission denied",
+        )
+
+    window = _main_window(tmp_path, renamer=renamer)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _open_rename(tab, "a.txt")
+        field = _rename_entry_field(window)
+        field.set_text("b.txt")
+        field.emit("activate")
+
+        assert _pump_until(lambda: "только для чтения" in _rename_note(window))
+        assert _rename_window(window).is_open
+        rows = [event for event in window._journal.events() if event.source == "files"]
+        assert len(rows) == 1
+        assert rows[0].detail == "EACCES: Permission denied"
+        assert (tmp_path / "a.txt").exists()
+    finally:
+        _close(window)
+
+
+def test_the_row_menu_does_not_change_the_selection(
+    gtk_display, tmp_path: Path
+) -> None:
+    for name in ("a.txt", "b.txt"):
+        (tmp_path / name).write_text(name, encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _select_items(tab, "b.txt")
+
+        assert tab._on_item_context(_entry_item(tab, "a.txt"), 10.0, 10.0)
+        _item_menu_button(tab, "Переименовать…").emit("clicked")
+        _pump_seconds(0.1)
+
+        assert tab.selected_paths == frozenset({str(tmp_path / "b.txt")})
+        assert _rename_entry_field(window).get_text() == "a.txt"
+    finally:
+        _close(window)
+
+
+def test_renaming_a_directory_moves_a_hidden_tab_inside_it(
+    gtk_display, tmp_path: Path
+) -> None:
+    """Every open tab is updated, not only the active one."""
+    photos = tmp_path / "photos"
+    (photos / "2026").mkdir(parents=True)
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        inside = _ready_tab(window)
+        assert inside.navigate(photos / "2026")
+        assert _pump_until(lambda: inside.path == photos / "2026")
+
+        # The rename happens from a tab that shows the parent directory.
+        parent = window._open_tab(tmp_path)
+        assert _pump_until(lambda: parent.path == tmp_path)
+        _pump_seconds(0.2)
+        assert window._active_tab is parent
+
+        _open_rename(parent, "photos")
+        _rename_entry_field(window).set_text("pictures")
+        _rename_entry_field(window).emit("activate")
+
+        assert _pump_until(lambda: inside.path == tmp_path / "pictures" / "2026")
+    finally:
+        _close(window)
+
+
+def test_losing_focus_neither_applies_nor_cancels_the_rename(
+    gtk_display, tmp_path: Path
+) -> None:
+    """The window is modeless: the user may go back to the main window."""
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _open_rename(tab, "a.txt")
+        _rename_entry_field(window).set_text("b.txt")
+
+        # The main window takes the focus back; nothing about the rename may
+        # change because of that.
+        window.present()
+        _pump_seconds(0.3)
+
+        assert _rename_window(window).is_open
+        assert _rename_entry_field(window).get_text() == "b.txt"
+        assert (tmp_path / "a.txt").exists()
+        assert not (tmp_path / "b.txt").exists()
+        assert not [
+            event for event in window._journal.events() if event.source == "files"
+        ]
+    finally:
+        _close(window)

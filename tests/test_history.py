@@ -173,3 +173,43 @@ def test_recent_visits_keep_the_latest_index_of_a_revisited_directory() -> None:
 
 def test_recent_visits_of_an_empty_history() -> None:
     assert recent_visits(()) == ()
+
+
+def test_a_renamed_directory_keeps_the_trail_and_moves_the_paths() -> None:
+    history = NavigationHistory(Path("/work"))
+    history.visit(Path("/work/photos/2026"))
+    history.visit(Path("/work/photos/2026/june"))
+    history.back()
+
+    assert history.rewrite_prefix(Path("/work/photos"), Path("/work/pictures"))
+
+    assert history.entries == (
+        Path("/work"),
+        Path("/work/pictures/2026"),
+        Path("/work/pictures/2026/june"),
+    )
+    assert history.current == Path("/work/pictures/2026")
+    # The forward branch is the user's trail too: it must survive the rename.
+    assert history.can_forward
+    assert history.forward() == Path("/work/pictures/2026/june")
+
+
+def test_a_prefix_rename_touches_only_paths_inside_the_directory() -> None:
+    history = NavigationHistory(Path("/work"))
+    history.visit(Path("/workshop"))
+    history.visit(Path("/work/photos"))
+
+    assert history.rewrite_prefix(Path("/work/photos"), Path("/work/new"))
+
+    assert history.entries == (
+        Path("/work"),
+        Path("/workshop"),
+        Path("/work/new"),
+    )
+
+
+def test_rewriting_a_prefix_that_is_not_visited_changes_nothing() -> None:
+    history = NavigationHistory(Path("/a"))
+
+    assert not history.rewrite_prefix(Path("/elsewhere"), Path("/other"))
+    assert history.entries == (Path("/a"),)

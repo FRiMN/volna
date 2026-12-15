@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..naming import tab_title
+from ..rebasing import rebase_path
 from ..trash import is_trash_location
 
 MAX_LABEL_LENGTH = 128
@@ -180,3 +181,35 @@ class BookmarkBook:
         self._items.remove(existing)
 
         return existing
+
+    def rewrite_prefix(self, old: Path, new: Path) -> int:
+        """Move the bookmarks at or under ``old`` to ``new``; returns how many.
+
+        A renamed directory keeps the label the user gave the bookmark: it is
+        the path that moved, not the name the user chose. Paths stay unique,
+        so a bookmark that lands on one already kept is dropped instead of
+        duplicating the row (design/decisions/files/rename.md).
+        """
+        if old == new:
+            return 0
+
+        items: list[Bookmark] = []
+        seen: set[Path] = set()
+        changed = 0
+        for bookmark in self._items:
+            moved = rebase_path(bookmark.path, old, new)
+            if moved is None:
+                moved = bookmark.path
+            if moved != bookmark.path:
+                changed += 1
+            if moved in seen:
+                continue
+            seen.add(moved)
+            items.append(
+                bookmark if moved == bookmark.path else Bookmark(moved, bookmark.label)
+            )
+
+        if changed:
+            self._items = items
+
+        return changed

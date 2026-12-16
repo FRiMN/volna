@@ -182,6 +182,8 @@ class ViewPanel:
     def _on_show(self, *_args: object) -> None:
         # The tooltip would hang over the open panel (same as the main menu).
         self._button.set_tooltip_text(None)
+        if self._presets is not None:
+            self._presets.reset_expanded()
         self.sync()
 
     def _on_closed(self, *_args: object) -> None:

@@ -156,9 +156,28 @@ def _section(window: object) -> object:
 
 
 def _binding_text(window: object) -> str:
-    labels = _by_class(_section(window).widget(), "volna-preset-binding")
+    labels = _by_class(_section(window).widget(), "volna-preset-binding-text")
     assert labels and labels[0].get_visible()
     return labels[0].get_text()
+
+
+def _binding_toggle(window: object):
+    buttons = _by_class(_section(window).widget(), "volna-preset-binding")
+    assert len(buttons) == 1
+    return buttons[0]
+
+
+def _binding_actions_visible(window: object) -> bool:
+    boxes = _by_class(_section(window).widget(), "volna-preset-binding-actions")
+    return bool(boxes and boxes[0].get_visible())
+
+
+def _expand_binding(window: object) -> None:
+    if _binding_actions_visible(window):
+        return
+    _binding_toggle(window).emit("clicked")
+    _pump(0.03)
+    assert _binding_actions_visible(window)
 
 
 def _binding_buttons(window: object) -> list[object]:
@@ -192,6 +211,7 @@ def _binding_labels(window: object) -> list[str]:
 
 
 def _click_binding(window: object, label: str) -> None:
+    _expand_binding(window)
     _binding_button(window, label).emit("clicked")
     _pump(0.05)
 
@@ -328,6 +348,7 @@ def test_broken_rule_ends_the_temporary_view_and_reports_it(
     assert not window._active_tab.is_temporary
     _open_panel(window)
     assert "пресет не найден" in (_binding_text(window) or "")
+    _expand_binding(window)
     assert any(label.startswith("Закрепить") for label in _binding_labels(window))
     assert "Снять привязку" not in _binding_labels(window)
 
@@ -462,6 +483,9 @@ def test_binding_action_binds_the_active_preset_and_shows_the_row(
     window = window_factory(paths["p"], folders=folders, settings=P0.settings)
     _open_panel(window)
     assert _binding_text(window) == "Вид папки: не задан"
+    assert not _binding_actions_visible(window)
+    assert _binding_labels(window) == []
+    _expand_binding(window)
     assert _binding_labels(window) == ["Привязать папку к пресету"]
     bind = _binding_button(window, "Привязать папку к пресету")
     assert P0.name in (bind.get_tooltip_text() or "")
@@ -496,6 +520,33 @@ def test_binding_in_an_unbound_folder_starts_a_temporary_layer(
     _assert_preset(window, P0)
 
 
+def test_binding_actions_collapse_and_reset_when_the_panel_reopens(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    window = window_factory(
+        paths["p"],
+        folders=MemoryFolderPresetsStore(),
+        settings=P0.settings,
+    )
+    _open_panel(window)
+    assert not _binding_actions_visible(window)
+
+    _expand_binding(window)
+    assert _binding_labels(window) == ["Привязать папку к пресету"]
+
+    _binding_toggle(window).emit("clicked")
+    _pump(0.03)
+    assert not _binding_actions_visible(window)
+
+    _expand_binding(window)
+    window._view_panel.close()
+    _pump(0.03)
+    _open_panel(window)
+    assert not _binding_actions_visible(window)
+    assert _binding_labels(window) == []
+
+
 def test_inherited_binding_can_be_overridden_and_unbound(
     window_factory, tmp_path: Path
 ) -> None:
@@ -510,6 +561,7 @@ def test_inherited_binding_can_be_overridden_and_unbound(
 
     origin = normalize_path(paths["a"])
     assert _binding_text(window) == f"Наследуется от {origin}: «{P1.name}» · временно"
+    _expand_binding(window)
     assert _binding_labels(window) == [f"Закрепить «{P1.name}» для этой папки"]
 
     _click_binding(window, f"Закрепить «{P1.name}» для этой папки")
@@ -561,6 +613,7 @@ def test_without_an_active_preset_binding_is_disabled_with_an_explanation(
     _open_panel(window)
     _make_manual(window, zoom=77)
     _open_panel(window)
+    _expand_binding(window)
 
     button = _binding_button(window, "Привязать папку к пресету")
     assert not button.get_sensitive()
@@ -583,6 +636,7 @@ def test_manual_view_does_not_replace_an_existing_binding(
     _assert_preset(window, P1)
     _make_manual(window, zoom=77)
     _open_panel(window)
+    _expand_binding(window)
 
     replace = _binding_button(window, "Заменить привязку")
     assert not replace.get_sensitive()
@@ -609,6 +663,8 @@ def test_binding_actions_are_unavailable_in_the_trash(
 
     assert _binding_text(window) == "Вид папки: недоступно в корзине"
     assert _binding_labels(window) == []
+    assert not _binding_toggle(window).get_sensitive()
+    assert not _binding_actions_visible(window)
 
 
 def test_rename_keeps_the_binding_and_updates_the_row(

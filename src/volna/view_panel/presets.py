@@ -136,12 +136,13 @@ class PresetsSection:
         self._save.set_child(icon("save", px(16)))
         self._save.connect("clicked", lambda _b: self._actions.open_save_dialog())
 
-        self._binding = Gtk.Label()
+        self._binding = Gtk.Button()
         self._binding.add_css_class("volna-preset-binding")
-        self._binding.set_halign(Gtk.Align.START)
-        self._binding.set_xalign(0)
-        self._binding.set_wrap(True)
-        self._binding.set_visible(True)
+        self._binding.add_css_class("volna-preset-binding-toggle")
+        self._binding.set_halign(Gtk.Align.FILL)
+        self._binding.set_hexpand(True)
+        self._binding.connect("clicked", self._on_binding_toggled)
+        self._binding_expanded = False
 
         self._binding_actions = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
@@ -212,21 +213,58 @@ class PresetsSection:
         self._rebuild_rows(active)
         self._sync_binding(self._actions.binding_view())
 
+    def reset_expanded(self) -> None:
+        self._binding_expanded = False
+
+    def _on_binding_toggled(self, _button: Gtk.Button) -> None:
+        self._binding_expanded = not self._binding_expanded
+        self._sync_binding(self._actions.binding_view())
+
     def _sync_binding(self, view: BindingView) -> None:
         """Show the folder rule, its state and the explicit actions."""
         hint = self._return_hint(view)
         text = self._binding_text(view)
-        self._binding.set_text(text)
+        interactive = not view.trash and view.state != "unavailable"
+        self._binding.set_sensitive(interactive)
+        if not interactive:
+            self._binding_expanded = False
+        self._binding.set_child(self._binding_content(text, interactive))
         self._binding.set_visible(True)
         self._binding.remove_css_class("is-warning")
         if view.state == "broken":
             self._binding.add_css_class("is-warning")
         self._binding.set_tooltip_text(hint)
+        action_label = (
+            "Скрыть действия привязки"
+            if self._binding_expanded
+            else "Показать действия привязки"
+        )
         self._binding.update_property(
             [Gtk.AccessibleProperty.DESCRIPTION],
             [hint or text],
         )
+        self._binding.update_property(
+            [Gtk.AccessibleProperty.LABEL],
+            [f"{text}. {action_label}"] if interactive else [text],
+        )
         self._rebuild_binding_actions(view)
+
+    def _binding_content(self, text: str, interactive: bool) -> Gtk.Widget:
+        content = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=px(6),
+        )
+        label = Gtk.Label(label=text)
+        label.add_css_class("volna-preset-binding-text")
+        label.set_halign(Gtk.Align.START)
+        label.set_xalign(0)
+        label.set_hexpand(True)
+        label.set_wrap(True)
+        content.append(label)
+        if interactive:
+            arrow = "up" if self._binding_expanded else "down"
+            content.append(icon(arrow, px(14), dim=True))
+        return content
 
     @staticmethod
     def _return_hint(view: BindingView) -> str | None:
@@ -264,6 +302,9 @@ class PresetsSection:
             child = following
 
         if view.trash or view.state == "unavailable":
+            self._binding_actions.set_visible(False)
+            return
+        if not self._binding_expanded:
             self._binding_actions.set_visible(False)
             return
 

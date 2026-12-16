@@ -983,7 +983,7 @@ popover.volna-menu > contents {
 /* The rubber band: a drag on empty space paints this rectangle over the
    listing and selects what it covers. A tinted fill keeps the items under it
    readable while the pointer moves. */
-.volna-band {
+.volna-rubber-band {
   background-color: alpha(@volna_accent, 0.16);
   border: 1px solid @volna_accent;
 }

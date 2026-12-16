@@ -22,7 +22,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 
-from gi.repository import Gtk  # noqa: E402
+from gi.repository import Gtk, Pango  # noqa: E402
 
 from ..display.folder_presets import single_line_path  # noqa: E402
 from ..display.presets import Preset  # noqa: E402
@@ -349,12 +349,23 @@ class PresetsSection:
         *,
         enabled: bool,
     ) -> Gtk.Button:
-        button = Gtk.Button(label=label)
-        self._wrap_button_label(button)
+        button = Gtk.Button()
         button.add_css_class("volna-preset-binding-action")
         button.set_halign(Gtk.Align.FILL)
         button.set_hexpand(True)
         button.set_sensitive(enabled)
+        button.update_property([Gtk.AccessibleProperty.LABEL], [label])
+        content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
+        content.set_halign(Gtk.Align.CENTER)
+        content.set_valign(Gtk.Align.CENTER)
+        content.append(icon("pin", px(14)))
+        text = Gtk.Label(label=label)
+        text.add_css_class("volna-preset-binding-label")
+        text.set_wrap(True)
+        text.set_justify(Gtk.Justification.CENTER)
+        self._underline_label(text)
+        content.append(text)
+        button.set_child(content)
         if not enabled:
             button.set_tooltip_text(MANUAL_BIND_HINT)
         button.connect("clicked", lambda _b: callback())
@@ -384,8 +395,16 @@ class PresetsSection:
     def _wrap_button_label(button: Gtk.Button) -> None:
         child = button.get_child()
         if isinstance(child, Gtk.Label):
+            child.add_css_class("volna-preset-binding-label")
             child.set_wrap(True)
             child.set_xalign(0)
+            PresetsSection._underline_label(child)
+
+    @staticmethod
+    def _underline_label(label: Gtk.Label) -> None:
+        attributes = Pango.AttrList()
+        attributes.insert(Pango.attr_underline_new(Pango.Underline.SINGLE))
+        label.set_attributes(attributes)
 
     # -- construction -----------------------------------------------------
 

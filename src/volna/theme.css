@@ -1941,6 +1941,10 @@ popover.volna-view-popover > contents > scrolledwindow {
   font-size: 0.8571em;
 }
 
+.volna-preset-binding-label {
+  text-decoration: underline;
+}
+
 .volna-preset-binding-action:hover,
 .volna-preset-binding-action:focus-visible {
   background-color: @volna_hover;
@@ -1962,6 +1966,7 @@ popover.volna-view-popover > contents > scrolledwindow {
   box-shadow: none;
   color: @volna_accent_text_hover;
   font-size: 0.8571em;
+  text-decoration: underline;
 }
 
 .volna-preset-binding-link:hover,

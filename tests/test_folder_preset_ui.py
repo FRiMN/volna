@@ -169,15 +169,26 @@ def _binding_buttons(window: object) -> list[object]:
     ]
 
 
+def _binding_button_text(button: object) -> str:
+    label = button.get_label()
+    if label:
+        return label
+    for widget in _walk(button):
+        getter = getattr(widget, "get_text", None)
+        if getter is not None:
+            return getter()
+    return ""
+
+
 def _binding_button(window: object, label: str):
     for button in _binding_buttons(window):
-        if button.get_label() == label:
+        if _binding_button_text(button) == label:
             return button
     raise AssertionError(f"binding action {label!r} not found")
 
 
 def _binding_labels(window: object) -> list[str]:
-    return [button.get_label() for button in _binding_buttons(window)]
+    return [_binding_button_text(button) for button in _binding_buttons(window)]
 
 
 def _click_binding(window: object, label: str) -> None:
@@ -452,6 +463,8 @@ def test_binding_action_binds_the_active_preset_and_shows_the_row(
     _open_panel(window)
     assert _binding_text(window) == "Вид папки: не задан"
     assert _binding_labels(window) == [f"Привязать папку к пресету «{P0.name}»"]
+    bind = _binding_button(window, f"Привязать папку к пресету «{P0.name}»")
+    assert _by_class(bind, "volna-icon-on-light"), "bind action keeps the pin glyph"
 
     _click_binding(window, f"Привязать папку к пресету «{P0.name}»")
 

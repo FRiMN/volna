@@ -155,29 +155,33 @@ def _section(window: object) -> object:
     return window._view_panel.presets
 
 
-def _binding_text(window: object) -> str | None:
+def _binding_text(window: object) -> str:
     labels = _by_class(_section(window).widget(), "volna-preset-binding")
-    if not labels or not labels[0].get_visible():
-        return None
+    assert labels and labels[0].get_visible()
     return labels[0].get_text()
 
 
-def _pin_item(window: object, label: str):
-    for button in _by_class(_section(window).widget(), "volna-preset-pin-item"):
-        if button.get_label() == label:
-            return button
-    raise AssertionError(f"pin item {label!r} not found")
-
-
-def _pin_items(window: object) -> list[str]:
+def _binding_buttons(window: object) -> list[object]:
+    section = _section(window).widget()
     return [
-        button.get_label()
-        for button in _by_class(_section(window).widget(), "volna-preset-pin-item")
+        *_by_class(section, "volna-preset-binding-action"),
+        *_by_class(section, "volna-preset-binding-link"),
     ]
 
 
-def _click_pin_item(window: object, label: str) -> None:
-    _pin_item(window, label).emit("clicked")
+def _binding_button(window: object, label: str):
+    for button in _binding_buttons(window):
+        if button.get_label() == label:
+            return button
+    raise AssertionError(f"binding action {label!r} not found")
+
+
+def _binding_labels(window: object) -> list[str]:
+    return [button.get_label() for button in _binding_buttons(window)]
+
+
+def _click_binding(window: object, label: str) -> None:
+    _binding_button(window, label).emit("clicked")
     _pump(0.05)
 
 
@@ -313,7 +317,8 @@ def test_broken_rule_ends_the_temporary_view_and_reports_it(
     assert not window._active_tab.is_temporary
     _open_panel(window)
     assert "пресет не найден" in (_binding_text(window) or "")
-    assert "пресет не найден" in _section(window)._pin.get_tooltip_text()
+    assert any(label.startswith("Закрепить") for label in _binding_labels(window))
+    assert "Снять привязку" not in _binding_labels(window)
 
 
 def test_new_tab_inherits_the_base_not_the_temporary_view(
@@ -435,26 +440,27 @@ def test_startup_closed_and_reopened_in_a_bound_folder_keeps_the_base(
         _close(second)
 
 
-# -- pin, binding row and binding changes -----------------------------------
+# -- binding row, actions and binding changes -------------------------------
 
 
-def test_pin_binds_the_active_preset_and_shows_the_binding_row(
+def test_binding_action_binds_the_active_preset_and_shows_the_row(
     window_factory, tmp_path: Path
 ) -> None:
     paths = _tree(tmp_path)
     folders = MemoryFolderPresetsStore()
     window = window_factory(paths["p"], folders=folders, settings=P0.settings)
     _open_panel(window)
-    assert _binding_text(window) is None
-    assert _pin_items(window) == ["Привязать текущий пресет"]
+    assert _binding_text(window) == "Вид папки: не задан"
+    assert _binding_labels(window) == [f"Привязать папку к пресету «{P0.name}»"]
 
-    _click_pin_item(window, "Привязать текущий пресет")
+    _click_binding(window, f"Привязать папку к пресету «{P0.name}»")
 
     assert _binding_text(window) == f"Папка и вложенные: «{P0.name}» · временно"
     assert folders.saved == (FolderBinding(normalize_path(paths["p"]), P0.id),)
     assert window._view_panel.popover.get_visible()
     status = _by_class(window, "volna-status")[0].get_text()
     assert "привязана" in status
+    assert _binding_labels(window) == ["Снять привязку"]
     assert "При выходе вернётся: «По умолчанию»" in (
         _by_class(_section(window).widget(), "volna-preset-binding")[
             0
@@ -469,7 +475,7 @@ def test_binding_in_an_unbound_folder_starts_a_temporary_layer(
     folders = MemoryFolderPresetsStore()
     window = window_factory(paths["p"], folders=folders, settings=P0.settings)
     _open_panel(window)
-    _click_pin_item(window, "Привязать текущий пресет")
+    _click_binding(window, f"Привязать папку к пресету «{P0.name}»")
     assert window._active_tab.is_temporary
 
     _make_manual(window, zoom=80)
@@ -491,9 +497,9 @@ def test_inherited_binding_can_be_overridden_and_unbound(
 
     origin = normalize_path(paths["a"])
     assert _binding_text(window) == f"Наследуется от {origin}: «{P1.name}» · временно"
-    assert _pin_items(window) == ["Привязать текущий пресет"]
+    assert _binding_labels(window) == [f"Закрепить «{P1.name}» для этой папки"]
 
-    _click_pin_item(window, "Привязать текущий пресет")
+    _click_binding(window, f"Закрепить «{P1.name}» для этой папки")
     assert folders.saved is not None
     assert any(
         binding.path == normalize_path(paths["ab"]) and binding.preset_id == P1.id
@@ -501,7 +507,7 @@ def test_inherited_binding_can_be_overridden_and_unbound(
     )
     assert _binding_text(window) == f"Папка и вложенные: «{P1.name}» · временно"
 
-    _click_pin_item(window, "Снять привязку")
+    _click_binding(window, "Снять привязку")
     assert _binding_text(window) == f"Наследуется от {origin}: «{P1.name}» · временно"
     _navigate(window, paths["x"])
     _assert_preset(window, P2)
@@ -521,7 +527,7 @@ def test_unbinding_the_active_rule_recalculates_immediately(
     _navigate(window, paths["ab"])
     _assert_preset(window, P2)
     _open_panel(window)
-    _click_pin_item(window, "Снять привязку")
+    _click_binding(window, "Снять привязку")
 
     _assert_preset(window, P1)
     assert _binding_text(window) == (
@@ -529,7 +535,7 @@ def test_unbinding_the_active_rule_recalculates_immediately(
     )
 
     _navigate(window, paths["a"])
-    _click_pin_item(window, "Снять привязку")
+    _click_binding(window, "Снять привязку")
     _assert_preset(window, P0)
     assert not window._active_tab.is_temporary
 
@@ -543,7 +549,7 @@ def test_without_an_active_preset_binding_is_disabled_with_an_explanation(
     _make_manual(window, zoom=77)
     _open_panel(window)
 
-    button = _pin_item(window, "Привязать текущий пресет")
+    button = _binding_button(window, "Привязать папку")
     assert not button.get_sensitive()
     hints = [
         label.get_text()
@@ -568,9 +574,9 @@ def test_manual_view_does_not_replace_an_existing_binding(
     _make_manual(window, zoom=77)
     _open_panel(window)
 
-    replace = _pin_item(window, "Заменить привязку")
+    replace = _binding_button(window, "Заменить привязку")
     assert not replace.get_sensitive()
-    assert _pin_item(window, "Снять привязку").get_sensitive()
+    assert _binding_button(window, "Снять привязку").get_sensitive()
     assert window._presets.folder_book.bindings == (
         FolderBinding(normalize_path(paths["a"]), P1.id),
     )
@@ -581,7 +587,9 @@ def test_manual_view_does_not_replace_an_existing_binding(
     )
 
 
-def test_pin_is_unavailable_in_the_trash(window_factory, tmp_path: Path) -> None:
+def test_binding_actions_are_unavailable_in_the_trash(
+    window_factory, tmp_path: Path
+) -> None:
     paths = _tree(tmp_path)
     window = window_factory(paths["p"], folders=MemoryFolderPresetsStore())
     _open_panel(window)
@@ -589,9 +597,8 @@ def test_pin_is_unavailable_in_the_trash(window_factory, tmp_path: Path) -> None
     _pump(0.05)
     window._view_panel.sync()
 
-    pin = _section(window)._pin
-    assert not pin.get_sensitive()
-    assert "корзине" in pin.get_tooltip_text()
+    assert _binding_text(window) == "Вид папки: недоступно в корзине"
+    assert _binding_labels(window) == []
 
 
 def test_rename_keeps_the_binding_and_updates_the_row(
@@ -735,7 +742,7 @@ def test_settings_folders_page_lists_and_removes_rules(
     _pump(0.05)
     assert not _by_class(settings, "volna-folder-rule-path")
     assert folders.saved == ()
-    assert _binding_text(window) is None
+    assert _binding_text(window) == "Вид папки: не задан"
     _assert_preset(window, P0)
 
 
@@ -747,7 +754,7 @@ def test_settings_folders_page_shows_empty_state_and_stays_in_sync(
         paths["a"], folders=MemoryFolderPresetsStore(), settings=P0.settings
     )
     _open_panel(window)
-    _click_pin_item(window, "Привязать текущий пресет")
+    _click_binding(window, f"Привязать папку к пресету «{P0.name}»")
     window._view_panel.close()
     _pump(0.03)
     window._open_settings()
@@ -759,13 +766,14 @@ def test_settings_folders_page_shows_empty_state_and_stays_in_sync(
         label.get_text() for label in _by_class(settings, "volna-folders-add-hint")
     ]
     assert hints == [
-        "Добавить привязку можно в панели «Вид»: нажмите пин рядом с полем пресета."
+        "Добавить привязку можно в панели «Вид»: выберите пресет "
+        "и нажмите «Привязать папку»."
     ]
     assert hints[0] in [
         label.get_text() for label in _by_class(settings, "volna-settings-hint")
     ]
 
-    _click_pin_item(window, "Снять привязку")
+    _click_binding(window, "Снять привязку")
     _pump(0.05)
     assert settings._folders_empty.get_visible()
     assert not _by_class(settings, "volna-folder-rule")
@@ -891,7 +899,7 @@ def test_binding_write_failure_keeps_the_rule_in_memory_and_says_not_saved(
     folders = _ReadOnlyFolderStore()
     window = window_factory(paths["p"], folders=folders, settings=P0.settings)
     _open_panel(window)
-    _click_pin_item(window, "Привязать текущий пресет")
+    _click_binding(window, f"Привязать папку к пресету «{P0.name}»")
 
     assert folders.save_calls == 1
     assert window._presets.folder_book.bindings == (

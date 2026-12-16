@@ -1915,79 +1915,71 @@ popover.volna-view-popover > contents > scrolledwindow {
   color: @volna_text_primary;
 }
 
-.volna-preset-pin > button {
-  min-width: 2em;
-  min-height: 2em;
-  padding: 0;
-  background-color: @volna_bg_field;
-  background-image: none;
-  border: 1px solid @volna_line;
-  border-radius: 4px;
-  box-shadow: none;
-  color: @volna_text_secondary;
-}
-
-.volna-preset-pin > button:hover {
-  background-color: @volna_hover;
-  color: @volna_text_primary;
-}
-
-.volna-preset-pin > button:checked,
-.volna-preset-pin > button:focus-visible {
-  border-color: @volna_accent;
-}
-
-.volna-preset-pin button contents {
-  background-color: transparent;
-  background-image: none;
-}
-
-.volna-preset-pin > button:disabled {
-  color: @volna_text_muted;
-}
-
 .volna-preset-binding {
   color: @volna_text_secondary;
   font-size: 0.8571em;
   margin-bottom: 0.2857em;
 }
 
-popover.volna-preset-pin-popover {
-  background: transparent;
-  border: none;
-  box-shadow: none;
+.volna-preset-binding.is-warning {
+  color: @volna_warning_text;
 }
 
-popover.volna-preset-pin-popover > contents {
+.volna-preset-binding-actions {
+  margin-bottom: 0.2857em;
+}
+
+.volna-preset-binding-action {
+  min-height: 2em;
+  padding: 0.1429em 0.5714em;
   background-color: @volna_bg_field;
-  border: 1px solid @volna_line_hover;
-  border-radius: 6px;
-  padding: 0.2857em;
-  min-width: 13em;
+  background-image: none;
+  border: 1px solid @volna_line;
+  border-radius: 4px;
+  box-shadow: none;
+  color: @volna_accent_text_hover;
+  font-size: 0.8571em;
 }
 
-.volna-preset-pin-menu {
-  background: transparent;
+.volna-preset-binding-action:hover,
+.volna-preset-binding-action:focus-visible {
+  background-color: @volna_hover;
+  border-color: @volna_line_hover;
+  color: @volna_accent_text_hover;
 }
 
-.volna-preset-pin-item {
-  min-height: 1.7143em;
-  padding: 0 0.4286em;
+.volna-preset-binding-action:disabled {
+  color: @volna_text_muted;
+}
+
+.volna-preset-binding-link {
+  min-height: 0;
+  padding: 0;
   background: transparent;
   background-image: none;
   border: none;
-  border-radius: 4px;
+  border-radius: 0;
   box-shadow: none;
+  color: @volna_accent_text_hover;
+  font-size: 0.8571em;
+}
+
+.volna-preset-binding-link:hover,
+.volna-preset-binding-link:focus-visible {
   color: @volna_text_primary;
-  font-size: 1em;
+  text-decoration: underline;
 }
 
-.volna-preset-pin-item:hover,
-.volna-preset-pin-item:focus-visible {
-  background-color: @volna_hover;
+.volna-preset-binding-link.is-danger {
+  color: @volna_text_secondary;
 }
 
-.volna-preset-pin-item:disabled {
+.volna-preset-binding-link.is-danger:hover,
+.volna-preset-binding-link.is-danger:focus-visible {
+  color: @volna_error;
+}
+
+.volna-preset-binding-link:disabled {
   color: @volna_text_muted;
 }
 

@@ -50,11 +50,13 @@ class BindingView:
 
     state: str = "unavailable"  # unavailable | none | own | inherited | broken
     preset_name: str | None = None
+    preset_id: str | None = None
     origin: str | None = None
     own: bool = False
     temporary: bool = False
     base_preset_name: str | None = None
     active_preset_name: str | None = None
+    active_preset_id: str | None = None
     trash: bool = False
 
 
@@ -139,30 +141,23 @@ class PresetsSection:
         self._binding.set_halign(Gtk.Align.START)
         self._binding.set_xalign(0)
         self._binding.set_wrap(True)
-        self._binding.set_visible(False)
+        self._binding.set_visible(True)
 
-        self._pin = Gtk.MenuButton()
-        self._pin.add_css_class("volna-preset-pin")
-        self._pin.set_valign(Gtk.Align.CENTER)
-        self._pin.set_child(icon("pin", px(16)))
-        self._pin_popover = Gtk.Popover()
-        self._pin_popover.add_css_class("volna-preset-pin-popover")
-        self._pin_popover.set_has_arrow(False)
-        self._pin_popover.set_halign(Gtk.Align.START)
-        self._pin_popover.set_offset(0, px(4))
-        self._pin_menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
-        self._pin_menu.add_css_class("volna-preset-pin-menu")
-        self._pin_popover.set_child(self._pin_menu)
-        self._pin_popover.connect("show", self._on_pin_show)
-        self._pin.set_popover(self._pin_popover)
+        self._binding_actions = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=px(3),
+        )
+        self._binding_actions.add_css_class("volna-preset-binding-actions")
+        self._binding_actions.set_halign(Gtk.Align.FILL)
+        self._binding_actions.set_visible(False)
 
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(4))
         row.add_css_class("volna-preset-row")
         row.append(self._select)
         row.append(self._save)
-        row.append(self._pin)
         self._body.append(row)
         self._body.append(self._binding)
+        self._body.append(self._binding_actions)
 
     # -- public surface ---------------------------------------------------
 
@@ -218,46 +213,20 @@ class PresetsSection:
         self._sync_binding(self._actions.binding_view())
 
     def _sync_binding(self, view: BindingView) -> None:
-        """Show the folder rule state, pin state and return-to-base hint."""
-        state_label = self._pin_state_label(view)
-        self._pin.update_property([Gtk.AccessibleProperty.LABEL], [state_label])
-        self._pin.set_sensitive(not view.trash and view.state != "unavailable")
-
+        """Show the folder rule, its state and the explicit actions."""
         hint = self._return_hint(view)
-        tooltip = state_label if hint is None else f"{state_label}. {hint}"
-        self._pin.set_tooltip_text(tooltip)
-        self._pin.update_property(
-            [Gtk.AccessibleProperty.DESCRIPTION],
-            [hint or state_label],
-        )
-
         text = self._binding_text(view)
         self._binding.set_text(text)
-        self._binding.set_visible(bool(text))
-        self._binding.set_tooltip_text(hint)
-        if not self._pin_popover.get_visible():
-            self._rebuild_pin_menu(view)
-
-    @staticmethod
-    def _pin_state_label(view: BindingView) -> str:
-        if view.trash:
-            return "Привязка папки: недоступно в корзине"
-        if view.state == "unavailable":
-            return "Привязка папки: не привязан"
-        if view.state == "own":
-            return f"Привязка папки: своя — «{view.preset_name}»"
-        if view.state == "inherited":
-            origin = single_line_path(view.origin or "")
-            return f"Привязка папки: наследуется от {origin} — «{view.preset_name}»"
+        self._binding.set_visible(True)
+        self._binding.remove_css_class("is-warning")
         if view.state == "broken":
-            origin = (
-                ""
-                if view.own or not view.origin
-                else f" наследуется от {single_line_path(view.origin)}"
-            )
-            return f"Привязка папки: битая{origin} — пресет не найден"
-
-        return "Привязка папки: не привязан"
+            self._binding.add_css_class("is-warning")
+        self._binding.set_tooltip_text(hint)
+        self._binding.update_property(
+            [Gtk.AccessibleProperty.DESCRIPTION],
+            [hint or text],
+        )
+        self._rebuild_binding_actions(view)
 
     @staticmethod
     def _return_hint(view: BindingView) -> str | None:
@@ -281,57 +250,142 @@ class PresetsSection:
             if view.own or not view.origin:
                 return "Папка и вложенные: пресет не найден"
             return f"Наследуется от {single_line_path(view.origin)}: пресет не найден"
-
+        if view.trash:
+            return "Вид папки: недоступно в корзине"
+        if view.state in ("none", "unavailable"):
+            return "Вид папки: не задан"
         return ""
 
-    def _on_pin_show(self, *_args: object) -> None:
-        self._rebuild_pin_menu(self._actions.binding_view())
-
-    def _rebuild_pin_menu(self, view: BindingView) -> None:
-        child = self._pin_menu.get_first_child()
+    def _rebuild_binding_actions(self, view: BindingView) -> None:
+        child = self._binding_actions.get_first_child()
         while child is not None:
             following = child.get_next_sibling()
-            self._pin_menu.remove(child)
+            self._binding_actions.remove(child)
             child = following
 
         if view.trash or view.state == "unavailable":
+            self._binding_actions.set_visible(False)
             return
 
-        bind_label = "Заменить привязку" if view.own else "Привязать текущий пресет"
-        can_bind = view.active_preset_name is not None
-        bind = self._pin_item(bind_label, self._actions.bind_current_preset)
-        bind.set_sensitive(can_bind)
-        if not can_bind:
-            reason = MANUAL_BIND_HINT
-            bind.set_tooltip_text(reason)
-            bind.update_property(
-                [Gtk.AccessibleProperty.DESCRIPTION],
-                [reason],
-            )
-        self._pin_menu.append(bind)
+        active_name = view.active_preset_name
+        active_id = view.active_preset_id
+        bound_id = view.preset_id if view.state in ("own", "inherited") else None
+        same_preset = (
+            active_id is not None and bound_id is not None and active_id == bound_id
+        )
+        disabled_reason: str | None = None
 
-        if view.own:
-            unbind = self._pin_item(
-                "Снять привязку", self._actions.unbind_current_preset
+        if view.state == "none":
+            label = (
+                f"Привязать папку к пресету «{active_name}»"
+                if active_name is not None
+                else "Привязать папку"
             )
-            self._pin_menu.append(unbind)
+            self._binding_actions.append(
+                self._binding_action_button(
+                    label,
+                    self._actions.bind_current_preset,
+                    enabled=active_name is not None,
+                )
+            )
+            if active_name is None:
+                disabled_reason = MANUAL_BIND_HINT
+        elif view.state == "inherited" or (view.state == "broken" and not view.own):
+            if active_name is not None:
+                self._binding_actions.append(
+                    self._binding_link(
+                        f"Закрепить «{active_name}» для этой папки",
+                        self._actions.bind_current_preset,
+                    )
+                )
+            else:
+                self._binding_actions.append(
+                    self._binding_link(
+                        "Закрепить пресет для этой папки",
+                        self._actions.bind_current_preset,
+                        enabled=False,
+                    )
+                )
+                disabled_reason = MANUAL_BIND_HINT
+        else:
+            if active_name is not None and not same_preset:
+                self._binding_actions.append(
+                    self._binding_link(
+                        f"Заменить на «{active_name}»",
+                        self._actions.bind_current_preset,
+                    )
+                )
+            elif active_name is None:
+                self._binding_actions.append(
+                    self._binding_link(
+                        "Заменить привязку",
+                        self._actions.bind_current_preset,
+                        enabled=False,
+                    )
+                )
+                disabled_reason = MANUAL_BIND_HINT
+            self._binding_actions.append(
+                self._binding_link(
+                    "Снять привязку",
+                    self._actions.unbind_current_preset,
+                    danger=True,
+                )
+            )
 
-        if not can_bind:
-            hint = Gtk.Label(label=MANUAL_BIND_HINT)
+        if disabled_reason is not None:
+            hint = Gtk.Label(label=disabled_reason)
             hint.add_css_class("volna-preset-hint")
+            hint.add_css_class("volna-preset-binding-hint")
             hint.set_halign(Gtk.Align.START)
-            self._pin_menu.append(hint)
+            hint.set_wrap(True)
+            self._binding_actions.append(hint)
 
-    def _pin_item(self, label: str, callback: Callable[[], None]) -> Gtk.Button:
+        self._binding_actions.set_visible(True)
+
+    def _binding_action_button(
+        self,
+        label: str,
+        callback: Callable[[], None],
+        *,
+        enabled: bool,
+    ) -> Gtk.Button:
         button = Gtk.Button(label=label)
-        button.add_css_class("volna-preset-pin-item")
+        self._wrap_button_label(button)
+        button.add_css_class("volna-preset-binding-action")
         button.set_halign(Gtk.Align.FILL)
-        button.connect("clicked", self._on_pin_item, callback)
+        button.set_hexpand(True)
+        button.set_sensitive(enabled)
+        if not enabled:
+            button.set_tooltip_text(MANUAL_BIND_HINT)
+        button.connect("clicked", lambda _b: callback())
         return button
 
-    def _on_pin_item(self, _button: Gtk.Button, callback: Callable[[], None]) -> None:
-        self._pin.set_active(False)
-        callback()
+    def _binding_link(
+        self,
+        label: str,
+        callback: Callable[[], None],
+        *,
+        enabled: bool = True,
+        danger: bool = False,
+    ) -> Gtk.Button:
+        button = Gtk.Button(label=label)
+        self._wrap_button_label(button)
+        button.add_css_class("volna-preset-binding-link")
+        if danger:
+            button.add_css_class("is-danger")
+        button.set_halign(Gtk.Align.START)
+        button.set_sensitive(enabled)
+        if not enabled:
+            button.set_tooltip_text(MANUAL_BIND_HINT)
+        button.connect("clicked", lambda _b: callback())
+        return button
+
+    @staticmethod
+    def _wrap_button_label(button: Gtk.Button) -> None:
+        child = button.get_child()
+        if isinstance(child, Gtk.Label):
+            child.set_wrap(True)
+            child.set_xalign(0)
 
     # -- construction -----------------------------------------------------
 

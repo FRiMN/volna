@@ -173,6 +173,7 @@ class PresetActions:
 
         own = self.folder_book.own_binding(normalized) is not None
         active_name = active.name if active is not None else None
+        active_id = active.id if active is not None else None
         resolution = self.resolve_folder(Path(normalized))
         if resolution is None:
             return BindingView(
@@ -181,6 +182,7 @@ class PresetActions:
                 temporary=temporary,
                 base_preset_name=base_preset_name,
                 active_preset_name=active_name,
+                active_preset_id=active_id,
             )
         if not resolution.live:
             return BindingView(
@@ -189,6 +191,7 @@ class PresetActions:
                 temporary=temporary,
                 base_preset_name=base_preset_name,
                 active_preset_name=active_name,
+                active_preset_id=active_id,
                 origin=None if resolution.own else resolution.binding.path,
             )
 
@@ -196,11 +199,13 @@ class PresetActions:
         return BindingView(
             state="own" if resolution.own else "inherited",
             preset_name=preset.name if preset is not None else None,
+            preset_id=preset.id if preset is not None else None,
             origin=None if resolution.own else resolution.binding.path,
             own=own,
             temporary=temporary,
             base_preset_name=base_preset_name,
             active_preset_name=active_name,
+            active_preset_id=active_id,
         )
 
     def bind_current_preset(self) -> None:

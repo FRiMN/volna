@@ -467,8 +467,8 @@ class SettingsWindow(Gtk.Window):
         section.append(hint)
 
         add_hint = Gtk.Label(
-            label="Добавить привязку можно в панели «Вид»: нажмите пин рядом "
-            "с полем пресета."
+            label="Добавить привязку можно в панели «Вид»: выберите пресет "
+            "и нажмите «Привязать папку»."
         )
         add_hint.set_halign(Gtk.Align.START)
         add_hint.set_wrap(True)

@@ -462,11 +462,12 @@ def test_binding_action_binds_the_active_preset_and_shows_the_row(
     window = window_factory(paths["p"], folders=folders, settings=P0.settings)
     _open_panel(window)
     assert _binding_text(window) == "Вид папки: не задан"
-    assert _binding_labels(window) == [f"Привязать папку к пресету «{P0.name}»"]
-    bind = _binding_button(window, f"Привязать папку к пресету «{P0.name}»")
+    assert _binding_labels(window) == ["Привязать папку к пресету"]
+    bind = _binding_button(window, "Привязать папку к пресету")
+    assert P0.name in (bind.get_tooltip_text() or "")
     assert _by_class(bind, "volna-icon-on-light"), "bind action keeps the pin glyph"
 
-    _click_binding(window, f"Привязать папку к пресету «{P0.name}»")
+    _click_binding(window, "Привязать папку к пресету")
 
     assert _binding_text(window) == f"Папка и вложенные: «{P0.name}» · временно"
     assert folders.saved == (FolderBinding(normalize_path(paths["p"]), P0.id),)
@@ -488,7 +489,7 @@ def test_binding_in_an_unbound_folder_starts_a_temporary_layer(
     folders = MemoryFolderPresetsStore()
     window = window_factory(paths["p"], folders=folders, settings=P0.settings)
     _open_panel(window)
-    _click_binding(window, f"Привязать папку к пресету «{P0.name}»")
+    _click_binding(window, "Привязать папку к пресету")
     assert window._active_tab.is_temporary
 
     _make_manual(window, zoom=80)
@@ -562,13 +563,10 @@ def test_without_an_active_preset_binding_is_disabled_with_an_explanation(
     _make_manual(window, zoom=77)
     _open_panel(window)
 
-    button = _binding_button(window, "Привязать папку")
+    button = _binding_button(window, "Привязать папку к пресету")
     assert not button.get_sensitive()
-    hints = [
-        label.get_text()
-        for label in _by_class(_section(window).widget(), "volna-preset-hint")
-    ]
-    assert any("Настроено вручную" in text for text in hints)
+    assert "Настроено вручную" in (button.get_tooltip_text() or "")
+    assert not _by_class(_section(window).widget(), "volna-preset-binding-hint")
     window._presets.bind_current_preset()
     _pump(0.03)
     assert window._presets.folder_book.bindings == ()
@@ -767,7 +765,7 @@ def test_settings_folders_page_shows_empty_state_and_stays_in_sync(
         paths["a"], folders=MemoryFolderPresetsStore(), settings=P0.settings
     )
     _open_panel(window)
-    _click_binding(window, f"Привязать папку к пресету «{P0.name}»")
+    _click_binding(window, "Привязать папку к пресету")
     window._view_panel.close()
     _pump(0.03)
     window._open_settings()
@@ -780,7 +778,7 @@ def test_settings_folders_page_shows_empty_state_and_stays_in_sync(
     ]
     assert hints == [
         "Добавить привязку можно в панели «Вид»: выберите пресет "
-        "и нажмите «Привязать папку»."
+        "и нажмите «Привязать папку к пресету»."
     ]
     assert hints[0] in [
         label.get_text() for label in _by_class(settings, "volna-settings-hint")
@@ -912,7 +910,7 @@ def test_binding_write_failure_keeps_the_rule_in_memory_and_says_not_saved(
     folders = _ReadOnlyFolderStore()
     window = window_factory(paths["p"], folders=folders, settings=P0.settings)
     _open_panel(window)
-    _click_binding(window, f"Привязать папку к пресету «{P0.name}»")
+    _click_binding(window, "Привязать папку к пресету")
 
     assert folders.save_calls == 1
     assert window._presets.folder_book.bindings == (

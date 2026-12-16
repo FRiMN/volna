@@ -1915,10 +1915,14 @@ popover.volna-view-popover > contents > scrolledwindow {
   color: @volna_text_primary;
 }
 
+.volna-preset-binding-row {
+  margin-bottom: 0.2857em;
+}
+
 .volna-preset-binding {
   color: @volna_text_secondary;
   font-size: 0.8571em;
-  margin-bottom: 0.2857em;
+  margin-bottom: 0;
 }
 
 .volna-preset-binding.is-warning {
@@ -1929,31 +1933,8 @@ popover.volna-view-popover > contents > scrolledwindow {
   margin-bottom: 0.2857em;
 }
 
-.volna-preset-binding-action {
-  min-height: 2em;
-  padding: 0.1429em 0.5714em;
-  background-color: @volna_bg_field;
-  background-image: none;
-  border: 1px solid @volna_line;
-  border-radius: 4px;
-  box-shadow: none;
-  color: @volna_accent_text_hover;
-  font-size: 0.8571em;
-}
-
 .volna-preset-binding-label {
   text-decoration: underline;
-}
-
-.volna-preset-binding-action:hover,
-.volna-preset-binding-action:focus-visible {
-  background-color: @volna_hover;
-  border-color: @volna_line_hover;
-  color: @volna_accent_text_hover;
-}
-
-.volna-preset-binding-action:disabled {
-  color: @volna_text_muted;
 }
 
 .volna-preset-binding-link {

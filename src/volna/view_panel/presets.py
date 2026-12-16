@@ -141,7 +141,27 @@ class PresetsSection:
         self._binding.set_halign(Gtk.Align.START)
         self._binding.set_xalign(0)
         self._binding.set_wrap(True)
+        self._binding.set_valign(Gtk.Align.CENTER)
+        self._binding.set_hexpand(True)
         self._binding.set_visible(True)
+
+        self._binding_inline = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=px(4),
+        )
+        self._binding_inline.add_css_class("volna-preset-binding-inline")
+        self._binding_inline.set_halign(Gtk.Align.END)
+        self._binding_inline.set_valign(Gtk.Align.CENTER)
+        self._binding_inline.set_visible(False)
+
+        self._binding_row = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=px(4),
+        )
+        self._binding_row.add_css_class("volna-preset-binding-row")
+        self._binding_row.set_halign(Gtk.Align.FILL)
+        self._binding_row.append(self._binding)
+        self._binding_row.append(self._binding_inline)
 
         self._binding_actions = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
@@ -156,7 +176,7 @@ class PresetsSection:
         row.append(self._select)
         row.append(self._save)
         self._body.append(row)
-        self._body.append(self._binding)
+        self._body.append(self._binding_row)
         self._body.append(self._binding_actions)
 
     # -- public surface ---------------------------------------------------
@@ -257,13 +277,15 @@ class PresetsSection:
         return ""
 
     def _rebuild_binding_actions(self, view: BindingView) -> None:
-        child = self._binding_actions.get_first_child()
-        while child is not None:
-            following = child.get_next_sibling()
-            self._binding_actions.remove(child)
-            child = following
+        for container in (self._binding_inline, self._binding_actions):
+            child = container.get_first_child()
+            while child is not None:
+                following = child.get_next_sibling()
+                container.remove(child)
+                child = following
 
         if view.trash or view.state == "unavailable":
+            self._binding_inline.set_visible(False)
             self._binding_actions.set_visible(False)
             return
 
@@ -273,23 +295,20 @@ class PresetsSection:
         same_preset = (
             active_id is not None and bound_id is not None and active_id == bound_id
         )
-        disabled_reason: str | None = None
-
         if view.state == "none":
-            label = (
-                f"Привязать папку к пресету «{active_name}»"
+            tooltip = (
+                f"Привязать папку и вложенные к пресету «{active_name}»"
                 if active_name is not None
-                else "Привязать папку"
+                else MANUAL_BIND_HINT
             )
-            self._binding_actions.append(
-                self._binding_action_button(
-                    label,
+            self._binding_inline.append(
+                self._binding_inline_action(
+                    "Привязать папку к пресету",
+                    tooltip,
                     self._actions.bind_current_preset,
                     enabled=active_name is not None,
                 )
             )
-            if active_name is None:
-                disabled_reason = MANUAL_BIND_HINT
         elif view.state == "inherited" or (view.state == "broken" and not view.own):
             if active_name is not None:
                 self._binding_actions.append(
@@ -306,7 +325,6 @@ class PresetsSection:
                         enabled=False,
                     )
                 )
-                disabled_reason = MANUAL_BIND_HINT
         else:
             if active_name is not None and not same_preset:
                 self._binding_actions.append(
@@ -323,7 +341,6 @@ class PresetsSection:
                         enabled=False,
                     )
                 )
-                disabled_reason = MANUAL_BIND_HINT
             self._binding_actions.append(
                 self._binding_link(
                     "Снять привязку",
@@ -332,42 +349,37 @@ class PresetsSection:
                 )
             )
 
-        if disabled_reason is not None:
-            hint = Gtk.Label(label=disabled_reason)
-            hint.add_css_class("volna-preset-hint")
-            hint.add_css_class("volna-preset-binding-hint")
-            hint.set_halign(Gtk.Align.START)
-            hint.set_wrap(True)
-            self._binding_actions.append(hint)
+        self._binding_inline.set_visible(
+            self._binding_inline.get_first_child() is not None
+        )
+        self._binding_actions.set_visible(
+            self._binding_actions.get_first_child() is not None
+        )
 
-        self._binding_actions.set_visible(True)
-
-    def _binding_action_button(
+    def _binding_inline_action(
         self,
         label: str,
+        tooltip: str,
         callback: Callable[[], None],
         *,
         enabled: bool,
     ) -> Gtk.Button:
         button = Gtk.Button()
-        button.add_css_class("volna-preset-binding-action")
-        button.set_halign(Gtk.Align.FILL)
-        button.set_hexpand(True)
+        button.add_css_class("volna-preset-binding-link")
+        button.add_css_class("volna-preset-binding-inline-action")
+        button.set_halign(Gtk.Align.START)
         button.set_sensitive(enabled)
         button.update_property([Gtk.AccessibleProperty.LABEL], [label])
-        content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
-        content.set_halign(Gtk.Align.CENTER)
+        content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(4))
+        content.set_halign(Gtk.Align.START)
         content.set_valign(Gtk.Align.CENTER)
-        content.append(icon("pin", px(14)))
+        content.append(icon("pin", px(12)))
         text = Gtk.Label(label=label)
         text.add_css_class("volna-preset-binding-label")
-        text.set_wrap(True)
-        text.set_justify(Gtk.Justification.CENTER)
         self._underline_label(text)
         content.append(text)
         button.set_child(content)
-        if not enabled:
-            button.set_tooltip_text(MANUAL_BIND_HINT)
+        button.set_tooltip_text(tooltip)
         button.connect("clicked", lambda _b: callback())
         return button
 

@@ -79,10 +79,3 @@ def segmented(
         buttons[value] = button
 
     return container, buttons
-
-
-def footer(text: str) -> Gtk.Label:
-    label = Gtk.Label(label=text)
-    label.set_halign(Gtk.Align.START)
-    label.add_css_class("volna-view-footer")
-    return label

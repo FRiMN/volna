@@ -1850,14 +1850,6 @@ popover.volna-view-popover > contents > scrolledwindow {
   outline-offset: -1px;
 }
 
-.volna-view-footer {
-  color: @volna_text_muted;
-  font-size: 0.8571em;
-  margin-top: 0.4571em;
-  padding-top: 0.5714em;
-  border-top: 1px solid @volna_line;
-}
-
 /* ---- presets (View panel «Пресеты», design/spec/04 §2) -------------- */
 .volna-preset-row {
   margin-bottom: 0.2857em;

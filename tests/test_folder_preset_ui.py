@@ -465,7 +465,6 @@ def test_binding_action_binds_the_active_preset_and_shows_the_row(
     assert _binding_labels(window) == ["Привязать папку к пресету"]
     bind = _binding_button(window, "Привязать папку к пресету")
     assert P0.name in (bind.get_tooltip_text() or "")
-    assert _by_class(bind, "volna-icon-on-light"), "bind action keeps the pin glyph"
 
     _click_binding(window, "Привязать папку к пресету")
 

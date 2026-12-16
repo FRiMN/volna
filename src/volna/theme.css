@@ -1915,14 +1915,10 @@ popover.volna-view-popover > contents > scrolledwindow {
   color: @volna_text_primary;
 }
 
-.volna-preset-binding-row {
-  margin-bottom: 0.2857em;
-}
-
 .volna-preset-binding {
   color: @volna_text_secondary;
   font-size: 0.8571em;
-  margin-bottom: 0;
+  margin-bottom: 0.2857em;
 }
 
 .volna-preset-binding.is-warning {

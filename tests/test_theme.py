@@ -361,3 +361,23 @@ def test_listing_selection_is_painted_with_the_state_tokens() -> None:
         ".volna-col-item.volna-current",
     ):
         assert "@volna_accent" in _rule(css, selector), selector
+
+
+def test_the_header_band_is_not_styled_as_the_rubber_band() -> None:
+    """The header band and the selection rectangle use separate CSS classes."""
+    css = (SRC / "theme.css").read_text(encoding="utf-8")
+    header = _rule(css, ".volna-band")
+    assert "@volna_bg_canvas" in header
+    assert "volna_accent" not in header
+    rubber = _rule(css, ".volna-rubber-band")
+    assert "@volna_accent" in rubber
+
+
+def test_the_binding_row_focus_has_its_own_outline() -> None:
+    css = (SRC / "theme.css").read_text(encoding="utf-8")
+    focus = _rule(css, ".volna-preset-binding:focus-visible")
+    assert "outline: 1px solid @volna_accent" in focus
+    warning_start = css.find(".volna-preset-binding.is-warning")
+    assert warning_start != -1
+    warning = css[warning_start : css.find("}", warning_start) + 1]
+    assert "@volna_warning_text" in warning

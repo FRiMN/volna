@@ -49,7 +49,7 @@ CUT_CLASS = "volna-cut"
 
 # The rubber band of a drag on empty space: the views paint the rectangle
 # above the listing and report what it covers.
-BAND_CLASS = "volna-band"
+BAND_CLASS = "volna-rubber-band"
 
 
 @dataclass(frozen=True, slots=True)

@@ -23,6 +23,7 @@ from .bookmarks import create_bookmark_store  # noqa: E402
 from .display import (  # noqa: E402
     SettingsPaths,
     ViewSettings,
+    create_folder_presets_store,
     create_preset_store,
     create_store,
 )
@@ -49,6 +50,9 @@ class VolnaApplication(Gtk.Application):
         document = self._settings_store.load()
         self._theme_manager = ThemeManager()
         self._preset_store = create_preset_store(SettingsPaths.default())
+        self._folder_presets_store = create_folder_presets_store(
+            SettingsPaths.default()
+        )
         self._bookmark_store = create_bookmark_store(SettingsPaths.default())
         self._journal = Journal(create_journal_store())
         # Previews: the shared freedesktop cache is read and written, the
@@ -81,6 +85,7 @@ class VolnaApplication(Gtk.Application):
         self._window_services = WindowServices(
             settings_store=self._settings_store,
             preset_store=self._preset_store,
+            folder_presets_store=self._folder_presets_store,
             bookmark_store=self._bookmark_store,
             journal=self._journal,
             theme_manager=self._theme_manager,

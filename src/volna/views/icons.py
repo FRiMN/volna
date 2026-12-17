@@ -235,6 +235,10 @@ class IconsView(ListingView):
         # views are re-rendered on a settings change, so the value is read at
         # tile build/fill time (design/decisions/view/content-zoom.md).
         self._tile_icon = px(tile_icon_size(self._settings.zoom))
+        # The flat grid keeps its ListingItem objects across a render, so a
+        # splice with the same items does not bind the tiles again. Settings
+        # read at fill time need an explicit unbind/rebind instead.
+        self._flat_rebind = False
 
         self._grid_store = Gio.ListStore.new(ListingItem)
         grid_factory = Gtk.SignalListItemFactory()
@@ -294,8 +298,14 @@ class IconsView(ListingView):
 
     def apply(self, settings: ViewSettings) -> None:
         """Adopt the content zoom; the tab re-renders the tiles afterwards."""
+        previous = self._settings
         super().apply(settings)
         self._tile_icon = px(tile_icon_size(settings.zoom))
+        if (
+            previous.show_thumbnails != settings.show_thumbnails
+            or previous.zoom != settings.zoom
+        ):
+            self._flat_rebind = True
 
     def hold_reflow(self) -> None:
         self._reflow_held = True
@@ -384,6 +394,9 @@ class IconsView(ListingView):
 
         items = [item for section in self._sections for item in section.items]
         self._show_widget(self._grid)
+        if self._flat_rebind:
+            self._flat_rebind = False
+            self._grid_store.splice(0, self._grid_store.get_n_items(), [])
         self._grid_store.splice(0, self._grid_store.get_n_items(), items)
 
     def _activate_tile(self, _grid: Gtk.GridView, position: int) -> None:

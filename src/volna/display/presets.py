@@ -143,6 +143,24 @@ class PresetBook:
     def find(self, preset_id: str) -> Preset | None:
         return next((p for p in self.presets() if p.id == preset_id), None)
 
+    def resolve(self, preset_id: str) -> Preset | None:
+        """Resolve an id for a folder binding.
+
+        Unlike :meth:`find`, a binding to an overridden built-in id resolves
+        to the visible custom override: the override took the built-in's place
+        in the list, and removing the override makes the built-in answer again
+        (design/decisions/product/folder-presets.md).
+        """
+        found = self.find(preset_id)
+        if found is not None:
+            return found
+
+        builtin = next((p for p in BUILTIN_PRESETS if p.id == preset_id), None)
+        if builtin is None:
+            return None
+
+        return self._custom_named(builtin.name)
+
     def selected(self) -> Preset | None:
         if self._selected_id is None:
             return None

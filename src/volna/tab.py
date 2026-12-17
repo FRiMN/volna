@@ -103,6 +103,11 @@ class DirectoryTab:
         on_filter: Callable[[DirectoryTab], None] | None = None,
         on_selection: Callable[[DirectoryTab], None] | None = None,
         view_settings: ViewSettings | None = None,
+        base_settings: ViewSettings | None = None,
+        base_preset_id: str | None = None,
+        rule_signature: tuple[str, str, str] | None = None,
+        on_enter: Callable[[DirectoryTab], None] | None = None,
+        on_retarget: Callable[[DirectoryTab], None] | None = None,
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
         column_widths: ColumnWidths | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
@@ -128,6 +133,26 @@ class DirectoryTab:
         self._history = NavigationHistory(path)
         self._capabilities = capabilities
         self._settings = (view_settings or ViewSettings()).normalized(capabilities)
+        # The temporary layer of a folder-bound view: while it is active the
+        # current snapshot is an overlay and ``_base_settings`` is the view to
+        # return to when the tab leaves the bound subtree
+        # (design/decisions/product/folder-presets.md).
+        self._base_settings: ViewSettings | None = (
+            base_settings.normalized(capabilities)
+            if base_settings is not None
+            else None
+        )
+        self._base_preset_id: str | None = (
+            base_preset_id if self._base_settings is not None else None
+        )
+        self._rule_signature: tuple[str, str, str] | None = (
+            rule_signature if self._base_settings is not None else None
+        )
+        # A navigation calls this after the new path is set and before the
+        # reload, so the window can apply the folder rule before the first
+        # listing of the directory is shown.
+        self._on_enter = on_enter
+        self._on_retarget = on_retarget
         # The filter is this tab's session state, not a stored display setting: it
         # narrows the loaded listing without rescanning, and a tab switch
         # restores it along with the listing (design/decisions/view/name-filter.md).
@@ -335,6 +360,26 @@ class DirectoryTab:
     @property
     def view_settings(self) -> ViewSettings:
         return self._settings
+
+    @property
+    def persisted_view_settings(self) -> ViewSettings:
+        """What settings.json keeps: the base view, never the temporary one."""
+        if self._base_settings is not None:
+            return self._base_settings
+
+        return self._settings
+
+    @property
+    def is_temporary(self) -> bool:
+        return self._base_settings is not None
+
+    @property
+    def base_preset_id(self) -> str | None:
+        return self._base_preset_id
+
+    @property
+    def rule_signature(self) -> tuple[str, str, str] | None:
+        return self._rule_signature
 
     @property
     def view_mode(self) -> ViewMode:
@@ -622,6 +667,42 @@ class DirectoryTab:
         entries.
         """
         settings = self._settings.merged(self._capabilities, **changes)
+        return self._apply_view_settings(settings)
+
+    def enter_temporary(
+        self,
+        settings: ViewSettings,
+        *,
+        base_preset_id: str | None,
+        signature: tuple[str, str, str],
+    ) -> None:
+        """Freeze the current view as the base and show a bound preset."""
+        self._base_settings = self._settings
+        self._base_preset_id = base_preset_id
+        self._rule_signature = signature
+        self._apply_view_settings(settings)
+
+    def update_temporary(
+        self,
+        settings: ViewSettings,
+        *,
+        signature: tuple[str, str, str],
+    ) -> None:
+        """A bound folder replaced its preset: the base stays frozen."""
+        self._rule_signature = signature
+        self._apply_view_settings(settings)
+
+    def leave_temporary(self) -> None:
+        """Drop the temporary layer and restore the frozen base view."""
+        base = self._base_settings
+        self._base_settings = None
+        self._base_preset_id = None
+        self._rule_signature = None
+        if base is not None:
+            self._apply_view_settings(base)
+
+    def _apply_view_settings(self, settings: ViewSettings) -> bool:
+        settings = settings.normalized(self._capabilities)
         if settings == self._settings:
             return False
 
@@ -844,6 +925,8 @@ class DirectoryTab:
         )
         self._set_selection(self._selection.rewritten(os.fspath(old), os.fspath(new)))
         self.path = moved
+        if self._on_retarget is not None:
+            self._on_retarget(self)
         self._navigation += 1
         self._pending_scroll = _PendingScroll(
             self.path, position, None, self._navigation
@@ -945,6 +1028,8 @@ class DirectoryTab:
         source = self.path
         self._remember_reading_position()
         self.path = path
+        if self._on_enter is not None:
+            self._on_enter(self)
         # The filter belongs to the listing just left: a query typed for one
         # directory would hide most of the next one without an explanation.
         # The chosen mode and case flag stay, ready for the next query.

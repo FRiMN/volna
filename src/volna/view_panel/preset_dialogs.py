@@ -327,6 +327,14 @@ class DeleteDialog:
         self._text.add_css_class("volna-preset-dialog-text")
         card.append(self._text)
 
+        self._binding_warning = Gtk.Label()
+        self._binding_warning.set_halign(Gtk.Align.START)
+        self._binding_warning.set_wrap(True)
+        self._binding_warning.set_xalign(0)
+        self._binding_warning.add_css_class("volna-preset-dialog-warning")
+        self._binding_warning.set_visible(False)
+        card.append(self._binding_warning)
+
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         buttons.set_halign(Gtk.Align.END)
         self._cancel_button = dialog_button("Отмена", "is-cancel")
@@ -359,6 +367,7 @@ class DeleteDialog:
         name: str,
         on_confirm: Callable[[], None],
         on_done: Callable[[], None],
+        bound_folders: int = 0,
     ) -> None:
         """``on_confirm`` runs only on «Удалить»; ``on_done`` after any close."""
         self._on_confirm = on_confirm
@@ -366,6 +375,15 @@ class DeleteDialog:
         self._text.set_text(
             f"Пресет «{name}» будет удалён. Это действие нельзя отменить."
         )
+        if bound_folders > 0:
+            noun = "папке" if _folders_one(bound_folders) else "папкам"
+            self._binding_warning.set_text(
+                f"Пресет привязан к {bound_folders} {noun}. Привязки будут удалены."
+            )
+            self._binding_warning.set_visible(True)
+        else:
+            self._binding_warning.set_text("")
+            self._binding_warning.set_visible(False)
         self._root.present()
         # Enter must confirm the deletion (design 04 §2.3), and GTK4 Enter
         # activates the *focused* button — activate_default() follows the focus
@@ -394,6 +412,11 @@ class DeleteDialog:
         self.close()
         if callback is not None:
             callback()
+
+
+def _folders_one(count: int) -> bool:
+    """Russian dative: «к 1 папке», «к 2 папкам», «к 21 папке»."""
+    return count % 10 == 1 and count % 100 != 11
 
 
 __all__ = ["DeleteDialog", "RenameDialog", "SaveDialog"]

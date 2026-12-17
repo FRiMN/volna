@@ -58,6 +58,9 @@ from .display import (  # noqa: E402
     ColumnWidths,
     FileIcons,
     FolderIcons,
+    FolderPresetBook,
+    FolderPresetsStore,
+    MemoryFolderPresetsStore,
     MemoryPresetStore,
     PanelState,
     PlacesState,
@@ -92,7 +95,7 @@ from .rail import Rail  # noqa: E402
 from .rename_actions import RenameActions, Renamer  # noqa: E402
 from .resize_handles import ResizeHandles  # noqa: E402
 from .selection_panel import SelectionPanel  # noqa: E402
-from .settings_window import SettingsWindow  # noqa: E402
+from .settings_window import FolderRuleRow, SettingsWindow  # noqa: E402
 from .size import px, to_base  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
 from .tabs import TabStrip  # noqa: E402
@@ -226,6 +229,7 @@ class WindowServices:
 
     settings_store: ViewSettingsStore
     preset_store: PresetStore | None = None
+    folder_presets_store: FolderPresetsStore | None = None
     bookmark_store: BookmarkStore | None = None
     journal: Journal | None = None
     theme_manager: ThemeManager | None = None
@@ -260,6 +264,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._tabs: list[DirectoryTab] = []
         self._active_tab: DirectoryTab | None = None
+        self._pending_rule_tabs: set[DirectoryTab] = set()
         self._note_timeout: int | None = None
         self._capabilities = snapshot.capabilities
         # Panel layout is window state, not a view setting: it comes from the
@@ -313,10 +318,15 @@ class MainWindow(Gtk.ApplicationWindow):
         self._journal = services.journal or Journal(MemoryJournalStore())
         preset_store = services.preset_store or MemoryPresetStore()
         preset_document = preset_store.load()
+        folder_store = services.folder_presets_store or MemoryFolderPresetsStore()
+        folder_document = folder_store.load()
         bookmark_store = services.bookmark_store or MemoryBookmarkStore()
         bookmark_document = bookmark_store.load()
         self._startup_issues = (
-            snapshot.issues + preset_document.issues + bookmark_document.issues
+            snapshot.issues
+            + preset_document.issues
+            + folder_document.issues
+            + bookmark_document.issues
         )
         for issue in self._startup_issues:
             self._journal.record(Level.WARNING, "settings", issue)
@@ -325,6 +335,8 @@ class MainWindow(Gtk.ApplicationWindow):
             parent=self,
             book=PresetBook(preset_document.presets),
             store=preset_store,
+            folder_book=FolderPresetBook(folder_document.bindings),
+            folder_store=folder_store,
             journal=self._journal,
             capabilities=snapshot.capabilities,
         )
@@ -488,6 +500,8 @@ class MainWindow(Gtk.ApplicationWindow):
                 places_state=self._places_state,
                 on_place_change=self._apply_place_visibility,
                 on_place_group_change=self._apply_place_group,
+                folder_rules=self._folder_rule_rows(),
+                on_unbind_folder=self._unbind_folder_from_settings,
             )
         else:
             self._settings_window.sync(
@@ -498,6 +512,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 low_space_gib=self._low_space_gib,
                 startup_directory=self._startup_directory,
             )
+            self._settings_window.sync_folders(self._folder_rule_rows())
         self._settings_window.open()
 
     def _apply_theme(self, theme: Theme) -> None:
@@ -777,6 +792,10 @@ class MainWindow(Gtk.ApplicationWindow):
         """A directory was renamed: move the bookmarks under it and save."""
         self._bookmarks.rebase(old, new)
 
+    def rebase_folder_bindings(self, old: Path, new: Path) -> None:
+        """A directory was renamed: move folder rules under it and save."""
+        self._presets.rebase_folder_bindings(old, new)
+
     def rename_applied(self) -> None:
         """A listing entry or a directory was renamed: repaint what names it.
 
@@ -795,6 +814,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._path.show_location(tab.location_label)
         self._bookmarks.refresh()
         self._update_nav_buttons()
+        self.sync_view_panel()
         # A rename has no result line of its own: keep whatever note the status
         # bar may be showing from an unrelated operation.
         self._update_active_status(keep_note=True)
@@ -813,6 +833,101 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def sync_view_panel(self) -> None:
         self._view_panel.sync()
+        self._sync_settings_folders()
+
+    def current_temporary(self) -> bool:
+        tab = self._active_tab
+        return tab is not None and tab.is_temporary
+
+    def current_base_preset_id(self) -> str | None:
+        tab = self._active_tab
+        return None if tab is None else tab.base_preset_id
+
+    def folder_rules_changed(self, *, force: bool = False) -> None:
+        """Apply a binding or preset change to the open tabs.
+
+        The active tab is recalculated at once; hidden tabs remember the
+        change and recalculate on their next activation so their temporary
+        layer cannot drift away from the rules.
+        """
+        for tab in self._tabs:
+            if tab is self._active_tab:
+                self._recompute_tab_rule(tab, force=force)
+            else:
+                self._pending_rule_tabs.add(tab)
+        self.sync_view_panel()
+
+    def _folder_rule_rows(self) -> list[FolderRuleRow]:
+        return [
+            FolderRuleRow(path, preset_name, broken)
+            for path, preset_name, broken in self._presets.rule_rows()
+        ]
+
+    def _sync_settings_folders(self) -> None:
+        if self._settings_window is not None:
+            self._settings_window.sync_folders(self._folder_rule_rows())
+
+    def _unbind_folder_from_settings(self, path: str) -> None:
+        self._presets.unbind_folder(path)
+
+    def _restore_selection(self, preset_id: str | None) -> None:
+        if preset_id is None:
+            self._presets.book.clear_selection()
+            return
+
+        preset = self._presets.book.resolve(preset_id)
+        if preset is None:
+            self._presets.book.clear_selection()
+            return
+
+        self._presets.book.select(preset.id)
+
+    def _enter_directory(self, tab: DirectoryTab) -> None:
+        """A tab navigated: apply the folder rule before its first listing."""
+        self._pending_rule_tabs.discard(tab)
+        self._recompute_tab_rule(tab, force=True)
+
+    def _retarget_directory(self, tab: DirectoryTab) -> None:
+        """A renamed directory keeps its view; the rule path follows the move."""
+        self._pending_rule_tabs.discard(tab)
+        self._recompute_tab_rule(tab, force=False)
+
+    def _recompute_tab_rule(self, tab: DirectoryTab, *, force: bool) -> None:
+        resolution = self._presets.resolve_folder(tab.path)
+        if resolution is not None and resolution.live:
+            preset = self._presets.book.resolve(resolution.binding.preset_id)
+            if preset is not None:
+                signature = (
+                    resolution.binding.path,
+                    resolution.binding.preset_id,
+                    preset.id,
+                )
+                signature_matches = (
+                    tab.rule_signature is not None
+                    and tab.rule_signature[1:] == signature[1:]
+                )
+                if not force and tab.is_temporary and signature_matches:
+                    return
+
+                settings = preset.settings.normalized(self._capabilities)
+                if not tab.is_temporary:
+                    base = self._presets.preset_for_settings(tab.view_settings)
+                    tab.enter_temporary(
+                        settings,
+                        base_preset_id=base.id if base is not None else None,
+                        signature=signature,
+                    )
+                else:
+                    tab.update_temporary(settings, signature=signature)
+                if tab is self._active_tab:
+                    self._presets.book.select(preset.id)
+                return
+
+        if tab.is_temporary:
+            base_id = tab.base_preset_id
+            tab.leave_temporary()
+            if tab is self._active_tab:
+                self._restore_selection(base_id)
 
     def known_paths(self) -> Sequence[Path]:
         return self._nav_known_paths()
@@ -885,6 +1000,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._update_nav_buttons()
         self._update_active_status()
         self._left.tab_navigated(tab)
+        self._view_panel.sync()
 
     def _update_nav_buttons(self) -> None:
         tab = self._active_tab
@@ -1212,9 +1328,41 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _open_tab(self, path: Path) -> DirectoryTab:
         parent = self._active_tab
-        view_settings = (
-            parent.view_settings if parent is not None else self._initial_settings
-        )
+        if parent is not None:
+            base_settings = parent.persisted_view_settings
+            if parent.is_temporary:
+                base_preset_id = parent.base_preset_id
+            else:
+                base_preset = self._presets.preset_for_settings(parent.view_settings)
+                base_preset_id = base_preset.id if base_preset is not None else None
+        else:
+            base_settings = self._initial_settings
+            base_preset = self._presets.preset_for_settings(base_settings)
+            base_preset_id = base_preset.id if base_preset is not None else None
+
+        resolution = self._presets.resolve_folder(path)
+        live_preset = None
+        if resolution is not None and resolution.live:
+            live_preset = self._presets.book.resolve(resolution.binding.preset_id)
+
+        if live_preset is not None:
+            assert resolution is not None
+            view_settings = live_preset.settings.normalized(self._capabilities)
+            temporary_base: ViewSettings | None = base_settings
+            temporary_base_id: str | None = base_preset_id
+            signature: tuple[str, str, str] | None = (
+                resolution.binding.path,
+                resolution.binding.preset_id,
+                live_preset.id,
+            )
+            self._presets.book.select(live_preset.id)
+        else:
+            view_settings = base_settings
+            temporary_base = None
+            temporary_base_id = None
+            signature = None
+            self._restore_selection(base_preset_id)
+
         tab = DirectoryTab(
             path,
             on_change=self._on_tab_change,
@@ -1222,6 +1370,11 @@ class MainWindow(Gtk.ApplicationWindow):
             on_filter=self._on_tab_filter,
             on_selection=self._on_tab_selection,
             view_settings=view_settings,
+            base_settings=temporary_base,
+            base_preset_id=temporary_base_id,
+            rule_signature=signature,
+            on_enter=self._enter_directory,
+            on_retarget=self._retarget_directory,
             capabilities=self._capabilities,
             column_widths=self._column_widths,
             on_column_widths=self._on_column_widths,
@@ -1269,6 +1422,9 @@ class MainWindow(Gtk.ApplicationWindow):
             previous.set_active(False)
         self._active_tab = tab
         self._remember_directory(tab)
+        if tab in self._pending_rule_tabs:
+            self._pending_rule_tabs.discard(tab)
+            self._recompute_tab_rule(tab, force=False)
         self._stack.set_visible_child(tab.widget)
         tab.set_active(True)
         self._bookmarks.refresh()
@@ -1295,6 +1451,7 @@ class MainWindow(Gtk.ApplicationWindow):
         was_active = tab is self._active_tab
         self._bookmarks.close_menu()
         self._tabs.pop(index)
+        self._pending_rule_tabs.discard(tab)
         self._stack.remove(tab.widget)
         self._tab_bar.remove(tab)
         tab.close()
@@ -1499,7 +1656,7 @@ class MainWindow(Gtk.ApplicationWindow):
             return
 
         if not self._settings_store.save(
-            tab.view_settings,
+            tab.persisted_view_settings,
             self._column_widths,
             self._panel_state(),
             self._theme,

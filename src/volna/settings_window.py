@@ -16,6 +16,7 @@ grab (window.py closes the settings window when such a popup opens).
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Generic, Protocol, TypeVar
 
 import gi
@@ -38,6 +39,7 @@ from .display import (  # noqa: E402
     PlacesState,
     StartupDirectory,
     Theme,
+    single_line_path,
 )
 from .glyph import icon  # noqa: E402
 from .places import PLACE_GROUPS, Place  # noqa: E402
@@ -182,6 +184,15 @@ class _LabeledSelect(Generic[_ChoiceT]):
         self._on_change(mode)
 
 
+@dataclass(frozen=True, slots=True)
+class FolderRuleRow:
+    """One own folder rule shown on the «Папки» page."""
+
+    path: str
+    preset_name: str | None
+    broken: bool
+
+
 class SettingsWindow(Gtk.Window):
     """A modeless window for application settings, transient over the main one."""
 
@@ -203,6 +214,8 @@ class SettingsWindow(Gtk.Window):
         places_state: PlacesState | None = None,
         on_place_change: Callable[[str, bool], None] | None = None,
         on_place_group_change: Callable[[str, bool], None] | None = None,
+        folder_rules: Sequence[FolderRuleRow] = (),
+        on_unbind_folder: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__()
         self.set_transient_for(parent)
@@ -234,6 +247,8 @@ class SettingsWindow(Gtk.Window):
         self._places_state = places_state if places_state is not None else PlacesState()
         self._on_place_change = on_place_change
         self._on_place_group_change = on_place_group_change
+        self._folder_rules = tuple(folder_rules)
+        self._on_unbind_folder = on_unbind_folder
         self._place_checks: dict[str, Gtk.CheckButton] = {}
         self._group_checks: dict[str, Gtk.CheckButton] = {}
         # Applying a stored state sets every check; that must not be read as a
@@ -275,6 +290,11 @@ class SettingsWindow(Gtk.Window):
                 "places",
                 "Места",
             )
+        self._settings_tabs.add_titled(
+            self._page(self._folders_section()),
+            "folders",
+            "Папки",
+        )
 
         self._settings_switcher = Gtk.StackSwitcher()
         self._settings_switcher.set_stack(self._settings_tabs)
@@ -432,6 +452,109 @@ class SettingsWindow(Gtk.Window):
         section.append(self._place_groups())
 
         return section
+
+    def _folders_section(self) -> Gtk.Widget:
+        """«Папки»: own folder-preset rules, with deletion but no creation."""
+        section = self._section("Папки")
+
+        hint = Gtk.Label(
+            label="Правило действует на папку и вложенные; побеждает самое "
+            "глубокое совпадение."
+        )
+        hint.set_halign(Gtk.Align.START)
+        hint.set_wrap(True)
+        hint.add_css_class("volna-settings-hint")
+        section.append(hint)
+
+        add_hint = Gtk.Label(
+            label="Добавить привязку можно в панели «Вид»: выберите пресет "
+            "и нажмите «Привязать папку к пресету»."
+        )
+        add_hint.set_halign(Gtk.Align.START)
+        add_hint.set_wrap(True)
+        add_hint.add_css_class("volna-settings-hint")
+        add_hint.add_css_class("volna-folders-add-hint")
+        section.append(add_hint)
+
+        self._folders_empty = Gtk.Label(label="Привязок пока нет.")
+        self._folders_empty.set_halign(Gtk.Align.START)
+        self._folders_empty.set_wrap(True)
+        self._folders_empty.add_css_class("volna-settings-hint")
+        section.append(self._folders_empty)
+
+        self._folders_list = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=px(4),
+        )
+        self._folders_list.add_css_class("volna-folders-list")
+        section.append(self._folders_list)
+        self._rebuild_folders()
+        return section
+
+    def _rebuild_folders(self) -> None:
+        child = self._folders_list.get_first_child()
+        while child is not None:
+            following = child.get_next_sibling()
+            self._folders_list.remove(child)
+            child = following
+
+        has_rules = bool(self._folder_rules)
+        self._folders_empty.set_visible(not has_rules)
+        for rule in self._folder_rules:
+            self._folders_list.append(self._folder_row(rule))
+
+    def _folder_row(self, rule: FolderRuleRow) -> Gtk.Widget:
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
+        row.add_css_class("volna-folder-rule")
+
+        path = Gtk.Label(label=single_line_path(rule.path))
+        path.add_css_class("volna-folder-rule-path")
+        path.set_halign(Gtk.Align.START)
+        path.set_hexpand(True)
+        path.set_ellipsize(2)  # Pango.EllipsizeMode.MIDDLE
+        path.set_tooltip_text(rule.path)
+        row.append(path)
+
+        preset = Gtk.Label(
+            label="пресет не найден" if rule.broken else (rule.preset_name or "")
+        )
+        preset.add_css_class("volna-folder-rule-preset")
+        preset.set_halign(Gtk.Align.END)
+        if rule.broken:
+            preset.add_css_class("is-broken")
+            preset.set_tooltip_text("Пресет не найден")
+        row.append(preset)
+
+        remove = Gtk.Button()
+        remove.add_css_class("volna-folder-rule-remove")
+        remove.set_tooltip_text("Удалить привязку")
+        remove.update_property(
+            [Gtk.AccessibleProperty.LABEL],
+            [f"Удалить привязку: {single_line_path(rule.path)}"],
+        )
+        remove.set_child(icon("trash", px(14)))
+        remove.connect(
+            "clicked", lambda _b, value=rule.path: self._remove_folder(value)
+        )
+        row.append(remove)
+        return row
+
+    def _remove_folder(self, path: str) -> None:
+        self._folder_rules = tuple(
+            rule for rule in self._folder_rules if rule.path != path
+        )
+        self._rebuild_folders()
+        if self._on_unbind_folder is not None:
+            self._on_unbind_folder(path)
+
+    def sync_folders(self, rules: Sequence[FolderRuleRow]) -> None:
+        """Show an outside binding change without rebuilding an equal list."""
+        updated = tuple(rules)
+        if updated == self._folder_rules:
+            return
+
+        self._folder_rules = updated
+        self._rebuild_folders()
 
     def _place_groups(self) -> Gtk.Widget:
         """The optional groups below the places: bookmarks, volumes, network."""

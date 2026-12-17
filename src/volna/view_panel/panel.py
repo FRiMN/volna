@@ -21,7 +21,7 @@ from ..display import ViewCapabilities, ViewSettings  # noqa: E402
 from ..glyph import icon  # noqa: E402
 from ..size import px  # noqa: E402
 from ..widgets import dismiss_on_outside_click  # noqa: E402
-from .controls import footer, section, separator  # noqa: E402
+from .controls import section, separator  # noqa: E402
 from .presets import PresetsSection  # noqa: E402
 from .settings import SETTING_FEATURES  # noqa: E402
 from .settings.base import SettingFeature, SettingsSection  # noqa: E402
@@ -158,8 +158,6 @@ class ViewPanel:
                 body.append(feature.widget())
             content.append(container)
             content.append(separator())
-        content.append(footer("Изменения применяются сразу"))
-
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.set_max_content_height(px(_MAX_CONTENT_HEIGHT))
@@ -182,6 +180,8 @@ class ViewPanel:
     def _on_show(self, *_args: object) -> None:
         # The tooltip would hang over the open panel (same as the main menu).
         self._button.set_tooltip_text(None)
+        if self._presets is not None:
+            self._presets.reset_expanded()
         self.sync()
 
     def _on_closed(self, *_args: object) -> None:

@@ -14,14 +14,17 @@ design/view-panel.md §10.1 for the dropdown decision).
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Protocol
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 
-from gi.repository import Gtk  # noqa: E402
+from gi.repository import Gtk, Pango  # noqa: E402
 
+from ..display.folder_presets import single_line_path  # noqa: E402
 from ..display.presets import Preset  # noqa: E402
 from ..glyph import icon  # noqa: E402
 from ..size import px  # noqa: E402
@@ -29,6 +32,7 @@ from .controls import section  # noqa: E402
 
 PRESETS_TITLE = "Пресеты"
 UNMANAGED_LABEL = "Настроено вручную"
+MANUAL_BIND_HINT = "Нельзя привязать «Настроено вручную»: выберите пресет в списке"
 
 # The menu is a popup surface: GTK positions it near the anchor but does not
 # scroll it, so a long list used to run off the screen and the tail was
@@ -38,6 +42,22 @@ _MENU_MAX_ROWS = 14
 _MENU_MIN_ROWS = 4
 _MENU_ROW_PX = 26  # the row height; the list has no extra spacing
 _MENU_CHROME_PX = 220  # panel anchor, margins, popup padding
+
+
+@dataclass(frozen=True, slots=True)
+class BindingView:
+    """What the «Пресеты» section shows about the active folder's binding."""
+
+    state: str = "unavailable"  # unavailable | none | own | inherited | broken
+    preset_name: str | None = None
+    preset_id: str | None = None
+    origin: str | None = None
+    own: bool = False
+    temporary: bool = False
+    base_preset_name: str | None = None
+    active_preset_name: str | None = None
+    active_preset_id: str | None = None
+    trash: bool = False
 
 
 class PresetHost(Protocol):
@@ -58,6 +78,12 @@ class PresetHost(Protocol):
     def close_panel(self) -> None:
         """Dismiss the View panel itself (the preset is chosen, the task is done)."""
         ...
+
+    def binding_view(self) -> BindingView: ...
+
+    def bind_current_preset(self) -> None: ...
+
+    def unbind_current_preset(self) -> None: ...
 
 
 class PresetsSection:
@@ -110,11 +136,29 @@ class PresetsSection:
         self._save.set_child(icon("save", px(16)))
         self._save.connect("clicked", lambda _b: self._actions.open_save_dialog())
 
+        self._binding = Gtk.Button()
+        self._binding.add_css_class("volna-preset-binding")
+        self._binding.add_css_class("volna-preset-binding-toggle")
+        self._binding.set_halign(Gtk.Align.FILL)
+        self._binding.set_hexpand(True)
+        self._binding.connect("clicked", self._on_binding_toggled)
+        self._binding_expanded = False
+
+        self._binding_actions = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=px(3),
+        )
+        self._binding_actions.add_css_class("volna-preset-binding-actions")
+        self._binding_actions.set_halign(Gtk.Align.FILL)
+        self._binding_actions.set_visible(False)
+
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(4))
         row.add_css_class("volna-preset-row")
         row.append(self._select)
         row.append(self._save)
         self._body.append(row)
+        self._body.append(self._binding)
+        self._body.append(self._binding_actions)
 
     # -- public surface ---------------------------------------------------
 
@@ -167,6 +211,208 @@ class PresetsSection:
             [Gtk.AccessibleProperty.LABEL], [f"Пресет: {label_text}"]
         )
         self._rebuild_rows(active)
+        self._sync_binding(self._actions.binding_view())
+
+    def reset_expanded(self) -> None:
+        self._binding_expanded = False
+
+    def _on_binding_toggled(self, _button: Gtk.Button) -> None:
+        self._binding_expanded = not self._binding_expanded
+        self._sync_binding(self._actions.binding_view())
+
+    def _sync_binding(self, view: BindingView) -> None:
+        """Show the folder rule, its state and the explicit actions."""
+        hint = self._return_hint(view)
+        text = self._binding_text(view)
+        interactive = not view.trash and view.state != "unavailable"
+        self._binding.set_sensitive(interactive)
+        if not interactive:
+            self._binding_expanded = False
+        self._binding.set_child(self._binding_content(text, interactive))
+        self._binding.set_visible(True)
+        self._binding.remove_css_class("is-warning")
+        self._binding.remove_css_class("is-expanded")
+        if view.state == "broken":
+            self._binding.add_css_class("is-warning")
+        if self._binding_expanded:
+            self._binding.add_css_class("is-expanded")
+        self._binding.set_tooltip_text(hint)
+        action_label = (
+            "Скрыть действия привязки"
+            if self._binding_expanded
+            else "Показать действия привязки"
+        )
+        self._binding.update_property(
+            [Gtk.AccessibleProperty.DESCRIPTION],
+            [hint or text],
+        )
+        self._binding.update_property(
+            [Gtk.AccessibleProperty.LABEL],
+            [f"{text}. {action_label}"] if interactive else [text],
+        )
+        self._rebuild_binding_actions(view)
+
+    def _binding_content(self, text: str, interactive: bool) -> Gtk.Widget:
+        content = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=px(6),
+        )
+        label = Gtk.Label(label=text)
+        label.add_css_class("volna-preset-binding-text")
+        label.set_halign(Gtk.Align.START)
+        label.set_xalign(0)
+        label.set_hexpand(True)
+        label.set_wrap(True)
+        content.append(label)
+        if interactive:
+            chevron = icon("down", px(14), dim=True)
+            chevron.add_css_class("volna-preset-binding-chevron")
+            content.append(chevron)
+        return content
+
+    @staticmethod
+    def _return_hint(view: BindingView) -> str | None:
+        if not view.temporary:
+            return None
+        if view.base_preset_name is None:
+            return "При выходе вернётся: настроено вручную"
+
+        return f"При выходе вернётся: «{view.base_preset_name}»"
+
+    @staticmethod
+    def _binding_text(view: BindingView) -> str:
+        if view.state == "own":
+            text = f"Папка и вложенные: «{view.preset_name}»"
+            return f"{text} · временно" if view.temporary else text
+        if view.state == "inherited":
+            origin = single_line_path(view.origin or "")
+            text = f"Наследуется от {origin}: «{view.preset_name}»"
+            return f"{text} · временно" if view.temporary else text
+        if view.state == "broken":
+            if view.own or not view.origin:
+                return "Папка и вложенные: пресет не найден"
+            return f"Наследуется от {single_line_path(view.origin)}: пресет не найден"
+        if view.trash:
+            return "Вид папки: недоступно в корзине"
+        if view.state in ("none", "unavailable"):
+            return "Вид папки: не задан"
+        return ""
+
+    def _rebuild_binding_actions(self, view: BindingView) -> None:
+        child = self._binding_actions.get_first_child()
+        while child is not None:
+            following = child.get_next_sibling()
+            self._binding_actions.remove(child)
+            child = following
+
+        if view.trash or view.state == "unavailable":
+            self._binding_actions.set_visible(False)
+            return
+        if not self._binding_expanded:
+            self._binding_actions.set_visible(False)
+            return
+
+        active_name = view.active_preset_name
+        active_id = view.active_preset_id
+        bound_id = view.preset_id if view.state in ("own", "inherited") else None
+        same_preset = (
+            active_id is not None and bound_id is not None and active_id == bound_id
+        )
+        if view.state == "none":
+            tooltip = (
+                f"Привязать папку и вложенные к пресету «{active_name}»"
+                if active_name is not None
+                else MANUAL_BIND_HINT
+            )
+            self._binding_actions.append(
+                self._binding_link(
+                    "Привязать папку к пресету",
+                    self._actions.bind_current_preset,
+                    enabled=active_name is not None,
+                    tooltip=tooltip,
+                )
+            )
+        elif view.state == "inherited" or (view.state == "broken" and not view.own):
+            if active_name is not None:
+                self._binding_actions.append(
+                    self._binding_link(
+                        f"Закрепить «{active_name}» для этой папки",
+                        self._actions.bind_current_preset,
+                    )
+                )
+            else:
+                self._binding_actions.append(
+                    self._binding_link(
+                        "Закрепить пресет для этой папки",
+                        self._actions.bind_current_preset,
+                        enabled=False,
+                    )
+                )
+        else:
+            if active_name is not None and not same_preset:
+                self._binding_actions.append(
+                    self._binding_link(
+                        f"Заменить на «{active_name}»",
+                        self._actions.bind_current_preset,
+                    )
+                )
+            elif active_name is None:
+                self._binding_actions.append(
+                    self._binding_link(
+                        "Заменить привязку",
+                        self._actions.bind_current_preset,
+                        enabled=False,
+                    )
+                )
+            self._binding_actions.append(
+                self._binding_link(
+                    "Снять привязку",
+                    self._actions.unbind_current_preset,
+                    danger=True,
+                )
+            )
+
+        self._binding_actions.set_visible(
+            self._binding_actions.get_first_child() is not None
+        )
+
+    def _binding_link(
+        self,
+        label: str,
+        callback: Callable[[], None],
+        *,
+        enabled: bool = True,
+        danger: bool = False,
+        tooltip: str | None = None,
+    ) -> Gtk.Button:
+        button = Gtk.Button(label=label)
+        self._wrap_button_label(button)
+        button.add_css_class("volna-preset-binding-link")
+        if danger:
+            button.add_css_class("is-danger")
+        button.set_halign(Gtk.Align.START)
+        button.set_sensitive(enabled)
+        if not enabled:
+            button.set_tooltip_text(MANUAL_BIND_HINT)
+        elif tooltip is not None:
+            button.set_tooltip_text(tooltip)
+        button.connect("clicked", lambda _b: callback())
+        return button
+
+    @staticmethod
+    def _wrap_button_label(button: Gtk.Button) -> None:
+        child = button.get_child()
+        if isinstance(child, Gtk.Label):
+            child.add_css_class("volna-preset-binding-label")
+            child.set_wrap(True)
+            child.set_xalign(0)
+            PresetsSection._underline_label(child)
+
+    @staticmethod
+    def _underline_label(label: Gtk.Label) -> None:
+        attributes = Pango.AttrList()
+        attributes.insert(Pango.attr_underline_new(Pango.Underline.SINGLE))
+        label.set_attributes(attributes)
 
     # -- construction -----------------------------------------------------
 
@@ -255,4 +501,10 @@ class PresetsSection:
         self._actions.close_panel()
 
 
-__all__ = ["PRESETS_TITLE", "PresetHost", "PresetsSection", "UNMANAGED_LABEL"]
+__all__ = [
+    "MANUAL_BIND_HINT",
+    "PRESETS_TITLE",
+    "PresetHost",
+    "PresetsSection",
+    "UNMANAGED_LABEL",
+]

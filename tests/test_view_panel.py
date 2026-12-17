@@ -340,9 +340,7 @@ def test_popover_has_only_live_sections(panel) -> None:
         "По убыванию",
         "По возрастанию",
     ]
-    assert _texts(harness.window, "volna-view-footer") == [
-        "Изменения применяются сразу"
-    ]
+    assert _by_class(harness.window, "volna-view-footer") == []
 
     # Deferred sections must not be rendered at all (no dead controls).
     labels = [
@@ -1041,7 +1039,6 @@ def test_theme_stylesheet_has_a_view_panel_block() -> None:
         ".volna-radio > radio",
         ".volna-check > check",
         ".volna-seg button.toggle",
-        ".volna-view-footer",
         ".volna-zoom-scale",
         ".volna-zoom-scale > marks indicator",
     ):

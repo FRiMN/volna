@@ -71,6 +71,10 @@ class RenameHost(Protocol):
         """Move the bookmarks at or under ``old`` to ``new`` and save them."""
         ...
 
+    def rebase_folder_bindings(self, old: Path, new: Path) -> None:
+        """Move folder-preset rules at or under ``old`` to ``new`` and save."""
+        ...
+
     def rename_applied(self) -> None:
         """Repaint the tab titles and the active tab's path after a rename."""
         ...
@@ -202,6 +206,7 @@ class RenameActions:
         """Show the new name where it belongs: listings, tabs, bookmarks."""
         old_path = request.target.path
         new_path = result.new_path or (request.directory / new_name)
+        self._host.rebase_folder_bindings(old_path, new_path)
         for tab in self._host.tabs():
             if tab.path == request.directory:
                 tab.rename_entry(request.target.name, new_name)

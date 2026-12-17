@@ -210,6 +210,53 @@ def _binding_labels(window: object) -> list[str]:
     return [_binding_button_text(button) for button in _binding_buttons(window)]
 
 
+def _press_key(name: str = "Return") -> None:
+    """A real key press (XTest), the way keyboard activation reaches the link."""
+    import ctypes
+    import ctypes.util
+
+    x11_path = ctypes.util.find_library("X11")
+    xtst_path = ctypes.util.find_library("Xtst")
+    if x11_path is None or xtst_path is None:
+        pytest.skip("libX11/libXtst are not installed")
+
+    x11 = ctypes.CDLL(x11_path)
+    xtst = ctypes.CDLL(xtst_path)
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+    x11.XStringToKeysym.restype = ctypes.c_ulong
+    x11.XStringToKeysym.argtypes = [ctypes.c_char_p]
+    x11.XKeysymToKeycode.restype = ctypes.c_ubyte
+    x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    x11.XFlush.argtypes = [ctypes.c_void_p]
+    xtst.XTestFakeKeyEvent.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint,
+        ctypes.c_int,
+        ctypes.c_ulong,
+    ]
+
+    display = x11.XOpenDisplay(None)
+    assert display, "cannot open the X display"
+    try:
+        keycode = x11.XKeysymToKeycode(display, x11.XStringToKeysym(name.encode()))
+        xtst.XTestFakeKeyEvent(display, keycode, True, 0)
+        xtst.XTestFakeKeyEvent(display, keycode, False, 0)
+        x11.XFlush(display)
+    finally:
+        x11.XCloseDisplay(display)
+
+
+def _binding_focus(window: object):
+    """The focused control when it is one of the binding controls."""
+    focus = window.get_focus()
+    toggle = _binding_toggle(window)
+    if focus is toggle or focus in _binding_buttons(window):
+        return focus
+    return None
+
+
 def _click_binding(window: object, label: str) -> None:
     _expand_binding(window)
     _binding_button(window, label).emit("clicked")
@@ -503,6 +550,93 @@ def test_binding_action_binds_the_active_preset_and_shows_the_row(
             0
         ].get_tooltip_text()
     )
+
+
+def test_keyboard_binding_action_keeps_focus_in_the_block(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore(
+        (FolderBinding(normalize_path(paths["a"]), P0.id),)
+    )
+    window = window_factory(paths["a"], folders=folders, settings=P0.settings)
+    _open_panel(window)
+    _expand_binding(window)
+    assert _binding_labels(window) == ["Снять привязку"]
+    unbind = _binding_button(window, "Снять привязку")
+    unbind.grab_focus()
+    _pump(0.05)
+    assert window.get_focus() is unbind
+
+    _press_key()
+    _pump(0.2)
+
+    assert _binding_labels(window) == ["Привязать папку к пресету"]
+    focus = _binding_focus(window)
+    assert focus is not None
+    assert focus.get_sensitive()
+
+
+def test_keyboard_replacing_the_binding_keeps_focus_in_the_block(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore(
+        (FolderBinding(normalize_path(paths["a"]), P0.id),)
+    )
+    window = window_factory(paths["a"], folders=folders, settings=P0.settings)
+    _apply_preset(window, P2.id)
+    _open_panel(window)
+    _expand_binding(window)
+    replace_label = f"Заменить на «{P2.name}»"
+    assert _binding_labels(window) == [replace_label, "Снять привязку"]
+    replace = _binding_button(window, replace_label)
+    replace.grab_focus()
+    _pump(0.05)
+    assert window.get_focus() is replace
+
+    _press_key()
+    _pump(0.2)
+
+    assert _binding_labels(window) == ["Снять привязку"]
+    focus = _binding_focus(window)
+    assert focus is not None
+    assert focus.get_sensitive()
+
+
+def test_keyboard_unbind_falls_back_to_the_binding_row(
+    window_factory, tmp_path: Path
+) -> None:
+    """When no action link stays actionable, focus goes to the binding state row.
+
+    The base view here is manual, so after unbinding, «Привязать папку к
+    пресету» is disabled and cannot take focus; without an explicit fallback
+    the destroyed link sends focus to an unrelated panel control.
+    """
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore(
+        (FolderBinding(normalize_path(paths["a"]), P0.id),)
+    )
+    window = window_factory(paths["a"], folders=folders, settings=ViewSettings(zoom=77))
+    _pump(0.05)
+    _assert_preset(window, P0)
+    _make_manual(window, zoom=50)
+    _open_panel(window)
+    _expand_binding(window)
+    assert _binding_labels(window) == ["Заменить привязку", "Снять привязку"]
+    unbind = _binding_button(window, "Снять привязку")
+    unbind.grab_focus()
+    _pump(0.05)
+    assert window.get_focus() is unbind
+
+    _press_key()
+    _pump(0.2)
+
+    assert _binding_labels(window) == ["Привязать папку к пресету"]
+    assert not _binding_button(window, "Привязать папку к пресету").get_sensitive()
+    focus = _binding_focus(window)
+    assert focus is _binding_toggle(window)
+    assert focus.get_sensitive()
 
 
 def test_binding_in_an_unbound_folder_starts_a_temporary_layer(

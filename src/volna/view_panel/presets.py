@@ -299,6 +299,7 @@ class PresetsSection:
         return ""
 
     def _rebuild_binding_actions(self, view: BindingView) -> None:
+        focused = self._binding_action_focus()
         child = self._binding_actions.get_first_child()
         while child is not None:
             following = child.get_next_sibling()
@@ -307,9 +308,11 @@ class PresetsSection:
 
         if view.trash or view.state == "unavailable":
             self._binding_actions.set_visible(False)
+            self._restore_binding_action_focus(focused)
             return
         if not self._binding_expanded:
             self._binding_actions.set_visible(False)
+            self._restore_binding_action_focus(focused)
             return
 
         active_name = view.active_preset_name
@@ -374,6 +377,75 @@ class PresetsSection:
 
         self._binding_actions.set_visible(
             self._binding_actions.get_first_child() is not None
+        )
+        self._restore_binding_action_focus(focused)
+
+    def _binding_action_focus(self) -> tuple[int, str] | None:
+        """The focused binding action, if focus is inside the actions block."""
+        root = self._binding_actions.get_root()
+        focused = root.get_focus() if root is not None else None
+        if focused is None:
+            return None
+
+        child = self._binding_actions.get_first_child()
+        index = 0
+        while child is not None:
+            if focused is child or focused.is_ancestor(child):
+                label = child.get_label() if isinstance(child, Gtk.Button) else ""
+                return index, label
+            index += 1
+            child = child.get_next_sibling()
+        return None
+
+    def _restore_binding_action_focus(self, focused: tuple[int, str] | None) -> None:
+        """Keep keyboard focus in the binding block after its buttons rebuild.
+
+        A rebuilt action keeps focus on the same action when it survives, or
+        moves to the nearest actionable link. With no actionable link left,
+        focus goes to the binding state row instead of escaping the block.
+        """
+        if focused is None:
+            return
+
+        old_index, old_label = focused
+        buttons = []
+        child = self._binding_actions.get_first_child()
+        while child is not None:
+            if isinstance(child, Gtk.Button):
+                buttons.append(child)
+            child = child.get_next_sibling()
+
+        target = next(
+            (
+                button
+                for button in buttons
+                if button.get_label() == old_label and self._takes_focus(button)
+            ),
+            None,
+        )
+        if target is None:
+            target = next(
+                (button for button in buttons[old_index:] if self._takes_focus(button)),
+                None,
+            )
+        if target is None:
+            target = next(
+                (
+                    button
+                    for button in reversed(buttons[:old_index])
+                    if self._takes_focus(button)
+                ),
+                None,
+            )
+        if target is None and self._takes_focus(self._binding):
+            target = self._binding
+        if target is not None:
+            target.grab_focus()
+
+    @staticmethod
+    def _takes_focus(widget: Gtk.Widget) -> bool:
+        return bool(
+            widget.get_visible() and widget.get_sensitive() and widget.get_focusable()
         )
 
     def _binding_link(

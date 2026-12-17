@@ -6,13 +6,15 @@ status: "accepted"
 area: "view"
 aliases: []
 amends: ["view/thumbnails"]
-amended_by: ["view/video-preview-contain"]
+amended_by: ["view/video-preview-contain", "view/preview-class-for-crop"]
 supersedes: []
 superseded_by: []
 related: ["design/decisions/view/thumbnails.md", "design/decisions/view/folder-thumbnails.md", "design/view-panel.md"]
 ---
 
 # Превью заполняет квадрат слота: центральный кроп вместо пустых полей
+
+**Статус:** дополнено [preview-class-for-crop](preview-class-for-crop.md) — класс превью учитывает пропорции кадра, чтобы кроп не растягивал маленькую запись.
 
 - **Контекст:** слот «Столбцов» — 48 px, «Значков» — 60 px, и `Gtk.Image` меряется по `pixel_size`. Превью раньше вписывалось в квадрат с сохранением пропорций. Для портретного видео 58×128 при слоте 48 это давало полосу 22×48 в прозрачном квадрате: пользователь видел не кадр, а узкую полоску и считал превью испорченным. Особенно заметно в «Столбцах», где соседние строки выглядят как рваные полосы.
 

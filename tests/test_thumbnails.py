@@ -159,6 +159,30 @@ def test_size_for_takes_the_smallest_covering_class(
     assert ThumbnailCache(tmp_path).size_for(device_px) is expected
 
 
+@pytest.mark.parametrize(
+    ("device_px", "width", "height", "expected"),
+    [
+        (120, 400, 400, ThumbnailSize.NORMAL),
+        (120, 300, 200, ThumbnailSize.LARGE),
+        (120, 200, 300, ThumbnailSize.LARGE),
+        (96, 300, 200, ThumbnailSize.LARGE),
+        (240, 300, 200, ThumbnailSize.X_LARGE),
+        (120, 3000, 1000, ThumbnailSize.X_LARGE),
+        (120, 0, 200, ThumbnailSize.NORMAL),
+        (0, 300, 200, ThumbnailSize.NORMAL),
+    ],
+)
+def test_size_for_crop_covers_the_short_side(
+    device_px: int,
+    width: int,
+    height: int,
+    expected: ThumbnailSize,
+    tmp_path: Path,
+) -> None:
+    """A contain preview fills the slot by its short side, not its long one."""
+    assert ThumbnailCache(tmp_path).size_for_crop(device_px, width, height) is expected
+
+
 # -- validity ----------------------------------------------------------------
 
 

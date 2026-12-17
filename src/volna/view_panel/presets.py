@@ -14,6 +14,7 @@ design/view-panel.md §10.1 for the dropdown decision).
 
 from __future__ import annotations
 
+import abc
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
@@ -84,6 +85,137 @@ class PresetHost(Protocol):
     def bind_current_preset(self) -> None: ...
 
     def unbind_current_preset(self) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class _BindingAction:
+    """One link in the binding action block."""
+
+    label: str
+    callback: Callable[[], None]
+    enabled: bool = True
+    danger: bool = False
+    tooltip: str | None = None
+
+
+class _BindingActionStrategy(abc.ABC):
+    """Which action links a binding state offers."""
+
+    @abc.abstractmethod
+    def actions(
+        self, view: BindingView, host: PresetHost
+    ) -> tuple[_BindingAction, ...]: ...
+
+
+class _UnboundActions(_BindingActionStrategy):
+    """The folder has no rule yet: bind it to the active preset."""
+
+    def actions(
+        self, view: BindingView, host: PresetHost
+    ) -> tuple[_BindingAction, ...]:
+        active = view.active_preset_name
+        if active is None:
+            return (
+                _BindingAction(
+                    "Привязать папку к пресету",
+                    host.bind_current_preset,
+                    enabled=False,
+                ),
+            )
+        return (
+            _BindingAction(
+                "Привязать папку к пресету",
+                host.bind_current_preset,
+                tooltip=f"Привязать папку и вложенные к пресету «{active}»",
+            ),
+        )
+
+
+class _InheritedActions(_BindingActionStrategy):
+    """A parent rule applies: pin it to this folder for an own rule."""
+
+    def actions(
+        self, view: BindingView, host: PresetHost
+    ) -> tuple[_BindingAction, ...]:
+        active = view.active_preset_name
+        if active is None:
+            return (
+                _BindingAction(
+                    "Закрепить пресет для этой папки",
+                    host.bind_current_preset,
+                    enabled=False,
+                ),
+            )
+        return (
+            _BindingAction(
+                f"Закрепить «{active}» для этой папки",
+                host.bind_current_preset,
+            ),
+        )
+
+
+class _BoundActions(_BindingActionStrategy):
+    """The folder is bound: replace the rule or unbind it."""
+
+    def actions(
+        self, view: BindingView, host: PresetHost
+    ) -> tuple[_BindingAction, ...]:
+        replace = self._replace_action(view, host)
+        unbind = _BindingAction(
+            "Снять привязку",
+            host.unbind_current_preset,
+            danger=True,
+        )
+        if replace is None:
+            return (unbind,)
+        return (replace, unbind)
+
+    @staticmethod
+    def _replace_action(view: BindingView, host: PresetHost) -> _BindingAction | None:
+        active = view.active_preset_name
+        if active is None:
+            return _BindingAction(
+                "Заменить привязку",
+                host.bind_current_preset,
+                enabled=False,
+            )
+        if _same_active_preset(view):
+            return None
+        return _BindingAction(
+            f"Заменить на «{active}»",
+            host.bind_current_preset,
+        )
+
+
+def _same_active_preset(view: BindingView) -> bool:
+    if view.state not in ("own", "inherited"):
+        return False
+    return (
+        view.active_preset_id is not None
+        and view.preset_id is not None
+        and view.active_preset_id == view.preset_id
+    )
+
+
+_UNBOUND_ACTIONS = _UnboundActions()
+_INHERITED_ACTIONS = _InheritedActions()
+_BOUND_ACTIONS = _BoundActions()
+
+
+def _binding_action_strategy(view: BindingView) -> _BindingActionStrategy:
+    if view.state == "none":
+        return _UNBOUND_ACTIONS
+    if view.state == "inherited" or (view.state == "broken" and not view.own):
+        return _INHERITED_ACTIONS
+    return _BOUND_ACTIONS
+
+
+def _binding_action_specs(
+    view: BindingView, host: PresetHost, *, expanded: bool
+) -> tuple[_BindingAction, ...]:
+    if not expanded or view.trash or view.state == "unavailable":
+        return ()
+    return _binding_action_strategy(view).actions(view, host)
 
 
 class PresetsSection:
@@ -300,85 +432,19 @@ class PresetsSection:
 
     def _rebuild_binding_actions(self, view: BindingView) -> None:
         focused = self._binding_action_focus()
-        child = self._binding_actions.get_first_child()
-        while child is not None:
-            following = child.get_next_sibling()
-            self._binding_actions.remove(child)
-            child = following
-
-        if view.trash or view.state == "unavailable":
-            self._binding_actions.set_visible(False)
-            self._restore_binding_action_focus(focused)
-            return
-        if not self._binding_expanded:
-            self._binding_actions.set_visible(False)
-            self._restore_binding_action_focus(focused)
-            return
-
-        active_name = view.active_preset_name
-        active_id = view.active_preset_id
-        bound_id = view.preset_id if view.state in ("own", "inherited") else None
-        same_preset = (
-            active_id is not None and bound_id is not None and active_id == bound_id
+        actions = _binding_action_specs(
+            view,
+            self._actions,
+            expanded=self._binding_expanded,
         )
-        if view.state == "none":
-            tooltip = (
-                f"Привязать папку и вложенные к пресету «{active_name}»"
-                if active_name is not None
-                else MANUAL_BIND_HINT
-            )
-            self._binding_actions.append(
-                self._binding_link(
-                    "Привязать папку к пресету",
-                    self._actions.bind_current_preset,
-                    enabled=active_name is not None,
-                    tooltip=tooltip,
-                )
-            )
-        elif view.state == "inherited" or (view.state == "broken" and not view.own):
-            if active_name is not None:
-                self._binding_actions.append(
-                    self._binding_link(
-                        f"Закрепить «{active_name}» для этой папки",
-                        self._actions.bind_current_preset,
-                    )
-                )
-            else:
-                self._binding_actions.append(
-                    self._binding_link(
-                        "Закрепить пресет для этой папки",
-                        self._actions.bind_current_preset,
-                        enabled=False,
-                    )
-                )
-        else:
-            if active_name is not None and not same_preset:
-                self._binding_actions.append(
-                    self._binding_link(
-                        f"Заменить на «{active_name}»",
-                        self._actions.bind_current_preset,
-                    )
-                )
-            elif active_name is None:
-                self._binding_actions.append(
-                    self._binding_link(
-                        "Заменить привязку",
-                        self._actions.bind_current_preset,
-                        enabled=False,
-                    )
-                )
-            self._binding_actions.append(
-                self._binding_link(
-                    "Снять привязку",
-                    self._actions.unbind_current_preset,
-                    danger=True,
-                )
-            )
-
-        self._binding_actions.set_visible(
-            self._binding_actions.get_first_child() is not None
-        )
+        self._render_binding_actions(actions)
         self._restore_binding_action_focus(focused)
+
+    def _render_binding_actions(self, actions: tuple[_BindingAction, ...]) -> None:
+        self._clear_children(self._binding_actions)
+        for action in actions:
+            self._binding_actions.append(self._binding_link(action))
+        self._binding_actions.set_visible(bool(actions))
 
     def _binding_action_focus(self) -> tuple[int, str] | None:
         """The focused binding action, if focus is inside the actions block."""
@@ -387,14 +453,9 @@ class PresetsSection:
         if focused is None:
             return None
 
-        child = self._binding_actions.get_first_child()
-        index = 0
-        while child is not None:
-            if focused is child or focused.is_ancestor(child):
-                label = child.get_label() if isinstance(child, Gtk.Button) else ""
-                return index, label
-            index += 1
-            child = child.get_next_sibling()
+        for index, button in enumerate(self._binding_action_buttons()):
+            if focused is button or focused.is_ancestor(button):
+                return index, button.get_label() or ""
         return None
 
     def _restore_binding_action_focus(self, focused: tuple[int, str] | None) -> None:
@@ -408,39 +469,45 @@ class PresetsSection:
             return
 
         old_index, old_label = focused
+        target = self._focus_candidate(
+            self._binding_action_buttons(),
+            old_index,
+            old_label,
+        )
+        if target is None and self._takes_focus(self._binding):
+            target = self._binding
+        if target is not None:
+            target.grab_focus()
+
+    def _focus_candidate(
+        self,
+        buttons: list[Gtk.Button],
+        old_index: int,
+        old_label: str,
+    ) -> Gtk.Button | None:
+        same = [
+            button
+            for button in buttons
+            if button.get_label() == old_label and self._takes_focus(button)
+        ]
+        if same:
+            return same[0]
+        later = [button for button in buttons[old_index:] if self._takes_focus(button)]
+        if later:
+            return later[0]
+        earlier = [
+            button for button in buttons[:old_index] if self._takes_focus(button)
+        ]
+        return earlier[-1] if earlier else None
+
+    def _binding_action_buttons(self) -> list[Gtk.Button]:
         buttons = []
         child = self._binding_actions.get_first_child()
         while child is not None:
             if isinstance(child, Gtk.Button):
                 buttons.append(child)
             child = child.get_next_sibling()
-
-        target = next(
-            (
-                button
-                for button in buttons
-                if button.get_label() == old_label and self._takes_focus(button)
-            ),
-            None,
-        )
-        if target is None:
-            target = next(
-                (button for button in buttons[old_index:] if self._takes_focus(button)),
-                None,
-            )
-        if target is None:
-            target = next(
-                (
-                    button
-                    for button in reversed(buttons[:old_index])
-                    if self._takes_focus(button)
-                ),
-                None,
-            )
-        if target is None and self._takes_focus(self._binding):
-            target = self._binding
-        if target is not None:
-            target.grab_focus()
+        return buttons
 
     @staticmethod
     def _takes_focus(widget: Gtk.Widget) -> bool:
@@ -448,27 +515,26 @@ class PresetsSection:
             widget.get_visible() and widget.get_sensitive() and widget.get_focusable()
         )
 
-    def _binding_link(
-        self,
-        label: str,
-        callback: Callable[[], None],
-        *,
-        enabled: bool = True,
-        danger: bool = False,
-        tooltip: str | None = None,
-    ) -> Gtk.Button:
-        button = Gtk.Button(label=label)
+    @staticmethod
+    def _clear_children(container: Gtk.Widget) -> None:
+        child = container.get_first_child()
+        while child is not None:
+            following = child.get_next_sibling()
+            container.remove(child)
+            child = following
+
+    def _binding_link(self, action: _BindingAction) -> Gtk.Button:
+        button = Gtk.Button(label=action.label)
         self._wrap_button_label(button)
         button.add_css_class("volna-preset-binding-link")
-        if danger:
+        if action.danger:
             button.add_css_class("is-danger")
         button.set_halign(Gtk.Align.START)
-        button.set_sensitive(enabled)
-        if not enabled:
-            button.set_tooltip_text(MANUAL_BIND_HINT)
-        elif tooltip is not None:
+        button.set_sensitive(action.enabled)
+        tooltip = MANUAL_BIND_HINT if not action.enabled else action.tooltip
+        if tooltip is not None:
             button.set_tooltip_text(tooltip)
-        button.connect("clicked", lambda _b: callback())
+        button.connect("clicked", lambda _b: action.callback())
         return button
 
     @staticmethod
@@ -495,12 +561,7 @@ class PresetsSection:
         return row
 
     def _rebuild_rows(self, active: Preset | None) -> None:
-        child = self._list.get_first_child()
-        while child is not None:
-            following = child.get_next_sibling()
-            self._list.remove(child)
-            child = following
-
+        self._clear_children(self._list)
         self._rows.clear()
         for preset in self._actions.visible_presets():
             is_current = active is not None and preset.id == active.id

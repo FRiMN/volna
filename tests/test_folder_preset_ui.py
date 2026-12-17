@@ -531,13 +531,25 @@ def test_binding_actions_collapse_and_reset_when_the_panel_reopens(
     )
     _open_panel(window)
     assert not _binding_actions_visible(window)
+    toggle = _binding_toggle(window)
+    assert not toggle.has_css_class("is-expanded")
 
     _expand_binding(window)
     assert _binding_labels(window) == ["Привязать папку к пресету"]
+    assert toggle.has_css_class("is-expanded")
+    chevron = _by_class(toggle, "volna-preset-binding-chevron")
+    assert len(chevron) == 1
+    image_file = chevron[0].get_property("file")
+    assert image_file is not None
+    assert (
+        Path(image_file if isinstance(image_file, str) else image_file.get_path()).name
+        == "down.svg"
+    )
 
     _binding_toggle(window).emit("clicked")
     _pump(0.03)
     assert not _binding_actions_visible(window)
+    assert not toggle.has_css_class("is-expanded")
 
     _expand_binding(window)
     window._view_panel.close()

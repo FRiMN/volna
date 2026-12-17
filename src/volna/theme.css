@@ -1957,6 +1957,14 @@ popover.volna-view-popover > contents > scrolledwindow {
   font-size: 0.8571em;
 }
 
+.volna-preset-binding-chevron {
+  transition: transform 120ms ease;
+}
+
+.volna-preset-binding.is-expanded .volna-preset-binding-chevron {
+  transform: rotate(180deg);
+}
+
 .volna-preset-binding-label {
   text-decoration: underline;
 }

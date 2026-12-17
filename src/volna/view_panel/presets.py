@@ -231,8 +231,11 @@ class PresetsSection:
         self._binding.set_child(self._binding_content(text, interactive))
         self._binding.set_visible(True)
         self._binding.remove_css_class("is-warning")
+        self._binding.remove_css_class("is-expanded")
         if view.state == "broken":
             self._binding.add_css_class("is-warning")
+        if self._binding_expanded:
+            self._binding.add_css_class("is-expanded")
         self._binding.set_tooltip_text(hint)
         action_label = (
             "Скрыть действия привязки"
@@ -262,8 +265,9 @@ class PresetsSection:
         label.set_wrap(True)
         content.append(label)
         if interactive:
-            arrow = "up" if self._binding_expanded else "down"
-            content.append(icon(arrow, px(14), dim=True))
+            chevron = icon("down", px(14), dim=True)
+            chevron.add_css_class("volna-preset-binding-chevron")
+            content.append(chevron)
         return content
 
     @staticmethod

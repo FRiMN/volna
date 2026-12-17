@@ -37,6 +37,7 @@ from .settings import (
     startup_directory_from_value,
     theme_from_value,
 )
+from .window_geometry import WindowGeometry
 
 SCHEMA_VERSION = 2
 
@@ -102,6 +103,9 @@ class SettingsDocument:
     # The active tab's path at close time, used only when startup_directory is
     # LAST and the directory still exists. Stored as text; not a GIO location.
     last_directory: str | None = None
+    # The main window's size and screen position
+    # (design/decisions/platform/window-geometry.md).
+    window: WindowGeometry = field(default_factory=WindowGeometry)
     issues: tuple[str, ...] = ()
 
 
@@ -120,10 +124,12 @@ class ViewSettingsStore(Protocol):
         places: PlacesState | None = None,
         startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
         last_directory: str | None = None,
+        window: WindowGeometry | None = None,
     ) -> bool:
         """Persist the last view, the column widths, the panel layout, the
-        theme, both icon modes, the device threshold, the hidden places and
-        the startup choice; ``False`` means the caller stays in memory."""
+        theme, both icon modes, the device threshold, the hidden places,
+        the startup choice and the window geometry; ``False`` means the
+        caller stays in memory."""
         ...
 
 
@@ -144,6 +150,7 @@ class MemoryViewSettingsStore:
         issues: tuple[str, ...] = (),
         startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
         last_directory: str | None = None,
+        window: WindowGeometry | None = None,
     ) -> None:
         self._view = view
         self._columns = columns or ColumnWidths()
@@ -156,6 +163,7 @@ class MemoryViewSettingsStore:
         self._issues = issues
         self._startup_directory = startup_directory
         self._last_directory = last_directory
+        self._window = window if window is not None else WindowGeometry()
 
     def load(self) -> SettingsDocument:
         return SettingsDocument(
@@ -169,6 +177,7 @@ class MemoryViewSettingsStore:
             places=self._places,
             startup_directory=self._startup_directory,
             last_directory=self._last_directory,
+            window=self._window,
             issues=self._issues,
         )
 
@@ -184,6 +193,7 @@ class MemoryViewSettingsStore:
         places: PlacesState | None = None,
         startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
         last_directory: str | None = None,
+        window: WindowGeometry | None = None,
     ) -> bool:
         self._view = view
         self._columns = columns
@@ -195,6 +205,7 @@ class MemoryViewSettingsStore:
         self._places = places if places is not None else PlacesState()
         self._startup_directory = startup_directory
         self._last_directory = last_directory
+        self._window = window if window is not None else WindowGeometry()
         return True
 
 
@@ -241,6 +252,7 @@ class JsonViewSettingsStore:
         places: PlacesState | None = None,
         startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
         last_directory: str | None = None,
+        window: WindowGeometry | None = None,
     ) -> bool:
         if self._read_only:
             _LOG.warning("settings are read-only: %s", self._paths.file)
@@ -257,6 +269,7 @@ class JsonViewSettingsStore:
             places if places is not None else PlacesState(),
             startup_directory,
             last_directory,
+            window if window is not None else WindowGeometry(),
         )
         if payload == self._last_payload:
             return True
@@ -311,6 +324,7 @@ class JsonViewSettingsStore:
         last_directory = raw.get("last_directory")
         if not isinstance(last_directory, str):
             last_directory = None
+        window = WindowGeometry.from_mapping(raw.get("window"))
         view_raw = raw.get("view")
         if not isinstance(view_raw, Mapping):
             return SettingsDocument(
@@ -323,6 +337,7 @@ class JsonViewSettingsStore:
                 low_space_gib=low_space_gib,
                 startup_directory=startup_directory,
                 last_directory=last_directory,
+                window=window,
             )
 
         return SettingsDocument(
@@ -336,6 +351,7 @@ class JsonViewSettingsStore:
             low_space_gib=low_space_gib,
             startup_directory=startup_directory,
             last_directory=last_directory,
+            window=window,
         )
 
     def _write_atomically(self, payload: str) -> None:
@@ -371,6 +387,7 @@ def _encode(
     places: PlacesState,
     startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
     last_directory: str | None = None,
+    window: WindowGeometry | None = None,
 ) -> str:
     if last_directory is not None:
         try:
@@ -396,6 +413,7 @@ def _encode(
         "places": places.to_mapping(),
         "startup_directory": startup_directory.value,
         "last_directory": last_directory,
+        "window": (window if window is not None else WindowGeometry()).to_mapping(),
     }
 
     return json.dumps(document, ensure_ascii=False, indent=2) + "\n"

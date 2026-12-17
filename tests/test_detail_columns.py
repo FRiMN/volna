@@ -312,6 +312,7 @@ class _RecordingStore:
         places: PlacesState | None = None,
         startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
         last_directory: str | None = None,
+        window=None,
     ) -> bool:
         self.saved.append((view, columns, panels, theme))
         self.saved_file_icons.append(file_icons)

@@ -80,6 +80,7 @@ class VolnaApplication(Gtk.Application):
             folder_icons=document.folder_icons,
             low_space_gib=document.low_space_gib,
             startup_directory=document.startup_directory,
+            window=document.window,
             issues=document.issues,
         )
         self._window_services = WindowServices(

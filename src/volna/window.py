@@ -71,6 +71,7 @@ from .display import (  # noqa: E402
     ViewCapabilities,
     ViewSettings,
     ViewSettingsStore,
+    WindowGeometry,
 )
 from .files.delete import (  # noqa: E402
     DeleteResult,
@@ -121,6 +122,7 @@ from .widgets import (  # noqa: E402
     label,
     vbox,
 )
+from .window_placement import read_geometry, restore_position  # noqa: E402
 
 # The status bar's free-space query is a statvfs call; live refresh can invoke
 # the status update several times a second, so the device block is refreshed at
@@ -208,6 +210,8 @@ class WindowSnapshot:
     folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS
     low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value
     startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY
+    # The main window's remembered size and screen position (platform/window-geometry).
+    window: WindowGeometry = field(default_factory=WindowGeometry)
     issues: tuple[str, ...] = ()
     # The fixed «Места» registry. ``None`` resolves it from XDG at
     # construction; direct window tests pass a tuple so they stay independent
@@ -257,7 +261,10 @@ class MainWindow(Gtk.ApplicationWindow):
         super().__init__(application=application)
         self.set_title("Волна")
         self.set_decorated(False)
-        self.set_default_size(px(1440), px(900))
+        self._window_geometry = snapshot.window.normalized()
+        self.set_default_size(
+            px(self._window_geometry.width), px(self._window_geometry.height)
+        )
         self.set_size_request(px(900), px(600))
         self.set_resizable(True)
         self.add_css_class("volna-window")
@@ -440,6 +447,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.set_child(self._content())
         self._install_popover_guard()
         self.connect("close-request", self._on_close_request)
+        restore_position(self, self._window_geometry)
         self._open_tab(
             Path(snapshot.start_path)
             if snapshot.start_path is not None
@@ -1655,6 +1663,7 @@ class MainWindow(Gtk.ApplicationWindow):
         if tab is None:
             return
 
+        self._window_geometry = read_geometry(self, self._window_geometry)
         if not self._settings_store.save(
             tab.persisted_view_settings,
             self._column_widths,
@@ -1666,6 +1675,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._places_state,
             self._startup_directory,
             self._last_directory,
+            window=self._window_geometry,
         ):
             _LOG.warning("cannot save the window state; the session keeps it")
             self._journal.record(

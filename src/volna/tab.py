@@ -107,6 +107,7 @@ class DirectoryTab:
         base_preset_id: str | None = None,
         rule_signature: tuple[str, str, str] | None = None,
         on_enter: Callable[[DirectoryTab], None] | None = None,
+        on_retarget: Callable[[DirectoryTab], None] | None = None,
         capabilities: ViewCapabilities = DEFAULT_CAPABILITIES,
         column_widths: ColumnWidths | None = None,
         on_column_widths: Callable[[ColumnWidths], None] | None = None,
@@ -151,6 +152,7 @@ class DirectoryTab:
         # reload, so the window can apply the folder rule before the first
         # listing of the directory is shown.
         self._on_enter = on_enter
+        self._on_retarget = on_retarget
         # The filter is this tab's session state, not a stored display setting: it
         # narrows the loaded listing without rescanning, and a tab switch
         # restores it along with the listing (design/decisions/view/name-filter.md).
@@ -923,6 +925,8 @@ class DirectoryTab:
         )
         self._set_selection(self._selection.rewritten(os.fspath(old), os.fspath(new)))
         self.path = moved
+        if self._on_retarget is not None:
+            self._on_retarget(self)
         self._navigation += 1
         self._pending_scroll = _PendingScroll(
             self.path, position, None, self._navigation

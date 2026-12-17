@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..rebasing import rebase_text
 from ..trash import is_trash_location
 
 
@@ -206,6 +207,33 @@ class FolderPresetBook:
         self._items.remove(existing)
         return True
 
+    def rebase(self, old: str | Path, new: str | Path) -> int:
+        """Move rules at or under a renamed directory; returns how many moved."""
+        try:
+            old_path = normalize_path(old)
+            new_path = normalize_path(new)
+        except FolderBindingError:
+            return 0
+        if old_path == new_path:
+            return 0
+
+        moved = 0
+        items: list[FolderBinding] = []
+        for binding in self._items:
+            rebased_path = rebase_text(binding.path, old_path, new_path)
+            if rebased_path is not None:
+                binding = FolderBinding(rebased_path, binding.preset_id)
+                moved += 1
+            existing = next((b for b in items if b.path == binding.path), None)
+            if existing is not None:
+                items.remove(existing)
+            items.append(binding)
+        if not moved:
+            return 0
+
+        self._items = items
+        return moved
+
     def count_preset(self, preset_id: str) -> int:
         return sum(1 for binding in self._items if binding.preset_id == preset_id)
 
@@ -226,13 +254,8 @@ class FolderPresetBook:
         self._items.append(binding)
 
 
-# Short alias for callers that read the model as the folder rule book.
-FolderBook = FolderPresetBook
-
-
 __all__ = [
     "BindingResolution",
-    "FolderBook",
     "FolderBinding",
     "FolderBindingError",
     "FolderPresetBook",

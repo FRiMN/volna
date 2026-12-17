@@ -116,6 +116,32 @@ def test_forget_preset_removes_all_its_rules_and_returns_count() -> None:
     assert book.bindings == (FolderBinding("/c", "p2"),)
 
 
+def test_rebase_moves_only_the_renamed_subtree() -> None:
+    book = FolderPresetBook()
+    book.bind("/a/b", "p1")
+    book.bind("/a/b/c", "p2")
+    book.bind("/a/bc", "p3")
+    book.bind("/x", "p4")
+
+    assert book.rebase("/a/b/", "/a/c") == 2
+    assert set(book.bindings) == {
+        FolderBinding("/a/c", "p1"),
+        FolderBinding("/a/c/c", "p2"),
+        FolderBinding("/a/bc", "p3"),
+        FolderBinding("/x", "p4"),
+    }
+
+
+def test_rebase_ignores_unrelated_or_invalid_paths() -> None:
+    book = FolderPresetBook()
+    book.bind("/z", "p1")
+
+    assert book.rebase("/a", "/b") == 0
+    assert book.rebase("relative", "/b") == 0
+    assert book.rebase("/z", "/z") == 0
+    assert book.bindings == (FolderBinding("/z", "p1"),)
+
+
 def test_broken_rule_stops_resolution_and_does_not_fall_back() -> None:
     book = FolderPresetBook()
     book.bind("/a", "p1")

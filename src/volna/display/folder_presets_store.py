@@ -265,25 +265,13 @@ def _encode(bindings: Sequence[FolderBinding]) -> str:
     return json.dumps(document, ensure_ascii=False, indent=2) + "\n"
 
 
-FolderPresetDocument = FolderPresetsDocument
-FolderPresetStore = FolderPresetsStore
-MemoryFolderPresetStore = MemoryFolderPresetsStore
-JsonFolderPresetStore = JsonFolderPresetsStore
-create_folder_preset_store = create_folder_presets_store
-
-
 __all__ = [
     "FOLDER_PRESETS_FILE_NAME",
     "MAX_DOCUMENT_BYTES",
     "SCHEMA_VERSION",
     "FolderPresetsDocument",
     "FolderPresetsStore",
-    "FolderPresetDocument",
-    "FolderPresetStore",
-    "JsonFolderPresetStore",
     "JsonFolderPresetsStore",
-    "MemoryFolderPresetStore",
     "MemoryFolderPresetsStore",
-    "create_folder_preset_store",
     "create_folder_presets_store",
 ]

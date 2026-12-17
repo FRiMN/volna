@@ -249,6 +249,13 @@ class PresetActions:
         self._host.folder_rules_changed(force=False)
         self._report_bindings("Привязка снята")
 
+    def rebase_folder_bindings(self, old: Path, new: Path) -> int:
+        """A directory was renamed: move rules under it and save."""
+        moved = self.folder_book.rebase(old, new)
+        if moved:
+            self.persist_folder_bindings()
+        return moved
+
     def rule_rows(self) -> tuple[tuple[str, str | None, bool], ...]:
         """Own rules for the settings page: path, name, broken flag."""
         rows: list[tuple[str, str | None, bool]] = []

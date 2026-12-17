@@ -688,6 +688,70 @@ def test_rename_keeps_the_binding_and_updates_the_row(
     assert "«Снимки»" in (_binding_text(window) or "")
 
 
+def test_renaming_a_bound_folder_moves_the_rule_and_keeps_the_view(
+    gtk_display, project_theme, tmp_path: Path
+) -> None:
+    from volna.files.rename import RenameTarget
+    from volna.window import MainWindow, WindowServices, WindowSnapshot
+
+    root = tmp_path / "root"
+    old = root / "b"
+    old.mkdir(parents=True)
+    folders = MemoryFolderPresetsStore((FolderBinding(normalize_path(old), P2.id),))
+    window = MainWindow(
+        snapshot=WindowSnapshot(start_path=old, view=P0.settings),
+        services=WindowServices(
+            settings_store=MemoryViewSettingsStore(),
+            preset_store=MemoryPresetStore(),
+            folder_presets_store=folders,
+        ),
+    )
+    try:
+        window.present()
+        _pump(0.1)
+        _assert_preset(window, P2)
+        _make_manual(window, zoom=77)
+        manual = window._active_tab.view_settings
+        new = root / "c"
+
+        window._renames.start(RenameTarget(old, "b", True), root)
+        rename_window = window._renames.window
+        rename_window._entry.set_text("c")
+        rename_window._entry.emit("activate")
+        assert _pump_until(lambda: new.exists())
+        _pump(0.1)
+
+        assert window._active_tab.path == new
+        assert window._presets.folder_book.bindings == (
+            FolderBinding(normalize_path(new), P2.id),
+        )
+        assert folders.saved == (FolderBinding(normalize_path(new), P2.id),)
+        assert window._active_tab.is_temporary
+        assert window._active_tab.view_settings == manual
+    finally:
+        _close(window)
+
+
+def test_closing_a_hidden_tab_drops_its_pending_rule_recalc(
+    window_factory, tmp_path: Path
+) -> None:
+    paths = _tree(tmp_path)
+    folders = MemoryFolderPresetsStore(
+        (FolderBinding(normalize_path(paths["a"]), P1.id),)
+    )
+    window = window_factory(paths["p"], folders=folders, settings=P0.settings)
+    _navigate(window, paths["a"])
+    hidden = window._active_tab
+    other = window._open_tab(paths["x"])
+    _pump(0.03)
+    assert other is window._active_tab
+
+    window._presets.unbind_folder(normalize_path(paths["a"]))
+    assert hidden in window._pending_rule_tabs
+    window._close_tab(hidden)
+    assert hidden not in window._pending_rule_tabs
+
+
 def test_overwriting_a_custom_preset_applies_on_the_next_entry_only(
     window_factory, tmp_path: Path
 ) -> None:

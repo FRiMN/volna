@@ -230,7 +230,6 @@ class WindowServices:
     settings_store: ViewSettingsStore
     preset_store: PresetStore | None = None
     folder_presets_store: FolderPresetsStore | None = None
-    folder_preset_store: FolderPresetsStore | None = None
     bookmark_store: BookmarkStore | None = None
     journal: Journal | None = None
     theme_manager: ThemeManager | None = None
@@ -319,11 +318,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._journal = services.journal or Journal(MemoryJournalStore())
         preset_store = services.preset_store or MemoryPresetStore()
         preset_document = preset_store.load()
-        folder_store = (
-            services.folder_presets_store
-            or services.folder_preset_store
-            or MemoryFolderPresetsStore()
-        )
+        folder_store = services.folder_presets_store or MemoryFolderPresetsStore()
         folder_document = folder_store.load()
         bookmark_store = services.bookmark_store or MemoryBookmarkStore()
         bookmark_document = bookmark_store.load()
@@ -797,6 +792,10 @@ class MainWindow(Gtk.ApplicationWindow):
         """A directory was renamed: move the bookmarks under it and save."""
         self._bookmarks.rebase(old, new)
 
+    def rebase_folder_bindings(self, old: Path, new: Path) -> None:
+        """A directory was renamed: move folder rules under it and save."""
+        self._presets.rebase_folder_bindings(old, new)
+
     def rename_applied(self) -> None:
         """A listing entry or a directory was renamed: repaint what names it.
 
@@ -815,6 +814,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._path.show_location(tab.location_label)
         self._bookmarks.refresh()
         self._update_nav_buttons()
+        self.sync_view_panel()
         # A rename has no result line of its own: keep whatever note the status
         # bar may be showing from an unrelated operation.
         self._update_active_status(keep_note=True)
@@ -887,6 +887,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self._pending_rule_tabs.discard(tab)
         self._recompute_tab_rule(tab, force=True)
 
+    def _retarget_directory(self, tab: DirectoryTab) -> None:
+        """A renamed directory keeps its view; the rule path follows the move."""
+        self._pending_rule_tabs.discard(tab)
+        self._recompute_tab_rule(tab, force=False)
+
     def _recompute_tab_rule(self, tab: DirectoryTab, *, force: bool) -> None:
         resolution = self._presets.resolve_folder(tab.path)
         if resolution is not None and resolution.live:
@@ -897,7 +902,11 @@ class MainWindow(Gtk.ApplicationWindow):
                     resolution.binding.preset_id,
                     preset.id,
                 )
-                if not force and tab.is_temporary and tab.rule_signature == signature:
+                signature_matches = (
+                    tab.rule_signature is not None
+                    and tab.rule_signature[1:] == signature[1:]
+                )
+                if not force and tab.is_temporary and signature_matches:
                     return
 
                 settings = preset.settings.normalized(self._capabilities)
@@ -1365,6 +1374,7 @@ class MainWindow(Gtk.ApplicationWindow):
             base_preset_id=temporary_base_id,
             rule_signature=signature,
             on_enter=self._enter_directory,
+            on_retarget=self._retarget_directory,
             capabilities=self._capabilities,
             column_widths=self._column_widths,
             on_column_widths=self._on_column_widths,
@@ -1441,6 +1451,7 @@ class MainWindow(Gtk.ApplicationWindow):
         was_active = tab is self._active_tab
         self._bookmarks.close_menu()
         self._tabs.pop(index)
+        self._pending_rule_tabs.discard(tab)
         self._stack.remove(tab.widget)
         self._tab_bar.remove(tab)
         tab.close()

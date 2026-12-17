@@ -1921,10 +1921,16 @@ popover.volna-view-popover > contents > scrolledwindow {
   font-weight: normal;
 }
 
-.volna-preset-binding:hover,
+.volna-preset-binding:hover {
+  background-color: @volna_hover;
+  color: @volna_text_primary;
+}
+
 .volna-preset-binding:focus-visible {
   background-color: @volna_hover;
   color: @volna_text_primary;
+  outline: 1px solid @volna_accent;
+  outline-offset: -1px;
 }
 
 .volna-preset-binding:disabled {
@@ -1932,6 +1938,12 @@ popover.volna-view-popover > contents > scrolledwindow {
 }
 
 .volna-preset-binding.is-warning {
+  color: @volna_warning_text;
+}
+
+.volna-preset-binding.is-warning .volna-preset-binding-text,
+.volna-preset-binding.is-warning:hover,
+.volna-preset-binding.is-warning:focus-visible {
   color: @volna_warning_text;
 }
 

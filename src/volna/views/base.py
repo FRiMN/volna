@@ -136,6 +136,7 @@ class ListingView(abc.ABC):
         dnd: DragSession | None = None,
         on_drag: Callable[[ListingItem, frozenset[str]], Gdk.ContentProvider | None]
         | None = None,
+        drop_directory: Callable[[], Path | None] | None = None,
     ) -> None:
         self._on_activate = on_activate
         self._on_group_action = on_group_action or (lambda *_args: None)
@@ -161,6 +162,7 @@ class ListingView(abc.ABC):
         # a bare view) the listing neither starts nor accepts a drag.
         self._dnd = dnd
         self._on_drag = on_drag
+        self._drop_directory = drop_directory
         self._drag_widget: Gtk.Widget | None = None
         # A plain press on a member of a multi-item selection waits for the
         # release: a drag must carry the whole set, a click narrows it.
@@ -302,10 +304,13 @@ class ListingView(abc.ABC):
         self._stop_autoscroll()
 
     def _drop_spot(self, x: float, y: float) -> tuple[Path, Gtk.Widget] | None:
-        """The folder row under the pointer; a file or empty space is no target."""
+        """The folder row under the pointer; empty space is the directory itself."""
         found = self._item_at(x, y)
         if found is None:
-            return None
+            directory = (
+                self._drop_directory() if self._drop_directory is not None else None
+            )
+            return None if directory is None else (directory, self._scroller)
 
         item, widget = found
         if not item.is_dir:

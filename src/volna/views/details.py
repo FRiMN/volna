@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 import gi
 
@@ -247,6 +248,7 @@ class DetailsView(ListingView):
         dnd: DragSession | None = None,
         on_drag: Callable[[ListingItem, frozenset[str]], Gdk.ContentProvider | None]
         | None = None,
+        drop_directory: Callable[[], Path | None] | None = None,
     ) -> None:
         super().__init__(
             on_activate=on_activate,
@@ -263,6 +265,7 @@ class DetailsView(ListingView):
             thumbnails=thumbnails,
             dnd=dnd,
             on_drag=on_drag,
+            drop_directory=drop_directory,
         )
         self.store = Gio.ListStore.new(GObject.Object)
         selection = Gtk.NoSelection(model=self.store)

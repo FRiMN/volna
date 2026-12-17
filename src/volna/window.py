@@ -38,7 +38,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Pango", "1.0")
 
-from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
 from .appearance import ThemeManager  # noqa: E402
 from .bookmarks import BookmarkBook, BookmarkStore, MemoryBookmarkStore  # noqa: E402
@@ -315,6 +315,7 @@ class MainWindow(Gtk.ApplicationWindow):
         # share its queue and its cached previews (R-COMPOSE).
         self._thumbnails = services.thumbnails
         self._closing = False
+        self._paste_action: Gio.SimpleAction | None = None
         self._journal = services.journal or Journal(MemoryJournalStore())
         preset_store = services.preset_store or MemoryPresetStore()
         preset_document = preset_store.load()
@@ -382,8 +383,8 @@ class MainWindow(Gtk.ApplicationWindow):
             journal=self._journal,
             deleter=services.deleter or delete_targets,
         )
-        # Copy and move share one session clipboard and one queue
-        # (design/decisions/files/copy-move.md).
+        # Copy and move share the system clipboard and one queue
+        # (design/decisions/files/clipboard-dnd.md).
         self._transfers = TransferActions(
             self,
             operations=self._operations,
@@ -626,12 +627,8 @@ class MainWindow(Gtk.ApplicationWindow):
         if tab is None:
             return
 
-        display = Gdk.Display.get_default()
-        if display is None:
-            return
-
-        display.get_clipboard().set(tab.location_label)
-        self._show_status_note("Путь скопирован")
+        if self._transfers.copy_text(tab.location_label):
+            self._show_status_note("Путь скопирован")
 
     def _nav_known_paths(self) -> list[Path]:
         home = Path.home()
@@ -766,6 +763,10 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def update_status(self) -> None:
         self._update_active_status()
+
+    def set_paste_enabled(self, enabled: bool) -> None:
+        if self._paste_action is not None:
+            self._paste_action.set_enabled(enabled)
 
     def volumes_changed(self) -> None:
         self._left.volumes_changed()
@@ -1288,9 +1289,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self._create_folder_action.connect("activate", self._on_create_folder_action)
         self.add_action(self._create_folder_action)
 
-        paste_action = Gio.SimpleAction.new("paste", None)
-        paste_action.connect("activate", lambda *_args: self._transfers.paste())
-        self.add_action(paste_action)
+        self._paste_action = Gio.SimpleAction.new("paste", None)
+        self._paste_action.connect("activate", lambda *_args: self._transfers.paste())
+        self.add_action(self._paste_action)
+        self._transfers.sync_paste_state()
 
     def _on_new_tab_action(self, *_args: object) -> None:
         self._open_tab(self._new_tab_path())
@@ -1385,6 +1387,7 @@ class MainWindow(Gtk.ApplicationWindow):
             on_rename=self._renames.request,
             on_copy=self._transfers.copy,
             on_cut=self._transfers.cut,
+            on_copy_name=self._transfers.copy_names,
             on_paste=self._transfers.paste,
             dnd=self._transfers.session,
             on_bookmark_toggle=self._bookmarks.toggle,

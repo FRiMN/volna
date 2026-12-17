@@ -11,6 +11,11 @@ are the newest I saw" (R-DECODE).
 Only direct, regular children count. Symlinks are not followed, directories are
 not recursed into and hidden names are skipped: the preview of the shared
 thumbnail cache or of a source tree must not turn into a traversal of the tree.
+
+A directory the filesystem keeps for itself is not a preview source at all:
+``lost+found`` lives at the root of an ext4 volume with mode 0700 and root as
+its owner, so an unprivileged scan can only fail with directory_unreadable.
+Asking for its face would just spend a worker and a journal record.
 """
 
 from __future__ import annotations
@@ -29,6 +34,16 @@ SCAN_LIMIT = 512
 SCAN_BUDGET = 0.05
 # At 48/60 px a 2x2 grid of product photos is not readable; two cards are.
 FOLDER_TILES = 2
+# Names the filesystem reserves for its own housekeeping. They are not user
+# content, and a preview would only add a failure record to the journal.
+HOUSEKEEPING_NAMES = frozenset({"lost+found"})
+
+
+def is_folder_previewable(path: str) -> bool:
+    """Whether a folder may be asked for a face at all."""
+    name = os.path.basename(os.path.normpath(path))
+
+    return name not in HOUSEKEEPING_NAMES
 
 
 @dataclass(frozen=True, slots=True)

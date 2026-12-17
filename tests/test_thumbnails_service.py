@@ -729,6 +729,42 @@ def test_an_empty_folder_is_not_a_journal_error(gtk_display, tmp_path: Path) -> 
     assert journal.events == []
 
 
+def test_lost_and_found_is_not_a_preview_source(
+    gtk_display, tmp_path: Path, monkeypatch
+) -> None:
+    """The filesystem's ``lost+found`` is root-only housekeeping, not content.
+
+    Its face can only fail with directory_unreadable, so asking for it must not
+    queue a scan or reach the journal.
+    """
+    from volna.thumbnails import Thumbnailer
+
+    folder = tmp_path / "lost+found"
+    folder.mkdir()
+    scanned: list[str] = []
+
+    def refuse(path: str, **_kwargs: Any) -> Any:
+        scanned.append(path)
+        raise PermissionError("denied")
+
+    monkeypatch.setattr("volna.thumbnails.service.scan_folder", refuse)
+    journal = _FakeJournal()
+    delivered: list[Any] = []
+    thumbnailer = Thumbnailer(_cache(tmp_path), journal=journal)  # type: ignore[arg-type]
+    try:
+        ticket = thumbnailer.request_folder(
+            str(folder), folder.stat().st_mtime, 60, delivered.append
+        )
+        _pump(0.2)
+    finally:
+        thumbnailer.close()
+
+    assert ticket.cancelled is True
+    assert scanned == []
+    assert delivered == []
+    assert journal.events == []
+
+
 def test_an_unreadable_folder_lands_in_the_journal(
     gtk_display, tmp_path: Path, monkeypatch
 ) -> None:

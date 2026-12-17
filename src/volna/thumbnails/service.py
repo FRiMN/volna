@@ -56,7 +56,7 @@ from .cache import (  # noqa: E402
     ThumbnailSize,
     thumbnail_uri,
 )
-from .folders import scan_folder  # noqa: E402
+from .folders import is_folder_previewable, scan_folder  # noqa: E402
 from .media import MediaKind, media_kind  # noqa: E402
 from .scale import fit  # noqa: E402
 
@@ -455,7 +455,13 @@ class Thumbnailer:
             device_px=device_px,
             callback=callback,
         )
-        if self._closed or self._inside_cache(path):
+        if (
+            self._closed
+            or self._inside_cache(path)
+            # A filesystem's own ``lost+found`` is not content; a request for
+            # its face would only fail and explain a preview that was never due.
+            or not is_folder_previewable(path)
+        ):
             ticket.cancelled = True
             return ticket
 

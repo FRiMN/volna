@@ -152,6 +152,7 @@ def test_round_trip_keeps_the_full_snapshot(tmp_path: Path) -> None:
         },
         "startup_directory": "home",
         "last_directory": None,
+        "window": {"width": 1440, "height": 900, "x": None, "y": None},
     }
 
 

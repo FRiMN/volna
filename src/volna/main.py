@@ -27,6 +27,7 @@ from .display import (  # noqa: E402
     create_preset_store,
     create_store,
 )
+from .glyph import ICONS_DIR  # noqa: E402
 from .journal import Journal, Level, create_journal_store  # noqa: E402
 from .requirements import gtk_requirement, gtk_version_supported  # noqa: E402
 from .startup import startup_path as resolve_startup_path  # noqa: E402
@@ -145,6 +146,8 @@ class VolnaApplication(Gtk.Application):
 
         display = Gdk.Display.get_default()
         if display is not None:
+            Gtk.IconTheme.get_for_display(display).add_search_path(str(ICONS_DIR))
+            Gtk.Window.set_default_icon_name(APP_ID)
             for css_provider in (provider, root):
                 Gtk.StyleContext.add_provider_for_display(
                     display,

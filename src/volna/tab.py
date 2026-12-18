@@ -48,7 +48,7 @@ from .size import px
 from .thumbnails import Thumbnailer, media_kind
 from .transfer_dnd import DragSession
 from .trash import TRASH_URI, is_trash_location
-from .views.base import ItemPress, ListingView, Section
+from .views.base import ItemPress, ListingView, OutlineGroup, Section
 from .views.format import format_counters, format_date, format_size
 from .views.item import ListingItem
 from .views.registry import VIEWS_BY_MODE
@@ -274,6 +274,11 @@ class DirectoryTab:
         # by strategy (``today``, ``size:large``, …), so switching the grouping
         # cannot collapse an unrelated group.
         self._collapsed_groups: set[str] = set()
+        # The outline popover's rows, rebuilt by every render from the same
+        # sections the listing shows (design/group-outline.md §2): light data,
+        # never the sections themselves, so reading it cannot rescan or hold
+        # the listing's items alive.
+        self._outline: tuple[OutlineGroup, ...] = ()
         # One popover per tab, parented to the tab's stack for its lifetime: a
         # fresh popover per right click was reparented and torn down around
         # every open, which GTK reports as broken active-state accounting and
@@ -1041,6 +1046,8 @@ class DirectoryTab:
         self._filter_match_count = None
         # Collapsed groups belong to the listing just left (D11).
         self._collapsed_groups.clear()
+        # So does the outline: the next directory decides its own groups.
+        self._outline = ()
         # So does the selection: a path of the previous directory means nothing
         # here, and a delete must never inherit it.
         self._set_selection(Selection())
@@ -1499,6 +1506,8 @@ class DirectoryTab:
             self._refresh_anchor = None
             self._render_pending = False
             self._active_view.render(())
+            # The listing being replaced owned the outline too.
+            self._outline = ()
             self._update_empty_state()
         elif state is ScanState.READY:
             # The refresh is an idle scheduled by the last batch, so this runs
@@ -1538,6 +1547,10 @@ class DirectoryTab:
         anchor = self._refresh_anchor
         self._refresh_anchor = None
         sections = self._sections()
+        # The outline is a property of this render, like the sections and the
+        # filter count: built from them so the popover cannot drift (design/
+        # group-outline.md §2), and handed to the window below.
+        self._outline = self._outline_of(sections)
         pruned = self._retain_selection()
         self._active_view.render(sections)
         self._active_view.show_selection(self._selection.paths, self._selection.current)
@@ -1835,6 +1848,53 @@ class DirectoryTab:
             for group in strategy.groups(self._filtered_entries(), now=time.time())
             if group.key is not None
         }
+
+    def _outline_of(self, sections: tuple[Section, ...]) -> tuple[OutlineGroup, ...]:
+        """The outline rows of ``sections``: one per named group, in order.
+
+        Built from the sections the listing renders, so the popover's labels,
+        order and counters cannot drift from it (design/group-outline.md §2).
+        A section without a key carries no group identity and stays out; the
+        ungrouped listing yields the empty tuple, which is «оглавления нет».
+        """
+        outline: list[OutlineGroup] = []
+        for section in sections:
+            if section.header is None or section.key is None:
+                continue
+
+            outline.append(
+                OutlineGroup(
+                    key=section.key,
+                    label=section.header,
+                    count=len(section.items),
+                    stats=section.stats,
+                    collapsed=section.collapsed,
+                )
+            )
+
+        return tuple(outline)
+
+    def outline_groups(self) -> tuple[OutlineGroup, ...]:
+        """The active listing's groups for the outline popover (design/group-outline.md §2).
+
+        Built by the last render: reading it never rescans and never re-runs
+        the grouping strategy, and it holds no listing items. An empty tuple
+        means the listing has no groups — «Без группировки», a query that
+        matches nothing, or a scan still in progress.
+        """
+        return self._outline
+
+    def reveal_group(self, key: str) -> bool:
+        """Show ``key``'s group at the reading edge through the active view.
+
+        The view owns the geometry (design/group-outline.md §3); ``False``
+        means the listing has no such group right now and nothing moved.
+        Navigation only: selection, settings and the scan are untouched.
+        """
+        if self._closed:
+            return False
+
+        return self._active_view.reveal_group(key)
 
     def apply_file_icons(self, mode: FileIcons) -> bool:
         """Switch how the listing paints a file's face.

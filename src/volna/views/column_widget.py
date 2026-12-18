@@ -40,6 +40,7 @@ class ColumnGroup(GObject.Object):
         *,
         count: int | None = None,
         continued: bool = False,
+        key: str | None = None,
     ) -> None:
         super().__init__()
         self.items = items
@@ -49,6 +50,10 @@ class ColumnGroup(GObject.Object):
         # A continuation keeps the caption band but not its text, so the rows
         # of every column in a section start at the same height.
         self.continued = continued
+        # Only the first column of a section carries the group key: the outline
+        # reveals a group from there, and a continuation column would point
+        # into the middle of it (design/group-outline.md §3).
+        self.key = key
 
 
 class Column(Gtk.Box):

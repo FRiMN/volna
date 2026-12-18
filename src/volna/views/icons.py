@@ -379,6 +379,24 @@ class IconsView(ListingView):
 
         return None
 
+    def _position_of_group(self, key: str) -> int | None:
+        # The flat grid has no captions at all, so the reveal is a no-op there
+        # (design/group-outline.md §3).
+        if not self._grouped:
+            return None
+
+        for position in range(self._rows.get_n_items()):
+            row = self._rows.get_item(position)
+            if isinstance(row, HeaderRow) and row.key == key:
+                return position
+
+        return None
+
+    def _caption_widget(self, key: str) -> Gtk.Widget | None:
+        return self._caption_near_edge(
+            lambda widget: isinstance(widget, GroupHeader) and widget.key == key
+        )
+
     def _scroll_to_position(self, position: int) -> None:
         if self._grouped:
             self._list.scroll_to(position, Gtk.ListScrollFlags.NONE)

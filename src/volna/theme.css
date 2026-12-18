@@ -833,6 +833,90 @@ popover.volna-menu > contents {
   font-size: 0.8em;
 }
 
+/* Group outline: the editor header's icon-only trigger and its popover
+   (design/group-outline.md). The trigger is chrome like the bookmark button;
+   the popover is a card like the View panel's. Rows read as menu items, a
+   collapsed group keeps its chevron marker, and focus is an outline rather
+   than colour alone (R-STATE-CONTRAST). */
+.volna-outline-trigger {
+  background: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  border-radius: 4px;
+  opacity: 0.7;
+}
+
+.volna-outline-trigger:hover {
+  background-color: @volna_hover_strong;
+  opacity: 1;
+}
+
+.volna-outline-trigger:focus-visible {
+  outline: 1px solid @volna_accent;
+  outline-offset: -1px;
+  opacity: 1;
+}
+
+popover.volna-outline-popover {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+popover.volna-outline-popover > contents {
+  background-color: @volna_bg_chrome;
+  border: 1px solid @volna_line;
+  border-radius: 8px;
+  padding: 0.2857em;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+popover.volna-outline-popover > contents > scrolledwindow {
+  background-color: transparent;
+}
+
+.volna-outline-body {
+  min-width: 0;
+}
+
+.volna-outline-row {
+  background: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  padding: 0 0.5714em;
+  min-height: 1.7143em;
+  border-radius: 4px;
+  color: @volna_text_primary;
+  font-size: 1em;
+}
+
+.volna-outline-row:hover {
+  background-color: @volna_hover;
+}
+
+.volna-outline-row:focus-visible {
+  outline: 1px solid @volna_accent;
+  outline-offset: -1px;
+}
+
+.volna-outline-title {
+  color: inherit;
+}
+
+.volna-outline-count {
+  color: @volna_text_secondary;
+  font-size: 0.8571em;
+}
+
+/* The collapsed marker is the listing's own chevron turned to point right —
+   the same rotation the group headers use when collapsed (design/grouping.md). */
+.volna-outline-collapsed .volna-outline-chevron {
+  transform: rotate(-90deg);
+}
+
 /* Filter: the editor toolbar's name filter over the active tab's listing. The
    field yields width to the counters and the trash actions; the Aa and fzf
    toggles carry their state in the border and weight, not in colour alone. */

@@ -30,6 +30,7 @@ from .display import (
     ColumnWidths,
     FileIcons,
     FolderIcons,
+    Group,
     GroupAction,
     ViewCapabilities,
     ViewMode,
@@ -48,7 +49,14 @@ from .size import px
 from .thumbnails import Thumbnailer, media_kind
 from .transfer_dnd import DragSession
 from .trash import TRASH_URI, is_trash_location
-from .views.base import ItemPress, ListingView, OutlineGroup, Section
+from .views.base import (
+    GroupReadingPosition,
+    ItemPress,
+    ListingView,
+    OutlineGroup,
+    ReadingAnchor,
+    Section,
+)
 from .views.format import format_counters, format_date, format_size
 from .views.item import ListingItem
 from .views.registry import VIEWS_BY_MODE
@@ -319,7 +327,7 @@ class DirectoryTab:
         # renders once, with the reading position remembered on deactivation.
         self._active = True
         self._render_pending = False
-        self._refresh_anchor: ReadingPosition | None = None
+        self._refresh_anchor: ReadingAnchor | None = None
         self._hidden_anchor: ReadingPosition | None = None
         # A listing item is rebuilt only when its Entry object was replaced.
         # ``apply_refresh`` keeps the old Entry for unchanged paths, so
@@ -1565,7 +1573,7 @@ class DirectoryTab:
             self._on_selection(self)
         self._render_pending = False
         if anchor is not None and self._active:
-            self._active_view.restore_reading_position(anchor)
+            self._active_view.restore_reading_anchor(anchor)
         return False
 
     # -- following the directory -------------------------------------------
@@ -1742,6 +1750,16 @@ class DirectoryTab:
 
         return self._active_view.reading_position()
 
+    def _capture_reading_anchor(self) -> ReadingAnchor | None:
+        """The row the reader is on, caption or item, before a group action."""
+        if not self._active:
+            return self._hidden_anchor
+        if self._pending_scroll is not None:
+            # A navigation restore owns the scroll; the action must not cancel it.
+            return None
+
+        return self._active_view.reading_anchor()
+
     def _report_watch_error(self, message: str, detail: str) -> None:
         if self._watch_error_reported:
             return
@@ -1833,7 +1851,9 @@ class DirectoryTab:
         if self._closed or self._settings.view_mode not in COLLAPSE_MODES:
             return
 
-        keys = self._group_keys()
+        anchor = self._capture_reading_anchor()
+        groups = self._visible_groups()
+        keys = {group.key for group in groups if group.key is not None}
         if action is GroupAction.TOGGLE:
             self._collapsed_groups ^= {key}
         elif action is GroupAction.COLLAPSE_OTHERS:
@@ -1843,20 +1863,52 @@ class DirectoryTab:
         elif action is GroupAction.EXPAND_ALL:
             self._collapsed_groups.clear()
 
+        self._refresh_anchor = self._surviving_anchor(anchor, groups)
         self._schedule_refresh()
+
+    def _surviving_anchor(
+        self,
+        anchor: ReadingAnchor | None,
+        groups: Sequence[Group],
+    ) -> ReadingAnchor | None:
+        """The anchor to restore after the new collapse state is rendered.
+
+        An item hidden by its group's collapse cannot be restored; the
+        group's caption is what remains of the place the reader was looking at
+        (design/grouping.md D14). Captions always survive a group action.
+        """
+        if anchor is None or isinstance(anchor, GroupReadingPosition):
+            return anchor
+
+        group = next(
+            (
+                group
+                for group in groups
+                if any(entry.path == anchor.path for entry in group.entries)
+            ),
+            None,
+        )
+        if (
+            group is not None
+            and group.key is not None
+            and group.key in self._collapsed_groups
+        ):
+            return self._active_view.group_reading_anchor(group.key)
+
+        return anchor
+
+    def _visible_groups(self) -> list[Group]:
+        """The currently visible groups of the grouping strategy."""
+        strategy = strategy_for(self._settings.grouping)
+        return strategy.groups(
+            self._filtered_entries(),
+            now=time.time(),
+            group_folders=self._settings.group_folders,
+        )
 
     def _group_keys(self) -> set[str]:
         """Keys of the currently visible groups; empty for a flat listing."""
-        strategy = strategy_for(self._settings.grouping)
-        return {
-            group.key
-            for group in strategy.groups(
-                self._filtered_entries(),
-                now=time.time(),
-                group_folders=self._settings.group_folders,
-            )
-            if group.key is not None
-        }
+        return {group.key for group in self._visible_groups() if group.key is not None}
 
     def _outline_of(self, sections: tuple[Section, ...]) -> tuple[OutlineGroup, ...]:
         """The outline rows of ``sections``: one per named group, in order.

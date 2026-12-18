@@ -48,7 +48,7 @@ VIEWS = {
 | `#presetModal`, `#presetNameInput`, `#presetExisting`, `#presetHint`, `#btnPresetCancel`, `#btnPresetConfirm` | диалог сохранения пресета |
 | `#presetDeleteModal`, `#presetDeleteText`, `#btnPresetDeleteCancel`, `#btnPresetDeleteConfirm` | диалог удаления пресета |
 | `.preset-item`, `.preset-apply`, `.preset-actions`, `.preset-act[data-preset-rename]`, `.preset-act[data-preset-delete]`, `.preset-rename-input` | строка списка пресетов, действия, инлайн-переименование |
-| `#btnLocation`, `#locationLabel`, `#popLocation` | путь и dropdown |
+| `#locationLabel` | путь |
 | `#pathWidget`, `#pathAnchor`, `#btnPathEdit`, `#pathInput` | путь, редактирование |
 | `#btnSettings`, `#popSettings` | настройки-сбросы |
 | `#tabStrip` + `.tab[data-tab]` | табы `.cache`/`home`/`downloads` |

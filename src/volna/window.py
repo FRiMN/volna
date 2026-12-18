@@ -1,7 +1,7 @@
 """GTK4 main window for Volna (design direction C: Dolphin x JetBrains).
 
 The window owns dynamic directory tabs and the toolbar: main menu, navigation,
-display mode stub and the path widget (dropdown + inline editing). The right
+display mode stub and the path widget (inline editing). The right
 panel from the design is temporarily hidden in the app.
 
 Geometry follows the interface scale from design/spec/02-design-tokens.md §10:
@@ -132,15 +132,6 @@ from .window_placement import read_geometry, restore_position  # noqa: E402
 _STATUS_DEVICE_SECONDS = 1.0
 
 _LOG = logging.getLogger("volna.window")
-
-
-def _downloads_path() -> Path:
-    home = Path.home()
-    for name in ("Загрузки", "Downloads"):
-        candidate = home / name
-        if candidate.is_dir():
-            return candidate
-    return home / "Downloads"
 
 
 def _launch_detail(path: Path, reason: str) -> str:
@@ -650,22 +641,6 @@ class MainWindow(Gtk.ApplicationWindow):
         if self._transfers.copy_text(tab.location_label):
             self._show_status_note("Путь скопирован")
 
-    def _nav_known_paths(self) -> list[Path]:
-        home = Path.home()
-        candidates: list[Path] = []
-        if self._active_tab is not None:
-            candidates.append(self._active_tab.path)
-        candidates.extend(
-            [home, home / ".cache", _downloads_path(), Path("/home"), Path("/")]
-        )
-
-        paths: list[Path] = []
-        for path in candidates:
-            if is_trash_location(path) or path in paths or not path.is_dir():
-                continue
-            paths.append(path)
-        return paths
-
     def _nav_current_path(self) -> Path | None:
         tab = self._active_tab
         return tab.path if tab is not None else None
@@ -949,9 +924,6 @@ class MainWindow(Gtk.ApplicationWindow):
             tab.leave_temporary()
             if tab is self._active_tab:
                 self._restore_selection(base_id)
-
-    def known_paths(self) -> Sequence[Path]:
-        return self._nav_known_paths()
 
     def current_label(self) -> str | None:
         tab = self._active_tab

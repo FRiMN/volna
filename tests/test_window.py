@@ -2725,43 +2725,6 @@ def test_escape_cancels_path_edit(gtk_display, tmp_path: Path) -> None:
         _close(window)
 
 
-def test_path_menu_lists_known_locations(gtk_display, tmp_path: Path) -> None:
-    window = _main_window(tmp_path)
-    try:
-        window._path.nav_menu.fill()
-        items = _by_class(window, "volna-path-item")
-        paths = [item.get_tooltip_text() for item in items]
-
-        assert str(tmp_path) in paths
-        assert str(Path.home()) in paths
-        assert str(Path("/")) in paths
-
-        current = [item for item in items if item.has_css_class("is-current")]
-        assert len(current) == 1
-        assert current[0].get_tooltip_text() == str(tmp_path)
-    finally:
-        _close(window)
-
-
-def test_path_menu_selection_navigates(gtk_display, tmp_path: Path) -> None:
-    window = _main_window(tmp_path)
-    try:
-        window._path.nav_menu.fill()
-        home_item = next(
-            item
-            for item in _by_class(window, "volna-path-item")
-            if item.get_tooltip_text() == str(Path.home())
-        )
-
-        home_item.emit("clicked")
-
-        assert window._active_tab.path == Path.home()
-        assert _path_label(window) == str(Path.home())
-        assert _by_class(window, "volna-tab-label")[0].get_text() == "Домашняя папка"
-    finally:
-        _close(window)
-
-
 def test_path_edit_accepts_relative_path(gtk_display, tmp_path: Path) -> None:
     first = tmp_path / "first"
     nested = first / "nested"
@@ -2815,17 +2778,19 @@ def _clipboard_text() -> str | None:
     return result["text"]
 
 
-def test_path_dropdown_stays_a_list_of_known_paths(gtk_display, tmp_path: Path) -> None:
+def test_path_field_has_no_location_dropdown(gtk_display, tmp_path: Path) -> None:
     window = _main_window(tmp_path)
     try:
-        window._path.nav_menu.fill()
+        window.present()
+        _pump_seconds(0.3)
 
-        labels = [
-            item.get_text()
-            for item in _by_class(window._path.nav_menu.items, "volna-menu-label")
-        ]
-        assert "Копировать путь" not in labels
-        assert len(labels) == len(_by_class(window, "volna-path-item"))
+        assert _by_class(window, "volna-path-menu") == []
+        assert _by_class(window, "volna-path-item") == []
+
+        x, y = _root_point(window, window._path.label)
+        _fake_click(x, y)
+        _pump_seconds(0.2)
+        assert not window._path.context_menu.visible()
     finally:
         _close(window)
 
@@ -3427,7 +3392,6 @@ def _header_controls(window) -> dict[str, object]:
         "up": window._toolbar.up,
         "view": window._view_panel.trigger(),
         "path": window._path,
-        "path chevron": window._path.nav_menu.button,
         "path pencil": window._path.edit_button,
         "minimize": window_buttons[0],
         "maximize": window_buttons[1],

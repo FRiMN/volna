@@ -12,7 +12,7 @@
 | Назад/вперёд/вверх | 24×24 | иконки 16; disabled — `#6f737a`, без hover |
 | Separator | 1×20 | `--divider-line`, отступы 6px |
 | «Вид» widget | 28px высота, padding 0 8 | иконка 16 + label 13 + шеврон 16; hover `#393b40`; `aria-haspopup`, `aria-expanded` |
-| Path widget | flex, 28px | иконка папки 16, путь 13 (truncate), шеврон; hover; клик — dropdown |
+| Path widget | flex, 28px | иконка папки 16, путь 13 (truncate); правый клик — «Копировать путь» |
 | Path edit | 24×24 | карандаш 16, title «Изменить путь» |
 | Path input (режим редактирования) | 24px высота, mono 14 | select-all, accent-border при фокусе; Enter/Blur/Esc |
 | Spacer | flex | не даёт правой группе двигаться |

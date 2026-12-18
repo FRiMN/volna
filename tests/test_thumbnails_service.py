@@ -97,6 +97,36 @@ def _image_file(path: Path) -> Path:
     return path
 
 
+def _picture_file(path: Path, width: int, height: int) -> Path:
+    GdkPixbuf = _pixbuf()
+    picture = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, width, height)
+    picture.fill(0xFF3366FF)
+    picture.savev(str(path), "png", [], [])
+
+    return path
+
+
+def _write_cached_picture(
+    root: Path, image: Path, size: str, width: int, height: int
+) -> None:
+    from volna.thumbnails import thumbnail_hash, thumbnail_uri
+
+    uri = thumbnail_uri(str(image))
+    assert uri is not None
+    GdkPixbuf = _pixbuf()
+    picture = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, width, height)
+    picture.fill(0xFF3366FF)
+    written, data = picture.save_to_bufferv(
+        "png",
+        ["tEXt::Thumb::URI", "tEXt::Thumb::MTime"],
+        [uri, str(int(image.stat().st_mtime))],
+    )
+    assert written
+    directory = root / size
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"{thumbnail_hash(uri)}.png").write_bytes(data)
+
+
 def _texture() -> Any:
     return _gdk().Texture.new_for_pixbuf(_pixbuf_image())
 
@@ -275,6 +305,59 @@ def test_a_large_cached_thumbnail_is_scaled_to_the_slot(
 
     assert texture is not None
     assert (texture.get_width(), texture.get_height()) == (60, 60)
+
+
+def test_a_cached_preview_too_small_for_the_crop_is_not_used(
+    gtk_display, tmp_path: Path
+) -> None:
+    """A contain preview of a 3:2 photo at 128 px is only 85 px tall.
+
+    Zoomed to a 120 px tile it would be stretched to fill the square; the next
+    class must be used instead when the cache has one.
+    """
+    from volna.thumbnails import Thumbnailer
+
+    image = _picture_file(tmp_path / "photo.png", 300, 200)
+    mtime = image.stat().st_mtime
+    root = tmp_path / "cache"
+    _write_cached_picture(root, image, "normal", 128, 85)
+    thumbnailer = Thumbnailer(_cache(tmp_path))
+    try:
+        assert thumbnailer.lookup(str(image), mtime, 120) is None
+
+        _write_cached_picture(root, image, "large", 256, 171)
+        assert thumbnailer.lookup(str(image), mtime, 120) is not None
+    finally:
+        thumbnailer.close()
+
+
+@pytest.mark.parametrize(("width", "height"), [(300, 200), (200, 300)])
+def test_a_cropped_preview_is_generated_large_enough_for_the_slot(
+    gtk_display, tmp_path: Path, width: int, height: int
+) -> None:
+    """At 200 % a tile is 120 px; the generated class must cover its crop."""
+    from volna.thumbnails import Thumbnailer, ThumbnailSize
+
+    image = _picture_file(tmp_path / "photo.png", width, height)
+    mtime = image.stat().st_mtime
+    cache = _cache(tmp_path)
+    delivered: list[Any] = []
+    thumbnailer = Thumbnailer(cache)
+    try:
+        thumbnailer.request(str(image), mtime, 120, delivered.append)
+        assert _pump_until(lambda: bool(delivered))
+    finally:
+        thumbnailer.close()
+
+    found = cache.lookup(str(image), mtime, ThumbnailSize.NORMAL)
+    assert found is not None
+    info = _pixbuf().Pixbuf.get_file_info(str(found.path))
+    assert info is not None
+    _format, cached_width, cached_height = info
+    assert min(cached_width, cached_height) >= 120, (
+        f"a {width}x{height} photo produced a {cached_width}x{cached_height} "
+        "preview, which is stretched by the 120 px crop"
+    )
 
 
 def test_a_portrait_thumbnail_fills_the_slot(gtk_display) -> None:
@@ -646,6 +729,42 @@ def test_an_empty_folder_is_not_a_journal_error(gtk_display, tmp_path: Path) -> 
     assert journal.events == []
 
 
+def test_lost_and_found_is_not_a_preview_source(
+    gtk_display, tmp_path: Path, monkeypatch
+) -> None:
+    """The filesystem's ``lost+found`` is root-only housekeeping, not content.
+
+    Its face can only fail with directory_unreadable, so asking for it must not
+    queue a scan or reach the journal.
+    """
+    from volna.thumbnails import Thumbnailer
+
+    folder = tmp_path / "lost+found"
+    folder.mkdir()
+    scanned: list[str] = []
+
+    def refuse(path: str, **_kwargs: Any) -> Any:
+        scanned.append(path)
+        raise PermissionError("denied")
+
+    monkeypatch.setattr("volna.thumbnails.service.scan_folder", refuse)
+    journal = _FakeJournal()
+    delivered: list[Any] = []
+    thumbnailer = Thumbnailer(_cache(tmp_path), journal=journal)  # type: ignore[arg-type]
+    try:
+        ticket = thumbnailer.request_folder(
+            str(folder), folder.stat().st_mtime, 60, delivered.append
+        )
+        _pump(0.2)
+    finally:
+        thumbnailer.close()
+
+    assert ticket.cancelled is True
+    assert scanned == []
+    assert delivered == []
+    assert journal.events == []
+
+
 def test_an_unreadable_folder_lands_in_the_journal(
     gtk_display, tmp_path: Path, monkeypatch
 ) -> None:
@@ -743,6 +862,33 @@ def test_folder_generation_is_capped_at_two(gtk_display, tmp_path: Path) -> None
     assert sum(found is not None for found in cached) == 2
     # The face is drawn from the cards: no folder entry of our own.
     assert cache.lookup(str(folder), mtime, ThumbnailSize.NORMAL) is None
+
+
+def test_folder_cards_keep_the_slot_class(gtk_display, tmp_path: Path) -> None:
+    """A folder card is contained in its cell, so the crop rule does not apply.
+
+    Promoting it to a larger class would decode and store more pixels than the
+    face can show; the outer slot's class is already enough.
+    """
+    from volna.thumbnails import Thumbnailer, ThumbnailSize
+
+    folder = tmp_path / "album"
+    folder.mkdir()
+    child = _picture_file(folder / "wide.png", 300, 200)
+    child_mtime = child.stat().st_mtime
+    cache = _cache(tmp_path)
+    delivered: list[Any] = []
+    thumbnailer = Thumbnailer(cache)
+    try:
+        thumbnailer.request_folder(
+            str(folder), folder.stat().st_mtime, 120, delivered.append
+        )
+        assert _pump_until(lambda: bool(delivered))
+    finally:
+        thumbnailer.close()
+
+    assert cache.lookup(str(child), child_mtime, ThumbnailSize.NORMAL) is not None
+    assert cache.lookup(str(child), child_mtime, ThumbnailSize.LARGE) is None
 
 
 def test_a_child_preview_invalidates_the_parent_collage(

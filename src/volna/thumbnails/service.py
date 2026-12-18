@@ -56,7 +56,7 @@ from .cache import (  # noqa: E402
     ThumbnailSize,
     thumbnail_uri,
 )
-from .folders import scan_folder  # noqa: E402
+from .folders import is_folder_previewable, scan_folder  # noqa: E402
 from .media import MediaKind, media_kind  # noqa: E402
 from .scale import fit  # noqa: E402
 
@@ -89,6 +89,9 @@ _FOLDER_BUDGET = 1.0
 # Marking a parent stale is cheap; the cap only stops child generations from
 # growing the set without bound over a long session.
 _STALE_LIMIT = 4096
+# The class that covers a cropped slot per (path, mtime, device px), so a
+# smaller class already in the shared cache is not decoded on every bind.
+_REQUIRED_LIMIT = 4096
 # Our folder composites carry their own format version. A cache entry written
 # by an older volna build (Software=volna, no version) is not trusted: changing
 # the collage layout must not leave every folder on the old picture forever.
@@ -153,6 +156,9 @@ class _Job:
     size: ThumbnailSize
     device_px: int
     folder: bool = False
+    # Still images fill their slot by cropping, so their class depends on the
+    # file's aspect ratio; folder cards are contained in a smaller cell.
+    cropped: bool = True
 
 
 @dataclass(slots=True)
@@ -216,6 +222,9 @@ class Thumbnailer:
         self._pending_faces: dict[tuple[str, ThumbnailSize, int], list[Ticket]] = {}
         self._failures: dict[tuple[str, ThumbnailSize], int] = {}
         self._squares: OrderedDict[tuple[str, float, int], Gdk.Texture] = OrderedDict()
+        self._required: OrderedDict[tuple[str, float, int], ThumbnailSize] = (
+            OrderedDict()
+        )
         self._folder_faces: OrderedDict[tuple[str, float, int], FolderPreview] = (
             OrderedDict()
         )
@@ -259,7 +268,13 @@ class Thumbnailer:
         if self._inside_cache(path):
             return self._own_preview(path, mtime, device_px)
 
-        found = self._cache.lookup(path, mtime, self._cache.size_for(device_px))
+        crop = media_kind(path) is not MediaKind.VIDEO
+        requested = (path, mtime, device_px)
+        start = self._required.get(requested)
+        if start is None:
+            start = self._cache.size_for(device_px)
+
+        found = self._cache.lookup(path, mtime, start)
         if found is None:
             return None
 
@@ -273,9 +288,32 @@ class Thumbnailer:
         if pixbuf is None:
             return None
 
-        ready = Gdk.Texture.new_for_pixbuf(
-            _square(pixbuf, device_px, crop=media_kind(path) is not MediaKind.VIDEO)
-        )
+        if crop:
+            needed = self._cache.size_for_crop(
+                device_px, pixbuf.get_width(), pixbuf.get_height()
+            )
+            if found.size.pixels < needed.pixels:
+                # A contain-fitted preview's short side is what the centre
+                # crop uses; prefer a larger class already in the cache.
+                self._remember_required(requested, needed)
+                larger = self._cache.lookup(path, mtime, needed)
+                if larger is None:
+                    return None
+
+                found = larger
+                key = (str(found.path), mtime, device_px)
+                ready = self._squares.get(key)
+                if ready is not None:
+                    self._squares.move_to_end(key)
+                    return ready
+
+                pixbuf = self._decode(found)
+                if pixbuf is None:
+                    return None
+            elif needed != start:
+                self._remember_required(requested, needed)
+
+        ready = Gdk.Texture.new_for_pixbuf(_square(pixbuf, device_px, crop=crop))
         self._remember_square(key, ready)
         return ready
 
@@ -353,7 +391,12 @@ class Thumbnailer:
         device_px: int,
         callback: Callable[[Gdk.Texture], None],
     ) -> Ticket:
-        """Queue a preview generation; ``callback`` runs once, on the main loop."""
+        """Queue a preview generation; ``callback`` runs once, on the main loop.
+
+        The generated class can be larger than the ticket's: a centre crop uses
+        the preview's short side, so the worker raises the class to cover it
+        (``size_for_crop``); the result is stored under that larger class.
+        """
         ticket = Ticket(
             path=path,
             size=self._cache.size_for(device_px),
@@ -412,7 +455,13 @@ class Thumbnailer:
             device_px=device_px,
             callback=callback,
         )
-        if self._closed or self._inside_cache(path):
+        if (
+            self._closed
+            or self._inside_cache(path)
+            # A filesystem's own ``lost+found`` is not content; a request for
+            # its face would only fail and explain a preview that was never due.
+            or not is_folder_previewable(path)
+        ):
             ticket.cancelled = True
             return ticket
 
@@ -732,9 +781,15 @@ class Thumbnailer:
 
         try:
             if kind is MediaKind.IMAGE:
-                pixbuf, reason = self._render_image(job.path, job.size.pixels)
+                pixbuf, reason, size = self._render_image(
+                    job.path,
+                    job.size,
+                    job.device_px,
+                    crop=job.cropped,
+                )
             else:
                 pixbuf, reason = self._render_video(job.path, job.size.pixels)
+                size = job.size
         except (GLib.Error, OSError, ValueError):
             _LOG.debug("cannot render a preview for %s", job.path, exc_info=True)
             return None, FailureReason.UNREADABLE
@@ -742,7 +797,7 @@ class Thumbnailer:
         if pixbuf is None:
             return None, reason or FailureReason.UNREADABLE
 
-        self._remember_thumbnail(job, pixbuf)
+        self._remember_thumbnail(job, pixbuf, size)
         return pixbuf, None
 
     def _render_folder(self, job: _Job) -> _Rendered:
@@ -801,6 +856,7 @@ class Thumbnailer:
                     mtime=child.mtime,
                     size=job.size,
                     device_px=job.device_px,
+                    cropped=False,
                 )
                 pixbuf, reason = self._render(child_job)
                 if pixbuf is None:
@@ -822,23 +878,33 @@ class Thumbnailer:
         return _Rendered(None, cards=tuple(images))
 
     def _render_image(
-        self, path: str, target: int
-    ) -> tuple[GdkPixbuf.Pixbuf | None, FailureReason | None]:
+        self,
+        path: str,
+        base_size: ThumbnailSize,
+        device_px: int,
+        *,
+        crop: bool,
+    ) -> tuple[GdkPixbuf.Pixbuf | None, FailureReason | None, ThumbnailSize]:
         format_info = GdkPixbuf.Pixbuf.get_file_info(path)
         if format_info is None:
-            return None, FailureReason.UNRECOGNIZED
+            return None, FailureReason.UNRECOGNIZED, base_size
 
         image_format, width, height = format_info
         if image_format is None:
-            return None, FailureReason.UNRECOGNIZED
+            return None, FailureReason.UNRECOGNIZED, base_size
 
+        size = base_size
+        if crop and width > 0 and height > 0:
+            size = self._cache.size_for_crop(device_px, width, height)
+
+        target = size.pixels
         if width <= 0 or height <= 0:
             pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, target, target, True)
-            return pixbuf, None
+            return pixbuf, None, size
 
         if width * height > MAX_IMAGE_PIXELS:
             _LOG.debug("image too large for a preview: %s (%dx%d)", path, width, height)
-            return None, FailureReason.TOO_LARGE
+            return None, FailureReason.TOO_LARGE, base_size
 
         scaled_width, scaled_height = fit(width, height, target, target)
         # ``set_size`` lets a loader that can (libjpeg) decode at the target
@@ -853,9 +919,9 @@ class Thumbnailer:
 
         pixbuf = loader.get_pixbuf()
         if pixbuf is None:
-            return None, FailureReason.UNREADABLE
+            return None, FailureReason.UNREADABLE, base_size
 
-        return pixbuf, None
+        return pixbuf, None, size
 
     def _render_video(
         self, path: str, target: int
@@ -891,7 +957,12 @@ class Thumbnailer:
 
     # -- cache ---------------------------------------------------------------
 
-    def _remember_thumbnail(self, job: _Job, pixbuf: GdkPixbuf.Pixbuf) -> None:
+    def _remember_thumbnail(
+        self,
+        job: _Job,
+        pixbuf: GdkPixbuf.Pixbuf,
+        size: ThumbnailSize,
+    ) -> None:
         uri = thumbnail_uri(job.path)
         if uri is None:
             return
@@ -901,7 +972,7 @@ class Thumbnailer:
             _LOG.debug("cannot encode a preview for %s", job.path)
             return
 
-        if self._cache.store(job.path, job.mtime, job.size, png) is None:
+        if self._cache.store(job.path, job.mtime, size, png) is None:
             self._report_cache()
 
     def _decode(self, found: CachedThumbnail) -> GdkPixbuf.Pixbuf | None:
@@ -941,6 +1012,16 @@ class Thumbnailer:
         self, key: tuple[str, float, int], texture: Gdk.Texture
     ) -> None:
         self._remember(self._squares, key, texture)
+
+    def _remember_required(
+        self,
+        key: tuple[str, float, int],
+        size: ThumbnailSize,
+    ) -> None:
+        self._required[key] = size
+        self._required.move_to_end(key)
+        while len(self._required) > _REQUIRED_LIMIT:
+            self._required.popitem(last=False)
 
     def _invalidate_folder(self, path: str) -> None:
         """A child preview appeared: the parent's collage is stale.

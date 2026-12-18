@@ -134,6 +134,21 @@ class ThumbnailCache:
 
         return SIZES[-1]
 
+    def size_for_crop(self, device_px: int, width: int, height: int) -> ThumbnailSize:
+        """The class whose preview still covers a ``device_px`` square after crop.
+
+        Standard thumbnails keep the file's aspect ratio inside the class
+        square. Filling the slot by a centre crop uses only the short side of
+        that preview, so a 3:2 photo needs a class 1.5 times the slot; at
+        200 % a 128 px class would be stretched from 85 to 120 px.
+        """
+        longer = max(width, height)
+        shorter = min(width, height)
+        if device_px <= 0 or shorter <= 0:
+            return self.size_for(max(1, device_px))
+
+        return self.size_for((device_px * longer + shorter - 1) // shorter)
+
     def lookup(
         self, path: str, mtime: float, size: ThumbnailSize
     ) -> CachedThumbnail | None:

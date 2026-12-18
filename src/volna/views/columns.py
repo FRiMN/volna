@@ -9,6 +9,7 @@ does not fit the visible band continues in the next column to the right.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 import gi
 
@@ -70,6 +71,7 @@ class ColumnsView(ListingView):
         dnd: DragSession | None = None,
         on_drag: Callable[[ListingItem, frozenset[str]], Gdk.ContentProvider | None]
         | None = None,
+        drop_directory: Callable[[], Path | None] | None = None,
     ) -> None:
         # The callback is stored contract-wide but unused here: «Столбцы» keep
         # static captions — collapsing groups is a «Подробности»/«Значки»
@@ -86,6 +88,7 @@ class ColumnsView(ListingView):
             thumbnails=thumbnails,
             dnd=dnd,
             on_drag=on_drag,
+            drop_directory=drop_directory,
         )
         self.store = Gio.ListStore.new(ColumnGroup)
         self._sections: tuple[Section, ...] = ()

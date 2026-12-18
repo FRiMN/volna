@@ -1339,6 +1339,7 @@ def test_directory_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> Non
             "Открыть",
             "Копировать",
             "Вырезать",
+            "Копировать имя",
             "Добавить в закладки",
             "Переименовать…",
             "Удалить",
@@ -1352,6 +1353,7 @@ def test_directory_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> Non
             "Открыть",
             "Копировать",
             "Вырезать",
+            "Копировать имя",
             "Удалить из закладок",
             "Переименовать…",
             "Удалить",
@@ -4799,6 +4801,7 @@ def test_context_menu_opens_a_file_and_moves_it_to_the_trash(
             "Открыть",
             "Копировать",
             "Вырезать",
+            "Копировать имя",
             "Переименовать…",
             "Удалить",
         ]
@@ -4811,6 +4814,7 @@ def test_context_menu_opens_a_file_and_moves_it_to_the_trash(
             "Открыть",
             "Копировать",
             "Вырезать",
+            "Копировать имя",
             "Переименовать…",
             "Удалить",
         ]
@@ -4854,6 +4858,7 @@ def test_shift_context_menu_deletes_permanently_after_confirmation(
             "Открыть",
             "Копировать",
             "Вырезать",
+            "Копировать имя",
             "Переименовать…",
             "Удалить безвозвратно",
         ]
@@ -4999,6 +5004,7 @@ def test_context_menu_names_run_for_an_executable(gtk_display, tmp_path: Path) -
             "Запустить",
             "Копировать",
             "Вырезать",
+            "Копировать имя",
             "Переименовать…",
             "Удалить",
         ]
@@ -5021,6 +5027,7 @@ def test_context_menu_opens_a_directory(gtk_display, tmp_path: Path) -> None:
             "Открыть",
             "Копировать",
             "Вырезать",
+            "Копировать имя",
             "Добавить в закладки",
             "Переименовать…",
             "Удалить",
@@ -5077,6 +5084,7 @@ def test_a_context_menu_on_a_selected_row_acts_on_the_whole_selection(
             "Открыть",
             "Копировать",
             "Вырезать",
+            "Копировать имена",
             "Удалить",
         ]
         _item_menu_button(tab, "Удалить").emit("clicked")
@@ -5120,6 +5128,7 @@ def test_a_context_menu_on_an_unselected_row_acts_on_that_row_alone(
             "Открыть",
             "Копировать",
             "Вырезать",
+            "Копировать имя",
             "Переименовать…",
             "Удалить",
         ]
@@ -5152,7 +5161,12 @@ def test_a_mixed_selection_shows_only_what_applies_to_every_object(
         # «Открыть» cannot serve a folder and a file together, and a file
         # cannot be bookmarked: only «Удалить» is left.
         assert tab._on_item_context(_entry_item(tab, "sub"), 10.0, 10.0)
-        assert _item_menu_labels(tab) == ["Копировать", "Вырезать", "Удалить"]
+        assert _item_menu_labels(tab) == [
+            "Копировать",
+            "Вырезать",
+            "Копировать имена",
+            "Удалить",
+        ]
     finally:
         _close(window)
 
@@ -5176,10 +5190,11 @@ def test_a_selection_of_directories_bookmarks_all_of_them(
         assert _item_menu_labels(tab) == [
             "Копировать",
             "Вырезать",
+            "Копировать имена",
             "Добавить в закладки",
             "Удалить",
         ]
-        _by_class(tab._context_popover, "volna-menu-item")[2].emit("clicked")
+        _by_class(tab._context_popover, "volna-menu-item")[3].emit("clicked")
         _pump_seconds(0.2)
         assert sorted(bookmark.path.name for bookmark in store.saved) == [
             "d1",
@@ -5191,10 +5206,11 @@ def test_a_selection_of_directories_bookmarks_all_of_them(
         assert _item_menu_labels(tab) == [
             "Копировать",
             "Вырезать",
+            "Копировать имена",
             "Удалить из закладок",
             "Удалить",
         ]
-        _by_class(tab._context_popover, "volna-menu-item")[2].emit("clicked")
+        _by_class(tab._context_popover, "volna-menu-item")[3].emit("clicked")
         _pump_seconds(0.2)
         assert store.saved == ()
     finally:
@@ -5222,10 +5238,11 @@ def test_a_partly_bookmarked_selection_adds_only_the_missing_directories(
         assert _item_menu_labels(tab) == [
             "Копировать",
             "Вырезать",
+            "Копировать имена",
             "Добавить в закладки",
             "Удалить",
         ]
-        _by_class(tab._context_popover, "volna-menu-item")[2].emit("clicked")
+        _by_class(tab._context_popover, "volna-menu-item")[3].emit("clicked")
         _pump_seconds(0.2)
         assert sorted(bookmark.path.name for bookmark in store.saved) == ["d1", "d2"]
     finally:
@@ -5256,6 +5273,7 @@ def test_opening_a_selection_of_files_opens_each_of_them(
             "Открыть",
             "Копировать",
             "Вырезать",
+            "Копировать имена",
             "Удалить",
         ]
         _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
@@ -5292,6 +5310,7 @@ def test_running_a_selection_of_executables_launches_all_of_them(
             "Запустить",
             "Копировать",
             "Вырезать",
+            "Копировать имена",
             "Удалить",
         ]
         _by_class(tab._context_popover, "volna-menu-item")[0].emit("clicked")
@@ -5326,9 +5345,10 @@ def test_permanent_delete_of_a_selection_confirms_once_for_the_set(
             "Открыть",
             "Копировать",
             "Вырезать",
+            "Копировать имена",
             "Удалить безвозвратно",
         ]
-        _by_class(tab._context_popover, "volna-menu-item")[3].emit("clicked")
+        _item_menu_button(tab, "Удалить безвозвратно").emit("clicked")
         _pump_seconds(0.1)
 
         assert window._deletes.dialog.is_open
@@ -5342,7 +5362,7 @@ def test_permanent_delete_of_a_selection_confirms_once_for_the_set(
         assert calls == []
 
         assert tab._on_item_context(_entry_item(tab, "a.txt"), 10.0, 10.0, shift=True)
-        _by_class(tab._context_popover, "volna-menu-item")[3].emit("clicked")
+        _item_menu_button(tab, "Удалить безвозвратно").emit("clicked")
         _pump_seconds(0.1)
         _dialog_button(window._deletes.dialog.widget, "Удалить").emit("clicked")
 
@@ -5472,6 +5492,7 @@ def test_shift_right_click_offers_permanent_delete(gtk_display, tmp_path: Path) 
             "Открыть",
             "Копировать",
             "Вырезать",
+            "Копировать имя",
             "Переименовать…",
             "Удалить безвозвратно",
         ]
@@ -6253,6 +6274,7 @@ def test_the_row_menu_names_the_rename_before_delete(
             "Открыть",
             "Копировать",
             "Вырезать",
+            "Копировать имя",
             "Переименовать…",
             "Удалить",
         ]

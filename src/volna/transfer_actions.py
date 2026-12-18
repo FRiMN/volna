@@ -1,14 +1,12 @@
-"""Listing copy and move: an in-app clipboard and a queue of «Операции» rows.
+"""Listing copy and move: the system clipboard and a queue of «Операции» rows.
 
-``Ctrl+C`` / ``Ctrl+X`` (or the row menu) put a set of paths into a clipboard
-that belongs to the session; ``Ctrl+V`` (or the main menu) pastes it into the
-active tab's directory. Nothing goes to the system clipboard: another program
-cannot hand the window a path it never checked, and the window gives none out
-(design/decisions/files/copy-move.md).
-
-A paste becomes one row of «Операции»; one transfer runs at a time and the next
-one waits its turn (R-BACKPRESSURE). The row's ✕ stops the transfer between two
-objects or portions: finished objects stay, a half-written file is removed.
+``Ctrl+C`` / ``Ctrl+X`` (or the row menu) put a set of paths into the system
+clipboard with ``text/uri-list``, a text fallback and cut markers; ``Ctrl+V``
+(or the main menu) pastes the clipboard's files into the active tab's
+directory (design/decisions/files/clipboard-dnd.md). A paste becomes one row
+of «Операции»; one transfer runs at a time and the next one waits its turn
+(R-BACKPRESSURE). The row's ✕ stops the transfer between two objects or
+portions: finished objects stay, a half-written file is removed.
 
 What stays in the window is the tab policy: which listings forget moved entries
 and which ones re-read quietly. The module reports through :class:`TransferHost`.
@@ -18,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
+import stat
 import threading
 from collections import deque
 from collections.abc import Callable, Sequence
@@ -44,7 +43,8 @@ from .journal import Journal, Level  # noqa: E402
 from .operations import OperationBook, OperationState  # noqa: E402
 from .tab import DirectoryTab  # noqa: E402
 from .text import one_line  # noqa: E402
-from .transfer_dnd import DragSession  # noqa: E402
+from .transfer_clipboard import ClipboardRead, SystemClipboard  # noqa: E402
+from .transfer_dnd import DragSession, DropRequest  # noqa: E402
 from .trash import is_trash_location  # noqa: E402
 from .views.item import ListingItem  # noqa: E402
 
@@ -53,23 +53,31 @@ _LOG = logging.getLogger("volna.transfer_actions")
 Transferer = Callable[..., TransferResult]
 
 
+@dataclass(frozen=True, slots=True)
+class TransferEntry:
+    """One object and the directory that vouched for it (listing or its parent)."""
+
+    target: TransferTarget
+    source: Path
+
+
 @dataclass(slots=True)
 class Clipboard:
-    """What ``Ctrl+C`` / ``Ctrl+X`` took: the kind, the source and the paths."""
+    """The current file clipboard: the kind and the entries it holds."""
 
     kind: TransferKind
-    source: Path
-    targets: tuple[TransferTarget, ...]
+    entries: tuple[TransferEntry, ...]
 
 
 @dataclass(slots=True)
 class _Request:
     operation_id: int
     kind: TransferKind
-    targets: tuple[TransferTarget, ...]
-    source: Path
+    entries: tuple[TransferEntry, ...]
     destination: Path
     cancellable: Gio.Cancellable
+    from_clipboard: bool = False
+    clipboard_generation: int | None = None
 
 
 class TransferHost(Protocol):
@@ -82,6 +90,10 @@ class TransferHost(Protocol):
 
     def update_status(self) -> None:
         """Refresh the status bar after the operation's row changed."""
+        ...
+
+    def set_paste_enabled(self, enabled: bool) -> None:
+        """Enable the «Вставить» action when the clipboard holds files."""
         ...
 
     def active_tab(self) -> DirectoryTab | None:
@@ -112,6 +124,8 @@ class TransferActions:
         self._running = False
         self._note: str | None = None
         self._clipboard: Clipboard | None = None
+        self._system = SystemClipboard()
+        self._system.connect_changed(self._on_system_changed)
         # The drag that runs in this window; a drop zone reports into it.
         self.session = DragSession(self._dropped)
 
@@ -123,19 +137,18 @@ class TransferActions:
     def clipboard(self, board: Clipboard | None) -> None:
         self._clipboard = board
         self._paint_cut()
+        self._host.set_paste_enabled(self.can_paste)
 
     def _paint_cut(self) -> None:
-        """Dim what a cut holds, in the tab that shows its source directory."""
+        """Dim what a cut holds; views mark the entries they show."""
         board = self._clipboard
         cut = (
-            frozenset(os.fspath(target.path) for target in board.targets)
+            frozenset(os.fspath(entry.target.path) for entry in board.entries)
             if board is not None and board.kind is TransferKind.MOVE
             else frozenset()
         )
         for tab in self._host.tabs():
-            tab.show_cut(
-                cut if board is not None and tab.path == board.source else frozenset()
-            )
+            tab.show_cut(cut)
 
     @property
     def busy(self) -> bool:
@@ -144,7 +157,11 @@ class TransferActions:
 
     @property
     def can_paste(self) -> bool:
-        return self.clipboard is not None
+        return self._system.has_files()
+
+    def sync_paste_state(self) -> None:
+        """Reflect the clipboard's current formats after the window is built."""
+        self._host.set_paste_enabled(self.can_paste)
 
     def take_note(self) -> str | None:
         """The finished job's summary, once: the status bar shows it as a note."""
@@ -158,17 +175,74 @@ class TransferActions:
     def cut(self, items: Sequence[ListingItem]) -> None:
         self._take(TransferKind.MOVE, items)
 
-    def paste(self) -> None:
-        """Queue the clipboard's set into the active tab's directory."""
-        board = self.clipboard
+    def copy_names(self, items: Sequence[ListingItem]) -> None:
+        """Put base names in the clipboard as plain text, not as files."""
         tab = self._host.active_tab()
-        if board is None or tab is None or self._host.closing:
-            return
-        if is_trash_location(tab.path) or is_trash_location(board.source):
-            # The trash has its own operations; a paste there would bypass them.
+        if tab is None or not items or is_trash_location(tab.path):
             return
 
-        self.start(board.kind, board.targets, board.source, tab.path)
+        targets = tuple(
+            TransferTarget(Path(item.path), item.name, item.is_dir) for item in items
+        )
+        if any(target.path.parent != tab.path for target in targets):
+            return
+
+        if not self._system.copy_names(target.name for target in targets):
+            return
+        self.clipboard = None
+        self._note = "Имя скопировано" if len(targets) == 1 else "Имена скопированы"
+        self._host.update_status()
+
+    def copy_text(self, text: str) -> bool:
+        """Put plain text in the system clipboard and drop file semantics."""
+        if not self._system.copy_text(text):
+            return False
+        self.clipboard = None
+        return True
+
+    def paste(self) -> None:
+        """Queue the clipboard's set into the active tab's directory."""
+        tab = self._host.active_tab()
+        if tab is None or self._host.closing or is_trash_location(tab.path):
+            return
+
+        destination = tab.path
+        board = self._clipboard
+        if board is not None and self._system.is_ours():
+            self._enqueue(
+                board.kind,
+                board.entries,
+                destination,
+                from_clipboard=True,
+                clipboard_generation=self._system.generation,
+            )
+            return
+
+        self._system.read_files(
+            lambda read, generation: self._on_paste_read(read, generation, destination)
+        )
+
+    def _on_paste_read(
+        self, read: ClipboardRead, generation: int, destination: Path
+    ) -> None:
+        if self._host.closing:
+            return
+        if read.error is not None:
+            self._journal.record(
+                Level.WARNING, "files", "Буфер обмена не прочитан", read.error
+            )
+            return
+        self._note_ignored(read.ignored, "буфер обмена")
+        if not read.paths or is_trash_location(destination):
+            return
+
+        self._prepare_external(
+            read.paths,
+            read.kind,
+            destination,
+            from_clipboard=True,
+            clipboard_generation=generation,
+        )
 
     def start(
         self,
@@ -177,41 +251,131 @@ class TransferActions:
         source: Path,
         destination: Path,
     ) -> None:
-        """Queue one transfer as an operation; a second one waits its turn."""
-        if self._host.closing or not targets:
-            return
-
-        queued = tuple(targets)
-        cancellable = Gio.Cancellable()
-        operation = self._operations.add(
-            "file" if kind is TransferKind.COPY else "fwd",
-            transfer_title(kind, queued),
-            total=self._measure(queued),
-            detail=os.fspath(destination),
-            cancel=cancellable.cancel,
+        """Queue one transfer of listing targets; retained for internal callers."""
+        entries = tuple(TransferEntry(target, source) for target in targets)
+        self._enqueue(
+            kind,
+            entries,
+            destination,
+            from_clipboard=False,
+            clipboard_generation=None,
         )
-        self._queue.append(
-            _Request(operation.id, kind, queued, source, destination, cancellable)
-        )
-        self._pump()
 
     def close(self) -> None:
         """Stop what runs and what waits; the window is going away."""
         for request in self._queue:
             request.cancellable.cancel()
+        self._system.close()
 
-    def _dropped(self, destination: Path, copy: bool) -> None:
-        """A drop zone accepted the running drag: queue it like a paste.
+    def _dropped(self, request: DropRequest) -> None:
+        """A drop zone accepted a drag: queue it like a paste.
 
-        A plain drag moves and Ctrl copies; a drop does not touch the
-        clipboard, which belongs to Ctrl+C / Ctrl+X.
+        A drop does not touch the clipboard, which belongs to Ctrl+C / Ctrl+X.
         """
-        payload = self.session.payload
-        if payload is None or self._host.closing:
+        if self._host.closing or not request.paths:
+            return
+        self._note_ignored(request.ignored, "перетаскивание")
+
+        if request.targets and request.source is not None:
+            entries = tuple(
+                TransferEntry(target, request.source) for target in request.targets
+            )
+            self._enqueue(
+                request.kind,
+                entries,
+                request.destination,
+                from_clipboard=False,
+                clipboard_generation=None,
+            )
             return
 
-        kind = TransferKind.COPY if copy else TransferKind.MOVE
-        self.start(kind, payload.targets, payload.source, destination)
+        self._prepare_external(
+            request.paths,
+            request.kind,
+            request.destination,
+            from_clipboard=False,
+            clipboard_generation=None,
+        )
+
+    def _prepare_external(
+        self,
+        paths: Sequence[Path],
+        kind: TransferKind,
+        destination: Path,
+        *,
+        from_clipboard: bool,
+        clipboard_generation: int | None,
+    ) -> None:
+        """Stat foreign paths off the main loop, then queue the transfer."""
+
+        def work() -> None:
+            entries = tuple(_entry_for_path(path) for path in paths)
+            GLib.idle_add(
+                self._enqueue_prepared,
+                kind,
+                entries,
+                destination,
+                from_clipboard,
+                clipboard_generation,
+            )
+
+        threading.Thread(
+            target=work,
+            name="volna-transfer-prepare",
+            daemon=True,
+        ).start()
+
+    def _enqueue_prepared(
+        self,
+        kind: TransferKind,
+        entries: tuple[TransferEntry, ...],
+        destination: Path,
+        from_clipboard: bool,
+        clipboard_generation: int | None,
+    ) -> bool:
+        if not self._host.closing:
+            self._enqueue(
+                kind,
+                entries,
+                destination,
+                from_clipboard=from_clipboard,
+                clipboard_generation=clipboard_generation,
+            )
+        return False
+
+    def _enqueue(
+        self,
+        kind: TransferKind,
+        entries: tuple[TransferEntry, ...],
+        destination: Path,
+        *,
+        from_clipboard: bool,
+        clipboard_generation: int | None,
+    ) -> None:
+        if self._host.closing or not entries:
+            return
+
+        targets = tuple(entry.target for entry in entries)
+        cancellable = Gio.Cancellable()
+        operation = self._operations.add(
+            "file" if kind is TransferKind.COPY else "fwd",
+            transfer_title(kind, targets),
+            total=self._measure(targets),
+            detail=os.fspath(destination),
+            cancel=cancellable.cancel,
+        )
+        self._queue.append(
+            _Request(
+                operation.id,
+                kind,
+                entries,
+                destination,
+                cancellable,
+                from_clipboard,
+                clipboard_generation,
+            )
+        )
+        self._pump()
 
     def _take(self, kind: TransferKind, items: Sequence[ListingItem]) -> None:
         tab = self._host.active_tab()
@@ -225,7 +389,65 @@ class TransferActions:
         if any(target.path.parent != tab.path for target in targets):
             return
 
-        self.clipboard = Clipboard(kind, tab.path, targets)
+        if not self._system.copy_files(
+            [target.path for target in targets],
+            cut=kind is TransferKind.MOVE,
+        ):
+            return
+
+        self.clipboard = Clipboard(
+            kind,
+            tuple(TransferEntry(target, tab.path) for target in targets),
+        )
+
+    def _on_system_changed(self) -> None:
+        if self._host.closing:
+            return
+        self._clipboard = None
+        self._paint_cut()
+        self._host.set_paste_enabled(self.can_paste)
+        if self.can_paste:
+            self._refresh_from_system()
+
+    def _refresh_from_system(self) -> None:
+        self._system.read_files(
+            lambda read, generation: self._on_system_read(read, generation)
+        )
+
+    def _on_system_read(self, read: ClipboardRead, generation: int) -> None:
+        if (
+            self._host.closing
+            or generation != self._system.generation
+            or self._clipboard is not None
+        ):
+            return
+        if read.error is not None:
+            self._journal.record(
+                Level.WARNING, "files", "Буфер обмена не прочитан", read.error
+            )
+            return
+        self._note_ignored(read.ignored, "буфер обмена")
+        if not read.paths:
+            return
+        self.clipboard = Clipboard(
+            read.kind,
+            tuple(
+                TransferEntry(
+                    TransferTarget(path, path.name, False),
+                    path.parent,
+                )
+                for path in read.paths
+            ),
+        )
+
+    def _note_ignored(self, count: int, where: str) -> None:
+        if count:
+            self._journal.record(
+                Level.WARNING,
+                "files",
+                f"Пропущено путей: {count}",
+                where,
+            )
 
     @staticmethod
     def _measure(targets: Sequence[TransferTarget]) -> int:
@@ -257,24 +479,24 @@ class TransferActions:
 
     def _run(self, request: _Request) -> None:
         results: list[TransferResult] = []
-        bytes_mode = len(request.targets) == 1 and not request.targets[0].is_dir
-        for index, target in enumerate(request.targets, start=1):
+        bytes_mode = len(request.entries) == 1 and not request.entries[0].target.is_dir
+        for index, entry in enumerate(request.entries, start=1):
             if request.cancellable.is_cancelled():
-                results.append(TransferResult(target, TransferOutcome.CANCELLED))
+                results.append(TransferResult(entry.target, TransferOutcome.CANCELLED))
                 continue
 
             try:
                 result = self._transferer(
                     request.kind,
-                    target,
-                    request.source,
+                    entry.target,
+                    entry.source,
                     request.destination,
                     request.cancellable,
                     self._byte_progress(request) if bytes_mode else None,
                 )
             except Exception as exc:  # noqa: BLE001 — one object, not the batch
                 _LOG.exception("transfer failed")
-                result = TransferResult(target, TransferOutcome.FAILED, str(exc))
+                result = TransferResult(entry.target, TransferOutcome.FAILED, str(exc))
 
             results.append(result)
             if not bytes_mode:
@@ -306,19 +528,21 @@ class TransferActions:
         )
 
         for tab in self._host.tabs():
-            if moved and tab.path == request.source and request.destination != tab.path:
-                tab.forget_entries(os.fspath(result.target.path) for result in done)
+            if moved:
+                removed = [
+                    os.fspath(result.target.path)
+                    for entry, result in zip(request.entries, results, strict=True)
+                    if result.done
+                    and tab.path == entry.source
+                    and request.destination != tab.path
+                ]
+                if removed:
+                    tab.forget_entries(removed)
             if tab.path == request.destination:
                 tab.refresh_now()
 
-        board = self.clipboard
-        if moved and board is not None and board.targets == request.targets:
-            if not failures:
-                self.clipboard = None
-            else:
-                # Failed objects stay for a retry; finished ones are gone.
-                kept = tuple(result.target for result in failures)
-                self.clipboard = Clipboard(board.kind, board.source, kept)
+        if request.from_clipboard and moved:
+            self._finish_clipboard_move(request, results)
 
         note = transfer_summary(request.kind, results)
         if not failures:
@@ -346,6 +570,34 @@ class TransferActions:
         self._host.update_status()
         return False
 
+    def _finish_clipboard_move(
+        self,
+        request: _Request,
+        results: Sequence[TransferResult],
+    ) -> None:
+        """Clear or narrow the clipboard only if it still holds this paste."""
+        if (
+            request.clipboard_generation is None
+            or self._system.generation != request.clipboard_generation
+        ):
+            return
+
+        kept = tuple(
+            entry
+            for entry, result in zip(request.entries, results, strict=True)
+            if not result.done
+        )
+        if not kept:
+            self._system.clear()
+            self.clipboard = None
+            return
+
+        if self._system.copy_files(
+            [entry.target.path for entry in kept],
+            cut=True,
+        ):
+            self.clipboard = Clipboard(TransferKind.MOVE, kept)
+
     def _finish(
         self,
         operation_id: int,
@@ -368,3 +620,16 @@ class TransferActions:
             if result.error
         )
         self._operations.finish(operation_id, state, status=status, detail=detail)
+
+
+def _entry_for_path(path: Path) -> TransferEntry:
+    """One foreign path as a target; stat runs on the preparing thread."""
+    try:
+        info = os.lstat(path)
+        is_dir = stat.S_ISDIR(info.st_mode)
+    except OSError:
+        is_dir = False
+    return TransferEntry(
+        TransferTarget(path, path.name, is_dir),
+        path.parent,
+    )

@@ -122,7 +122,7 @@ def _dialog_button(window: object, label: str):
 
 def _open_empty_menu(tab: object) -> None:
     assert tab._on_empty_context(10.0, 10.0)
-    assert _menu_labels(tab) == ["Создать файл", "Создать папку"]
+    assert _menu_labels(tab) == ["Создать файл", "Создать папку", "Вставить"]
 
 
 def _submit_name(window: object, name: str) -> None:

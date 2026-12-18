@@ -118,6 +118,7 @@ class DirectoryTab:
         on_rename: Callable[[DirectoryTab, ListingItem], None] | None = None,
         on_copy: Callable[[Sequence[ListingItem]], None] | None = None,
         on_cut: Callable[[Sequence[ListingItem]], None] | None = None,
+        on_copy_name: Callable[[Sequence[ListingItem]], None] | None = None,
         on_paste: Callable[[], None] | None = None,
         dnd: DragSession | None = None,
         on_bookmark_toggle: Callable[[Path], None] | None = None,
@@ -208,12 +209,14 @@ class DirectoryTab:
         # background job that fixes the target when the window opens. Without
         # the callback (widget tests) the row menu has no rename item.
         self._on_rename = on_rename
-        # Copy, cut and paste are the window's: it owns the session clipboard
-        # and the transfer queue (design/decisions/files/copy-move.md). Without
-        # the callbacks (widget tests) the listing has neither the shortcuts
-        # nor the menu items.
+        # Copy, cut, copy-name and paste are the window's: it owns the system
+        # clipboard and the transfer queue
+        # (design/decisions/files/clipboard-dnd.md). Without the callbacks
+        # (widget tests) the listing has neither the shortcuts nor the menu
+        # items.
         self._on_copy = on_copy
         self._on_cut = on_cut
+        self._on_copy_name = on_copy_name
         self._on_paste = on_paste
         # Drags start in the listing and end in a drop zone; the window owns
         # the session that holds the paths of the running drag.
@@ -242,6 +245,7 @@ class DirectoryTab:
                 thumbnails=thumbnails,
                 dnd=dnd,
                 on_drag=self._begin_drag,
+                drop_directory=lambda: self.path,
             )
             for mode, factory in VIEWS_BY_MODE.items()
             if mode in capabilities.modes
@@ -1180,6 +1184,12 @@ class DirectoryTab:
                 self._open_button(targets, popover),
                 self._transfer_button("Копировать", self._on_copy, targets, popover),
                 self._transfer_button("Вырезать", self._on_cut, targets, popover),
+                self._transfer_button(
+                    "Копировать имя" if len(targets) == 1 else "Копировать имена",
+                    self._on_copy_name,
+                    targets,
+                    popover,
+                ),
                 self._bookmark_button(targets, popover),
                 self._rename_button(targets, popover),
                 self._delete_button(targets, shift, popover),

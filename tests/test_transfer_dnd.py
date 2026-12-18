@@ -16,8 +16,8 @@ pytest.importorskip("gi")
 def _session(gtk_display):
     from volna.transfer_dnd import DragSession
 
-    drops: list[tuple[Path, bool]] = []
-    session = DragSession(lambda destination, copy: drops.append((destination, copy)))
+    drops: list[object] = []
+    session = DragSession(drops.append)
     return session, drops
 
 
@@ -27,7 +27,7 @@ def _targets(*paths: Path):
     return tuple(TransferTarget(path, path.name, path.is_dir()) for path in paths)
 
 
-def test_the_content_carries_only_the_internal_type_and_no_path(
+def test_the_content_offers_uri_list_and_text_paths(
     gtk_display, tmp_path: Path
 ) -> None:
     from volna.transfer_dnd import TRANSFER_MIME
@@ -40,9 +40,9 @@ def test_the_content_carries_only_the_internal_type_and_no_path(
     assert provider is not None
     formats = provider.ref_formats()
     assert formats.contain_mime_type(TRANSFER_MIME)
-    assert not formats.contain_mime_type("text/uri-list")
-    assert not formats.contain_mime_type("text/plain")
-    assert not formats.contain_gtype(__import__("gi").repository.Gdk.FileList.__gtype__)
+    assert formats.contain_mime_type("text/uri-list")
+    assert formats.contain_mime_type("text/plain;charset=utf-8")
+    assert formats.contain_mime_type("text/plain")
 
 
 def test_a_drag_of_a_stale_or_trash_listing_is_refused(
@@ -86,13 +86,21 @@ def test_no_drop_without_a_running_drag(gtk_display, tmp_path: Path) -> None:
 def test_a_drop_reports_destination_and_modifier_then_the_drag_ends(
     gtk_display, tmp_path: Path
 ) -> None:
+    from volna.files.transfer import TransferKind
+
     session, drops = _session(gtk_display)
     (tmp_path / "a").write_text("a")
     (tmp_path / "dst").mkdir()
     session.begin(tmp_path, _targets(tmp_path / "a"))
 
     assert session.drop(tmp_path / "dst", True)
-    assert drops == [(tmp_path / "dst", True)]
+    assert len(drops) == 1
+    request = drops[0]
+    assert request.destination == tmp_path / "dst"
+    assert request.kind is TransferKind.COPY
+    assert request.paths == (tmp_path / "a",)
+    assert request.source == tmp_path
+    assert [target.path for target in request.targets] == [tmp_path / "a"]
 
     session.end()
     assert session.payload is None
@@ -201,10 +209,10 @@ def test_ctrl_while_dragging_copies(listing, pointer, tmp_path: Path) -> None:
     assert (tmp_path / "a.txt").exists()
 
 
-def test_a_drop_on_empty_space_does_nothing_and_ends_the_drag(
+def test_ctrl_drag_to_empty_space_copies_into_the_current_directory(
     listing, pointer, tmp_path: Path
 ) -> None:
-    from test_window import _pump_seconds
+    from test_window import _pump_until
 
     window, tab = listing
     start = _centre(pointer, _row_widget(tab, "a.txt"))
@@ -212,9 +220,9 @@ def test_a_drop_on_empty_space_does_nothing_and_ends_the_drag(
     left, top = pointer.origin(scroller)
     empty = (left + scroller.get_width() // 2, top + scroller.get_height() - 6)
 
-    _drag_to(pointer, start, empty)
-    _pump_seconds(0.5)
+    _drag_to(pointer, start, empty, ctrl=True)
 
+    assert _pump_until(lambda: (tmp_path / "a (копия).txt").exists())
     assert (tmp_path / "a.txt").exists()
     assert not (tmp_path / "folder" / "a.txt").exists()
     assert window._transfers.session.payload is None
@@ -530,4 +538,286 @@ def test_ctrl_dragging_selected_files_copies_the_whole_set(
         assert (tmp_path / "a.txt").exists()
         assert (tmp_path / "b.txt").exists()
     finally:
+        _close(window)
+
+
+# -- foreign drag sources (a separate GTK window in this process) -------------
+
+
+def _place_toplevel(window, x: int, y: int, width: int, height: int) -> None:
+    """Move and resize a GTK toplevel through Xlib; Xvfb has no window manager."""
+    import ctypes
+
+    import gi
+
+    gi.require_version("GdkX11", "4.0")
+    from gi.repository import GdkX11
+    from test_window import _x11_libraries
+
+    x11, _xtst = _x11_libraries()
+    x11.XMoveResizeWindow.restype = ctypes.c_int
+    x11.XMoveResizeWindow.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_ulong,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_uint,
+        ctypes.c_uint,
+    ]
+    display = x11.XOpenDisplay(None)
+    assert display
+    try:
+        surface = window.get_surface()
+        xid = GdkX11.X11Surface.get_xid(surface)
+        x11.XMoveResizeWindow(display, xid, x, y, width, height)
+        x11.XFlush(display)
+    finally:
+        x11.XCloseDisplay(display)
+
+
+def _foreign_source(*paths: Path):
+    """A separate window that drags ``paths`` as ``text/uri-list``."""
+    import gi
+
+    gi.require_version("Gdk", "4.0")
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gdk, GLib, Gtk
+    from test_window import _pump_seconds
+
+    window = Gtk.Window()
+    window.set_default_size(120, 120)
+    area = Gtk.DrawingArea()
+    area.set_content_width(120)
+    area.set_content_height(120)
+
+    def draw(_area, cr, width, height):
+        cr.set_source_rgb(0.2, 0.5, 0.8)
+        cr.rectangle(0, 0, width, height)
+        cr.fill()
+
+    area.set_draw_func(draw)
+    window.set_child(area)
+
+    data = ("\r\n".join(path.as_uri() for path in paths) + "\r\n").encode()
+    source = Gtk.DragSource()
+    source.set_actions(Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
+    source.connect(
+        "prepare",
+        lambda _source, _x, _y: Gdk.ContentProvider.new_for_bytes(
+            "text/uri-list", GLib.Bytes.new(data)
+        ),
+    )
+    area.add_controller(source)
+    window.present()
+    _pump_seconds(0.2)
+    return window, area
+
+
+def _drag_foreign(
+    pointer, window, area, destination_point, *, ctrl: bool = False
+) -> None:
+    from test_window import _pump_seconds
+
+    start = _centre(pointer, area)
+    pointer.move(*start)
+    pointer.press()
+    ex, ey = destination_point
+    for step in range(1, 21):
+        pointer.move(
+            start[0] + (ex - start[0]) * step // 20,
+            start[1] + (ey - start[1]) * step // 20,
+        )
+    if ctrl:
+        _hold_ctrl(True)
+        _pump_seconds(0.2)
+    _pump_seconds(0.6)
+    pointer.release()
+    if ctrl:
+        _hold_ctrl(False)
+
+
+def _foreign_drop_setup(gtk_display, tmp_path: Path):
+    from test_window import (
+        _close,
+        _main_window,
+        _pump_seconds,
+        _ready_tab,
+    )
+
+    source_dir = tmp_path / "source"
+    destination = tmp_path / "dst"
+    source_dir.mkdir()
+    destination.mkdir()
+    source_file = source_dir / "a.txt"
+    source_file.write_text("a", encoding="utf-8")
+
+    window = _main_window(destination)
+    window.set_default_size(640, 480)
+    source, area = _foreign_source(source_file)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _pump_seconds(0.4)
+        _place_toplevel(window, 0, 0, 640, 480)
+        _place_toplevel(source, 720, 0, 120, 120)
+        _pump_seconds(0.3)
+    except BaseException:
+        source.destroy()
+        _close(window)
+        raise
+    return window, tab, source, area, source_file, destination
+
+
+def test_a_foreign_drop_on_empty_space_moves_the_file(
+    gtk_display, pointer, tmp_path: Path
+) -> None:
+    from test_window import _close, _pump_until
+
+    window, tab, source, area, source_file, destination = _foreign_drop_setup(
+        gtk_display, tmp_path
+    )
+    try:
+        scroller = tab._active_view._scroller
+        left, top = pointer.origin(scroller)
+        empty = (left + scroller.get_width() // 2, top + scroller.get_height() - 20)
+        _drag_foreign(pointer, window, area, empty)
+
+        assert _pump_until(lambda: (destination / "a.txt").exists())
+        assert not source_file.exists()
+    finally:
+        source.destroy()
+        _close(window)
+
+
+def test_ctrl_foreign_drop_copies_the_file(
+    gtk_display, pointer, tmp_path: Path
+) -> None:
+    from test_window import _close, _pump_until
+
+    window, tab, source, area, source_file, destination = _foreign_drop_setup(
+        gtk_display, tmp_path
+    )
+    try:
+        scroller = tab._active_view._scroller
+        left, top = pointer.origin(scroller)
+        empty = (left + scroller.get_width() // 2, top + scroller.get_height() - 20)
+        _drag_foreign(pointer, window, area, empty, ctrl=True)
+
+        assert _pump_until(lambda: (destination / "a.txt").exists())
+        assert source_file.exists()
+    finally:
+        source.destroy()
+        _close(window)
+
+
+def _foreign_target():
+    """A separate window that accepts a text/uri-list drop and asks for MOVE."""
+    import gi
+
+    gi.require_version("Gdk", "4.0")
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gdk, GLib, Gtk
+    from test_window import _pump_seconds
+
+    window = Gtk.Window()
+    window.set_default_size(120, 120)
+    area = Gtk.DrawingArea()
+    area.set_content_width(120)
+    area.set_content_height(120)
+
+    def draw(_area, cr, width, height):
+        cr.set_source_rgb(0.8, 0.4, 0.2)
+        cr.rectangle(0, 0, width, height)
+        cr.fill()
+
+    area.set_draw_func(draw)
+    window.set_child(area)
+    seen: dict[str, object] = {}
+
+    target = Gtk.DropTargetAsync.new(
+        Gdk.ContentFormats.new(["text/uri-list", "text/plain;charset=utf-8"]),
+        Gdk.DragAction.COPY | Gdk.DragAction.MOVE,
+    )
+    target.connect("accept", lambda *_args: True)
+    target.connect(
+        "drag-motion",
+        lambda *_args: Gdk.DragAction.MOVE,
+    )
+
+    def read_mime(drop, mime, key, then):
+        def on_read(source, result):
+            stream, _mime = drop.read_finish(result)
+            if stream is None:
+                seen[key] = b""
+            else:
+                seen[key] = bytes(stream.read_bytes(1024 * 1024, None).get_data())
+            then()
+
+        drop.read_async([mime], GLib.PRIORITY_DEFAULT, None, on_read)
+
+    def on_drop(_target, drop, _x, _y):
+        formats = drop.get_formats()
+        seen["has_uri"] = formats.contain_mime_type("text/uri-list")
+        seen["has_text"] = formats.contain_mime_type("text/plain;charset=utf-8")
+        seen["protocol"] = formats.contain_mime_type("application/x-volna-transfer")
+
+        def finish() -> None:
+            drop.finish(Gdk.DragAction.MOVE)
+            seen["finished"] = True
+
+        def after_text() -> None:
+            finish()
+
+        def after_uri() -> None:
+            read_mime(drop, "text/plain;charset=utf-8", "text", after_text)
+
+        read_mime(drop, "text/uri-list", "uri", after_uri)
+        return True
+
+    target.connect("drop", on_drop)
+    area.add_controller(target)
+    window.present()
+    _pump_seconds(0.2)
+    return window, area, seen
+
+
+def test_dragging_out_offers_uri_list_and_text_and_does_not_delete_source(
+    gtk_display, pointer, tmp_path: Path
+) -> None:
+    from test_window import (
+        _close,
+        _main_window,
+        _pump_seconds,
+        _pump_until,
+        _ready_tab,
+    )
+
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+    window = _main_window(tmp_path)
+    window.set_default_size(640, 480)
+    target, area, seen = _foreign_target()
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        _pump_seconds(0.4)
+        _place_toplevel(window, 0, 0, 640, 480)
+        _place_toplevel(target, 720, 0, 120, 120)
+        _pump_seconds(0.3)
+
+        _drag_to(
+            pointer,
+            _centre(pointer, _row_widget(tab, "a.txt")),
+            _centre(pointer, area),
+        )
+
+        assert _pump_until(lambda: bool(seen.get("finished")))
+        assert seen["has_uri"] is True
+        assert seen["has_text"] is True
+        assert seen["protocol"] is True
+        assert b"file://" in seen["uri"]
+        assert str(tmp_path / "a.txt").encode() in seen["text"]
+        # The target claimed MOVE but did not move anything: the source stays.
+        assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "a"
+    finally:
+        target.destroy()
         _close(window)

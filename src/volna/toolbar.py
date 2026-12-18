@@ -171,6 +171,8 @@ class Toolbar(Gtk.Box):
             "Закрыть вкладку", "win.close-tab", shortcut="Ctrl+W"
         )
         items.append(self.close_menu_item)
+        items.append(self._menu_separator())
+        items.append(self._menu_item("О программе", "win.about"))
 
         popover.set_child(items)
         return popover

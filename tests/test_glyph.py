@@ -40,6 +40,7 @@ def test_any_requested_size_resolves_to_an_existing_file(gtk_display) -> None:
     icon_path = _glyph().icon_path
     for name in (
         "back",
+        "copy",
         "folder-filled",
         "file",
         "check",

@@ -30,6 +30,7 @@ from .display import (
     ColumnWidths,
     FileIcons,
     FolderIcons,
+    Group,
     GroupAction,
     ViewCapabilities,
     ViewMode,
@@ -48,7 +49,14 @@ from .size import px
 from .thumbnails import Thumbnailer, media_kind
 from .transfer_dnd import DragSession
 from .trash import TRASH_URI, is_trash_location
-from .views.base import ItemPress, ListingView, Section
+from .views.base import (
+    GroupReadingPosition,
+    ItemPress,
+    ListingView,
+    OutlineGroup,
+    ReadingAnchor,
+    Section,
+)
 from .views.format import format_counters, format_date, format_size
 from .views.item import ListingItem
 from .views.registry import VIEWS_BY_MODE
@@ -273,9 +281,15 @@ class DirectoryTab:
         self._refresh_scheduled = False
         # Collapsed listing groups, by key (design/grouping.md D11): a session
         # state of this tab, not a stored display setting. Keys are namespaced
-        # by strategy (``today``, ``size:large``, …), so switching the grouping
-        # cannot collapse an unrelated group.
+        # by criterion (``today``, ``size:large``, …) and the shared «Папки»
+        # group is ``folders``, so switching the grouping cannot collapse an
+        # unrelated group.
         self._collapsed_groups: set[str] = set()
+        # The outline popover's rows, rebuilt by every render from the same
+        # sections the listing shows (design/group-outline.md §2): light data,
+        # never the sections themselves, so reading it cannot rescan or hold
+        # the listing's items alive.
+        self._outline: tuple[OutlineGroup, ...] = ()
         # One popover per tab, parented to the tab's stack for its lifetime: a
         # fresh popover per right click was reparented and torn down around
         # every open, which GTK reports as broken active-state accounting and
@@ -315,7 +329,7 @@ class DirectoryTab:
         # renders once, with the reading position remembered on deactivation.
         self._active = True
         self._render_pending = False
-        self._refresh_anchor: ReadingPosition | None = None
+        self._refresh_anchor: ReadingAnchor | None = None
         self._hidden_anchor: ReadingPosition | None = None
         # A listing item is rebuilt only when its Entry object was replaced.
         # ``apply_refresh`` keeps the old Entry for unchanged paths, so
@@ -1043,6 +1057,8 @@ class DirectoryTab:
         self._filter_match_count = None
         # Collapsed groups belong to the listing just left (D11).
         self._collapsed_groups.clear()
+        # So does the outline: the next directory decides its own groups.
+        self._outline = ()
         # So does the selection: a path of the previous directory means nothing
         # here, and a delete must never inherit it.
         self._set_selection(Selection())
@@ -1521,6 +1537,8 @@ class DirectoryTab:
             self._refresh_anchor = None
             self._render_pending = False
             self._active_view.render(())
+            # The listing being replaced owned the outline too.
+            self._outline = ()
             self._update_empty_state()
         elif state is ScanState.READY:
             # The refresh is an idle scheduled by the last batch, so this runs
@@ -1560,6 +1578,10 @@ class DirectoryTab:
         anchor = self._refresh_anchor
         self._refresh_anchor = None
         sections = self._sections()
+        # The outline is a property of this render, like the sections and the
+        # filter count: built from them so the popover cannot drift (design/
+        # group-outline.md §2), and handed to the window below.
+        self._outline = self._outline_of(sections)
         pruned = self._retain_selection()
         self._active_view.render(sections)
         self._active_view.show_selection(self._selection.paths, self._selection.current)
@@ -1573,7 +1595,7 @@ class DirectoryTab:
             self._on_selection(self)
         self._render_pending = False
         if anchor is not None and self._active:
-            self._active_view.restore_reading_position(anchor)
+            self._active_view.restore_reading_anchor(anchor)
         return False
 
     # -- following the directory -------------------------------------------
@@ -1750,6 +1772,16 @@ class DirectoryTab:
 
         return self._active_view.reading_position()
 
+    def _capture_reading_anchor(self) -> ReadingAnchor | None:
+        """The row the reader is on, caption or item, before a group action."""
+        if not self._active:
+            return self._hidden_anchor
+        if self._pending_scroll is not None:
+            # A navigation restore owns the scroll; the action must not cancel it.
+            return None
+
+        return self._active_view.reading_anchor()
+
     def _report_watch_error(self, message: str, detail: str) -> None:
         if self._watch_error_reported:
             return
@@ -1788,7 +1820,11 @@ class DirectoryTab:
         self._filter_match_count = len(entries) if self._filter.active else None
         strategy = strategy_for(self._settings.grouping)
         collapsible = self._settings.view_mode in COLLAPSE_MODES
-        groups = strategy.groups(entries, now=time.time())
+        groups = strategy.groups(
+            entries,
+            now=time.time(),
+            group_folders=self._settings.group_folders,
+        )
 
         return tuple(
             Section(
@@ -1837,7 +1873,9 @@ class DirectoryTab:
         if self._closed or self._settings.view_mode not in COLLAPSE_MODES:
             return
 
-        keys = self._group_keys()
+        anchor = self._capture_reading_anchor()
+        groups = self._visible_groups()
+        keys = {group.key for group in groups if group.key is not None}
         if action is GroupAction.TOGGLE:
             self._collapsed_groups ^= {key}
         elif action is GroupAction.COLLAPSE_OTHERS:
@@ -1847,16 +1885,99 @@ class DirectoryTab:
         elif action is GroupAction.EXPAND_ALL:
             self._collapsed_groups.clear()
 
+        self._refresh_anchor = self._surviving_anchor(anchor, groups)
         self._schedule_refresh()
+
+    def _surviving_anchor(
+        self,
+        anchor: ReadingAnchor | None,
+        groups: Sequence[Group],
+    ) -> ReadingAnchor | None:
+        """The anchor to restore after the new collapse state is rendered.
+
+        An item hidden by its group's collapse cannot be restored; the
+        group's caption is what remains of the place the reader was looking at
+        (design/grouping.md D14). Captions always survive a group action.
+        """
+        if anchor is None or isinstance(anchor, GroupReadingPosition):
+            return anchor
+
+        group = next(
+            (
+                group
+                for group in groups
+                if any(entry.path == anchor.path for entry in group.entries)
+            ),
+            None,
+        )
+        if (
+            group is not None
+            and group.key is not None
+            and group.key in self._collapsed_groups
+        ):
+            return self._active_view.group_reading_anchor(group.key)
+
+        return anchor
+
+    def _visible_groups(self) -> list[Group]:
+        """The currently visible groups of the grouping strategy."""
+        strategy = strategy_for(self._settings.grouping)
+        return strategy.groups(
+            self._filtered_entries(),
+            now=time.time(),
+            group_folders=self._settings.group_folders,
+        )
 
     def _group_keys(self) -> set[str]:
         """Keys of the currently visible groups; empty for a flat listing."""
-        strategy = strategy_for(self._settings.grouping)
-        return {
-            group.key
-            for group in strategy.groups(self._filtered_entries(), now=time.time())
-            if group.key is not None
-        }
+        return {group.key for group in self._visible_groups() if group.key is not None}
+
+    def _outline_of(self, sections: tuple[Section, ...]) -> tuple[OutlineGroup, ...]:
+        """The outline rows of ``sections``: one per named group, in order.
+
+        Built from the sections the listing renders, so the popover's labels,
+        order and counters cannot drift from it (design/group-outline.md §2).
+        A section without a key carries no group identity and stays out; the
+        ungrouped listing yields the empty tuple, which is «оглавления нет».
+        """
+        outline: list[OutlineGroup] = []
+        for section in sections:
+            if section.header is None or section.key is None:
+                continue
+
+            outline.append(
+                OutlineGroup(
+                    key=section.key,
+                    label=section.header,
+                    count=len(section.items),
+                    stats=section.stats,
+                    collapsed=section.collapsed,
+                )
+            )
+
+        return tuple(outline)
+
+    def outline_groups(self) -> tuple[OutlineGroup, ...]:
+        """The active listing's groups for the outline popover (design/group-outline.md §2).
+
+        Built by the last render: reading it never rescans and never re-runs
+        the grouping strategy, and it holds no listing items. An empty tuple
+        means the listing has no groups — «Без группировки», a query that
+        matches nothing, or a scan still in progress.
+        """
+        return self._outline
+
+    def reveal_group(self, key: str) -> bool:
+        """Show ``key``'s group at the reading edge through the active view.
+
+        The view owns the geometry (design/group-outline.md §3); ``False``
+        means the listing has no such group right now and nothing moved.
+        Navigation only: selection, settings and the scan are untouched.
+        """
+        if self._closed:
+            return False
+
+        return self._active_view.reveal_group(key)
 
     def apply_file_icons(self, mode: FileIcons) -> bool:
         """Switch how the listing paints a file's face.

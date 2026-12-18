@@ -72,6 +72,39 @@ class Section:
     stats: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class OutlineGroup:
+    """One group of the outline popover (design/group-outline.md §2).
+
+    The tab builds it from the same sections the listing renders, so the
+    popover's labels, order and counters cannot drift from the listing's. It
+    carries no items: the outline is a map of the listing, not a copy of it.
+    """
+
+    key: str
+    label: str
+    count: int
+    stats: str = ""
+    collapsed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class GroupReadingPosition:
+    """A group caption at the reading edge and its distance from it.
+
+    The caption counterpart of :class:`ReadingPosition`: collapsing a group
+    hides its items, so the caption is the anchor that survives the render
+    (design/grouping.md D14). ``None`` means «bring the caption into view»
+    rather than restore an exact offset.
+    """
+
+    key: str
+    offset: float | None = None
+
+
+ReadingAnchor = ReadingPosition | GroupReadingPosition
+
+
 def _pressed_modifiers(gesture: Gtk.GestureClick | None) -> tuple[bool, bool]:
     """Whether Ctrl and Shift were held for the press this gesture routes.
 
@@ -200,6 +233,10 @@ class ListingView(abc.ABC):
         # Bumped by every scroll reset and restore: an alignment scheduled for
         # the previous listing must not move the one now on screen.
         self._scroll_token = 0
+        # The last settled-looking observation of the current restore: a
+        # geometry computed before GTK allocates the new rows can look right
+        # once, then move on the next frame.
+        self._restore_confirmation: tuple[int, float, float] | None = None
 
     @property
     def _previews(self) -> Thumbnailer | None:
@@ -806,6 +843,58 @@ class ListingView(abc.ABC):
 
         return ReadingPosition(item.path, max(0.0, offset))
 
+    def reading_anchor(self) -> ReadingAnchor | None:
+        """The topmost visible row, an item or a group caption, and its offset.
+
+        The group actions use this instead of :meth:`reading_position`:
+        collapsing a group hides its items, and the caption is what remains on
+        screen to keep the reading place (design/grouping.md D14).
+        """
+        item = self._edge_item()
+        caption = self._edge_caption()
+        if item is None and caption is None:
+            return None
+
+        if item is None:
+            assert caption is not None
+            return self._caption_anchor(caption[0], caption[1])
+
+        if caption is None:
+            return self._item_anchor(item[0], item[1])
+
+        item_span = self._widget_span(item[0])
+        caption_span = self._widget_span(caption[0])
+        if (
+            item_span is not None
+            and caption_span is not None
+            and caption_span[0] <= item_span[0]
+        ):
+            return self._caption_anchor(caption[0], caption[1])
+
+        return self._item_anchor(item[0], item[1])
+
+    def group_reading_anchor(self, key: str) -> GroupReadingPosition:
+        """Where group ``key``'s caption is now, or the reading edge if hidden.
+
+        Used when a group action hides the current item anchor: the collapsed
+        group's own caption becomes the surviving place to restore.
+        """
+        widget = self._caption_widget(key)
+        if widget is not None:
+            offset = self._widget_offset(widget)
+            if offset is not None:
+                return GroupReadingPosition(key, offset)
+
+        return GroupReadingPosition(key, self._reading_edge())
+
+    def _item_anchor(self, widget: Gtk.Widget, item: ListingItem) -> ReadingPosition:
+        offset = self._widget_offset(widget)
+        return ReadingPosition(item.path, 0.0 if offset is None else offset)
+
+    def _caption_anchor(self, widget: Gtk.Widget, key: str) -> GroupReadingPosition:
+        offset = self._widget_offset(widget)
+        return GroupReadingPosition(key, 0.0 if offset is None else offset)
+
     def restore_reading_position(
         self,
         position: ReadingPosition,
@@ -824,13 +913,34 @@ class ListingView(abc.ABC):
         scrolled into view only when the remembered place does not already
         show it, so the usual way up keeps the exact position.
         """
-        index = self._position_of_path(position.path)
+        return self.restore_reading_anchor(position, also_visible=also_visible)
+
+    def restore_reading_anchor(
+        self,
+        anchor: ReadingAnchor,
+        *,
+        also_visible: str | None = None,
+    ) -> bool:
+        """Bring either an item or a group caption back into place."""
+        index = self._position_of_anchor(anchor)
         if index is None:
             return False
 
         self._scroll_token += 1
         token = self._scroll_token
-        self._restore_tick(token, position, also_visible, 0)
+        self._restore_confirmation = None
+        # Wait one frame before measuring: right after a render the pooled
+        # widgets still carry the previous layout until GTK allocates the new
+        # rows, and settling on their old bounds would end the restore before
+        # the listing moved.
+        GLib.timeout_add(
+            _SCROLL_RESTORE_INTERVAL_MS,
+            self._restore_tick,
+            token,
+            anchor,
+            also_visible,
+            0,
+        )
         return True
 
     def reset_scroll(self) -> None:
@@ -847,6 +957,126 @@ class ListingView(abc.ABC):
     def cancel_scroll_restore(self) -> None:
         """Drop a pending restore; used when the view is going away."""
         self._scroll_token += 1
+
+    # -- group reveal (design/group-outline.md §3) ------------------------
+
+    def reveal_group(self, key: str) -> bool:
+        """Bring group ``key``'s caption to the reading edge; False when absent.
+
+        Navigation only: selection, settings, mode and the scan are untouched.
+        The caption is scrolled into view first and aligned to the reading edge
+        once the list has laid the row out; a caption already at the edge does
+        not move. A key the listing no longer has is a no-op.
+        """
+        index = self._position_of_group(key)
+        if index is None:
+            return False
+
+        self._scroll_token += 1
+        self._reveal_tick(self._scroll_token, key, 0)
+        return True
+
+    def _position_of_group(self, key: str) -> int | None:
+        """Model position of the group's caption row; None when the mode has none.
+
+        The flat «Значки» grid and any listing without groups keep the default,
+        so ``reveal_group`` reports False without scrolling anything.
+        """
+        del key
+        return None
+
+    def _caption_widget(self, key: str) -> Gtk.Widget | None:
+        """The widget painting ``key``'s caption that the viewport can show."""
+        del key
+        return None
+
+    def _reading_edge(self) -> float:
+        """Viewport coordinate the reading edge sits at.
+
+        The top for the vertical modes; «Подробности» overrides it to sit below
+        its sticky column header.
+        """
+        return 0.0
+
+    def _reveal_tick(self, token: int, key: str, attempt: int) -> bool:
+        """Scroll and align once more; stop when the caption sits at the edge.
+
+        The loop mirrors :meth:`_restore_tick`: ``scroll_to`` runs only while
+        the caption is off screen, because a repeated ``scroll_to`` on a
+        visible row makes the virtual list apply another asynchronous scroll
+        after the correction and the caption lands away from the edge. The
+        first ``scroll_to`` can also reach a list whose rows are not laid out
+        yet, so a caption's bounds only become meaningful once they are.
+        """
+        if token != self._scroll_token:
+            return False
+
+        index = self._position_of_group(key)
+        if index is None:
+            return False
+
+        if self._caption_widget(key) is None:
+            # Off screen, or not laid out yet: ask the list to bring it.
+            self._scroll_to_position(index)
+
+        if self._reveal_aligned(key):
+            return False
+
+        if attempt + 1 >= _SCROLL_RESTORE_ATTEMPTS:
+            return False
+
+        GLib.timeout_add(
+            _SCROLL_RESTORE_INTERVAL_MS, self._reveal_tick, token, key, attempt + 1
+        )
+        return False
+
+    def _reveal_aligned(self, key: str) -> bool:
+        """Put ``key``'s caption at the reading edge; True once it is there."""
+        widget = self._caption_widget(key)
+        if widget is None:
+            # The row is not on screen yet; the loop retries once it is.
+            return False
+
+        offset = self._widget_offset(widget)
+        adjustment = self._scroll_adjustment()
+        if offset is None or adjustment is None:
+            return False
+
+        delta = offset - self._reading_edge()
+        if abs(delta) <= _SCROLL_SETTLE_PX:
+            return True
+
+        adjustment.set_value(adjustment.get_value() + delta)
+        return False
+
+    def _caption_near_edge(
+        self, matches: Callable[[Gtk.Widget], bool]
+    ) -> Gtk.Widget | None:
+        """The matched caption widget the viewport shows, nearest the edge.
+
+        Virtual lists keep pooled widgets mapped outside the viewport, and a
+        recycled cell can still carry a previous group's caption, so only a
+        widget whose span overlaps the viewport can be the one the reader sees.
+        """
+        extent = self._viewport_extent()
+        best: tuple[float, Gtk.Widget] | None = None
+        for widget in _mapped_widgets(self._scroller.get_child()):
+            if not matches(widget):
+                continue
+
+            span = self._widget_span(widget)
+            if span is None:
+                continue
+
+            start, end = span
+            if end <= 0 or start >= extent:
+                continue
+
+            distance = abs(start - self._reading_edge())
+            if best is None or distance < best[0]:
+                best = (distance, widget)
+
+        return None if best is None else best[1]
 
     @property
     def _scroll_axis(self) -> Gtk.Orientation:
@@ -891,6 +1121,45 @@ class ListingView(abc.ABC):
                 best = (start, widget, item)
 
         return None if best is None else (best[1], best[2])
+
+    def _edge_caption(self) -> tuple[Gtk.Widget, str] | None:
+        """The group caption nearest the reading edge the viewport overlaps."""
+        if not self._scroller.get_mapped():
+            return None
+
+        extent = self._viewport_extent()
+        if extent <= 0:
+            return None
+
+        best: tuple[float, Gtk.Widget, str] | None = None
+        for widget in _mapped_widgets(self._scroller.get_child()):
+            if not isinstance(widget, GroupHeader) or not widget.key:
+                continue
+
+            span = self._widget_span(widget)
+            if span is None:
+                continue
+
+            start, end = span
+            if end <= 0 or start >= extent:
+                continue
+
+            if best is None or start < best[0]:
+                best = (start, widget, widget.key)
+
+        return None if best is None else (best[1], best[2])
+
+    def _position_of_anchor(self, anchor: ReadingAnchor) -> int | None:
+        if isinstance(anchor, GroupReadingPosition):
+            return self._position_of_group(anchor.key)
+
+        return self._position_of_path(anchor.path)
+
+    def _anchor_widget(self, anchor: ReadingAnchor) -> Gtk.Widget | None:
+        if isinstance(anchor, GroupReadingPosition):
+            return self._caption_widget(anchor.key)
+
+        return self._item_widget(anchor.path)
 
     def _viewport_extent(self) -> int:
         """Size of the reading axis the reader can see, in pixels."""
@@ -960,7 +1229,7 @@ class ListingView(abc.ABC):
     def _restore_tick(
         self,
         token: int,
-        position: ReadingPosition,
+        position: ReadingAnchor,
         also_visible: str | None,
         attempt: int,
     ) -> bool:
@@ -976,9 +1245,9 @@ class ListingView(abc.ABC):
         if token != self._scroll_token:
             return False
 
-        index = self._position_of_path(position.path)
+        index = self._position_of_anchor(position)
         if index is not None and (
-            position.offset is None or self._item_widget(position.path) is None
+            position.offset is None or self._anchor_widget(position) is None
         ):
             # A reveal (no offset) always asks the list, because its bounds can
             # still be stale while the new listing is laid out. With an exact
@@ -987,7 +1256,7 @@ class ListingView(abc.ABC):
             # correction, and the listing lands one row away.
             self._scroll_to_position(index)
 
-        if index is not None and self._restore_settled(position):
+        if index is not None and self._restore_settled(position, token):
             self._ensure_visible(also_visible)
             return False
 
@@ -1062,25 +1331,40 @@ class ListingView(abc.ABC):
 
         return False
 
-    def _restore_settled(self, position: ReadingPosition) -> bool:
-        """Whether the requested place is on screen and aligned."""
-        widget = self._item_widget(position.path)
+    def _restore_settled(self, position: ReadingAnchor, token: int) -> bool:
+        """Whether the requested place is on screen, aligned and stable."""
+        widget = self._anchor_widget(position)
         if widget is None:
+            self._restore_confirmation = None
             return False
 
-        if position.offset is None:
-            return self._reveal_settled(widget)
+        if position.offset is None and not self._reveal_settled(widget):
+            # A reveal is not done until the item is wholly on screen; the
+            # nudge inside keeps the retry loop moving until it is.
+            return False
 
         current = self._widget_offset(widget)
         adjustment = self._scroll_adjustment()
         if current is None or adjustment is None:
+            self._restore_confirmation = None
             return False
 
-        delta = current - position.offset
-        if abs(delta) <= _SCROLL_SETTLE_PX:
+        if position.offset is not None:
+            delta = current - position.offset
+            if abs(delta) > _SCROLL_SETTLE_PX:
+                self._restore_confirmation = None
+                adjustment.set_value(adjustment.get_value() + delta)
+                return False
+
+        # Two observations in a row: a row allocated by the previous layout
+        # can still sit at the requested place until GTK lays out the new
+        # rows a frame later.
+        observation = (token, round(current, 2), round(adjustment.get_value(), 2))
+        if self._restore_confirmation == observation:
+            self._restore_confirmation = None
             return True
 
-        adjustment.set_value(adjustment.get_value() + delta)
+        self._restore_confirmation = observation
         return False
 
 
@@ -1094,6 +1378,26 @@ def _mapped_items(root: Gtk.Widget) -> Iterator[tuple[Gtk.Widget, ListingItem]]:
                 yield child, item
 
             yield from _mapped_items(child)
+
+        child = child.get_next_sibling()
+
+
+def _mapped_widgets(root: Gtk.Widget | None) -> Iterator[Gtk.Widget]:
+    """Widgets below ``root`` that GTK currently has allocated.
+
+    The group-reveal walk needs every caption widget a mode paints, not only
+    the item widgets :func:`_mapped_items` reports: a group caption carries no
+    ``volna_item``. A pooled widget outside the viewport is still mapped, so
+    callers check each span against the viewport before trusting it.
+    """
+    if root is None:
+        return
+
+    child = root.get_first_child()
+    while child is not None:
+        if child.get_mapped() and child.get_root() is not None:
+            yield child
+            yield from _mapped_widgets(child)
 
         child = child.get_next_sibling()
 

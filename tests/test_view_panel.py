@@ -329,6 +329,7 @@ def test_popover_has_only_live_sections(panel) -> None:
     assert [
         widget.get_label() for widget in _by_class(harness.window, "volna-check")
     ] == [
+        "Папки отдельной группой",
         "Папки перед файлами",
         "Показывать скрытые файлы",
         "Показывать имена целиком",
@@ -381,6 +382,7 @@ def test_setting_features_are_separate_classes_and_modules() -> None:
     assert len(set(ids)) == len(ids), f"duplicate setting ids: {ids}"
     assert [feature.section for feature in SETTING_FEATURES] == [
         SettingsSection.view_mode,
+        SettingsSection.grouping,
         SettingsSection.grouping,
         SettingsSection.sorting,
         SettingsSection.sorting,
@@ -441,13 +443,21 @@ def test_feature_changes_only_touch_view_settings_fields(panel) -> None:
     harness.widget_by_label("volna-radio", "Имя").set_active(True)
     harness.widget_by_label("volna-seg-btn", "По возрастанию").set_active(True)
     harness.widget_by_label("volna-check", "Папки перед файлами").set_active(False)
+    harness.widget_by_label("volna-check", "Папки отдельной группой").set_active(True)
     harness.widget_by_label("volna-check", "Показывать скрытые файлы").set_active(True)
     harness.zoom_scale.set_value(150)
     _pump(0.1)
 
     known = {field.name for field in fields(ViewSettings)}
     emitted = {key for changes in harness.calls for key in changes}
-    assert emitted == {"sort_key", "reverse", "folders_first", "show_hidden", "zoom"}
+    assert emitted == {
+        "sort_key",
+        "reverse",
+        "folders_first",
+        "group_folders",
+        "show_hidden",
+        "zoom",
+    }
     assert emitted <= known, f"features reported unknown fields: {emitted - known}"
 
 
@@ -533,6 +543,129 @@ def test_folders_first_change_calls_update(panel) -> None:
 
     assert harness.calls == [{"folders_first": False}]
     assert harness.settings.folders_first is False
+
+
+def test_group_folders_change_calls_update(panel) -> None:
+    harness = panel()
+    button = harness.widget_by_label("volna-check", "Папки отдельной группой")
+    assert not button.get_active()
+
+    button.set_active(True)
+    _pump(0.1)
+
+    assert harness.calls == [{"group_folders": True}]
+    assert harness.settings.group_folders is True
+
+
+def test_group_folders_sync_reflects_the_snapshot(panel) -> None:
+    harness = panel()
+    harness.settings = _settings(group_folders=True)
+    harness.sync()
+
+    button = harness.widget_by_label("volna-check", "Папки отдельной группой")
+    assert button.get_active()
+    assert harness.calls == []
+
+
+def test_group_folders_is_disabled_without_grouping_preserving_its_value(panel) -> None:
+    from volna.display import Grouping
+
+    harness = panel(settings=_settings(grouping=Grouping.NONE, group_folders=True))
+    button = harness.widget_by_label("volna-check", "Папки отдельной группой")
+
+    assert not button.get_sensitive()
+    assert button.get_tooltip_text() == "Не применяется без группировки"
+    assert button.get_active()
+    assert harness.calls == []
+
+
+def test_group_folders_is_enabled_for_both_grouping_criteria(panel) -> None:
+    from volna.display import Grouping
+
+    for grouping in (Grouping.DATE, Grouping.SIZE):
+        harness = panel(settings=_settings(grouping=grouping))
+        button = harness.widget_by_label("volna-check", "Папки отдельной группой")
+
+        assert button.get_sensitive(), grouping
+        assert button.get_tooltip_text() != "Не применяется без группировки"
+
+
+def test_folders_first_is_disabled_when_folders_are_a_separate_group(
+    panel,
+) -> None:
+    from volna.display import Grouping
+
+    harness = panel(
+        settings=_settings(
+            grouping=Grouping.SIZE, group_folders=True, folders_first=False
+        )
+    )
+    button = harness.widget_by_label("volna-check", "Папки перед файлами")
+
+    assert not button.get_sensitive()
+    assert button.get_tooltip_text() == "Папки уже в отдельной группе"
+    assert not button.get_active()
+    assert harness.calls == []
+
+
+def test_folders_first_returns_when_folders_stop_being_a_separate_group(
+    panel,
+) -> None:
+    from volna.display import Grouping
+
+    harness = panel(
+        settings=_settings(
+            grouping=Grouping.SIZE, group_folders=True, folders_first=False
+        )
+    )
+
+    harness.widget_by_label("volna-check", "Папки отдельной группой").set_active(False)
+    _pump(0.1)
+
+    button = harness.widget_by_label("volna-check", "Папки перед файлами")
+    assert button.get_sensitive()
+    assert button.get_tooltip_text() is None
+    assert not button.get_active()
+    assert harness.calls == [{"group_folders": False}]
+
+
+def test_switching_grouping_preserves_the_folder_flags(panel) -> None:
+    from volna.display import Grouping
+
+    harness = panel(
+        settings=_settings(
+            grouping=Grouping.DATE, group_folders=True, folders_first=False
+        )
+    )
+    group_folders = harness.widget_by_label("volna-check", "Папки отдельной группой")
+    folders_first = harness.widget_by_label("volna-check", "Папки перед файлами")
+    assert group_folders.get_sensitive()
+    assert not folders_first.get_sensitive()
+
+    harness.widget_by_label("volna-radio", "Без группировки").set_active(True)
+    _pump(0.1)
+
+    assert harness.calls == [{"grouping": Grouping.NONE}]
+    assert harness.settings.group_folders is True
+    assert harness.settings.folders_first is False
+    assert not group_folders.get_sensitive()
+    assert group_folders.get_active()
+    assert folders_first.get_sensitive()
+    assert not folders_first.get_active()
+
+    harness.widget_by_label("volna-radio", "По размеру").set_active(True)
+    _pump(0.1)
+
+    assert harness.calls == [
+        {"grouping": Grouping.NONE},
+        {"grouping": Grouping.SIZE},
+    ]
+    assert harness.settings.group_folders is True
+    assert harness.settings.folders_first is False
+    assert group_folders.get_sensitive()
+    assert group_folders.get_active()
+    assert not folders_first.get_sensitive()
+    assert not folders_first.get_active()
 
 
 def test_checkbox_changes_call_update(panel) -> None:

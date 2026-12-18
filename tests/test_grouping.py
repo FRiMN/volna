@@ -14,6 +14,7 @@ lengths into every band (sparse files for the large ones) and one folder.
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from collections.abc import Iterator
@@ -27,6 +28,7 @@ from volna.core import ScanState  # noqa: E402
 from volna.display import (  # noqa: E402
     DEFAULT_CAPABILITIES,
     MODE_ORDER,
+    SCHEMA_VERSION,
     GroupAction,
     Grouping,
     JsonViewSettingsStore,
@@ -905,9 +907,23 @@ def _size_column_captions() -> list[tuple[str, str]]:
     return [(caption, "1") for caption, _summary in _SIZE_CAPTIONS]
 
 
-def _today_column_caption() -> list[tuple[str, str]]:
-    """The same listing under date grouping: one compact «Сегодня» column."""
-    return [("Сегодня", "9")]
+def _size_band_caption(size: int) -> str:
+    """The caption of the size band holding ``size`` (user-visible spec)."""
+    if size == 0:
+        return "0 Б"
+    if size < 10 * _KIB:
+        return "до 10 КиБ"
+    if size < 100 * _KIB:
+        return "10–100 КиБ"
+    if size < _MIB:
+        return "100 КиБ–1 МиБ"
+    if size < 10 * _MIB:
+        return "1–10 МиБ"
+    if size < 100 * _MIB:
+        return "10–100 МиБ"
+    if size < _GIB:
+        return "100 МиБ–1 ГиБ"
+    return "больше 1 ГиБ"
 
 
 def test_size_groups_follow_the_bands_in_order(gtk_display, tmp_path: Path) -> None:
@@ -918,12 +934,78 @@ def test_size_groups_follow_the_bands_in_order(gtk_display, tmp_path: Path) -> N
         panel = _open_panel(window)
         _ready(window)
         _control(panel.popover, "По размеру").set_active(True)
+        _control(panel.popover, "Папки отдельной группой").set_active(True)
 
         _wait_for_mode_listing(window, ViewMode.DETAILS, _SIZE_CAPTIONS, _SIZE_NAMES)
         headers, names = _collect_listing(window, ViewMode.DETAILS)
         assert headers == _SIZE_CAPTIONS
         assert names == _SIZE_NAMES
         assert window._active_tab.view_settings.grouping is Grouping.SIZE
+        assert window._active_tab.view_settings.group_folders is True
+    finally:
+        _close(window)
+
+
+def test_size_grouping_without_group_folders_mixes_folders_in_every_mode(
+    gtk_display, tmp_path: Path
+) -> None:
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    folder_size = os.stat(folder).st_size
+    _sparse(tmp_path / "same-size.bin", folder_size)
+    _sparse(tmp_path / "ten-m.bin", 10 * _MIB)
+    expected_captions = [_size_band_caption(folder_size), "10–100 МиБ"]
+    expected_names = {"folder", "same-size.bin", "ten-m.bin"}
+
+    window = _window(tmp_path)
+    try:
+        panel = _open_panel(window)
+        _ready(window)
+        _control(panel.popover, "По размеру").set_active(True)
+
+        for mode in (ViewMode.DETAILS, ViewMode.ICONS, ViewMode.COLUMNS):
+            _control(panel.popover, mode.label).set_active(True)
+            _wait_for_names(window, mode, *expected_names)
+            headers, names = _collect_listing(window, mode)
+            assert [caption for caption, _summary in headers] == expected_captions
+            assert set(names) == expected_names
+            assert "Папки" not in [caption for caption, _summary in headers]
+    finally:
+        _close(window)
+
+
+def test_group_folders_separates_folders_in_date_grouping_in_every_mode(
+    gtk_display, tmp_path: Path
+) -> None:
+    _make_sorting_listing(tmp_path)
+    today_only = [("Сегодня", "1 папок · 2 файлов (11 Б)")]
+    separated_details = [
+        ("Папки", "1 папок · 0 файлов (0 Б)"),
+        ("Сегодня", "0 папок · 2 файлов (11 Б)"),
+    ]
+    separated_columns = [("Папки", "1"), ("Сегодня", "2")]
+    names = ["m-folder", "a.txt", "z.txt"]
+
+    window = _window(tmp_path)
+    try:
+        panel = _open_panel(window)
+        _ready(window)
+        _wait_for_headers(window, today_only)
+        checkbox = _control(panel.popover, "Папки отдельной группой")
+        assert not checkbox.get_active()
+
+        checkbox.set_active(True)
+        for mode in (ViewMode.DETAILS, ViewMode.ICONS, ViewMode.COLUMNS):
+            _control(panel.popover, mode.label).set_active(True)
+            expected = (
+                separated_columns if mode is ViewMode.COLUMNS else separated_details
+            )
+            _wait_for_mode_listing(window, mode, expected, names)
+            assert window._active_tab.view_settings.group_folders is True
+
+        _control(panel.popover, "Папки отдельной группой").set_active(False)
+        _wait_for_mode_listing(window, ViewMode.COLUMNS, [("Сегодня", "3")], names)
+        assert window._active_tab.view_settings.group_folders is False
     finally:
         _close(window)
 
@@ -936,6 +1018,7 @@ def test_size_grouping_works_in_every_mode(gtk_display, tmp_path: Path) -> None:
         panel = _open_panel(window)
         _ready(window)
         _control(panel.popover, "По размеру").set_active(True)
+        _control(panel.popover, "Папки отдельной группой").set_active(True)
 
         for mode in (ViewMode.DETAILS, ViewMode.ICONS, ViewMode.COLUMNS):
             _control(panel.popover, mode.label).set_active(True)
@@ -946,7 +1029,10 @@ def test_size_grouping_works_in_every_mode(gtk_display, tmp_path: Path) -> None:
 
         _control(panel.popover, "По дате изменения").set_active(True)
         _wait_for_mode_listing(
-            window, ViewMode.COLUMNS, _today_column_caption(), _SIZE_NAMES
+            window,
+            ViewMode.COLUMNS,
+            [("Папки", "1"), ("Сегодня", "8")],
+            _SIZE_NAMES,
         )
     finally:
         _close(window)
@@ -1004,18 +1090,22 @@ def test_size_grouping_survives_a_restart(gtk_display, tmp_path: Path) -> None:
         panel = _open_panel(first)
         _ready(first)
         _control(panel.popover, "По размеру").set_active(True)
+        _control(panel.popover, "Папки отдельной группой").set_active(True)
         _wait_for_mode_listing(first, ViewMode.DETAILS, _SIZE_CAPTIONS, _SIZE_NAMES)
     finally:
         _close(first)
 
     assert JsonViewSettingsStore(paths).load().view.grouping is Grouping.SIZE
+    assert JsonViewSettingsStore(paths).load().view.group_folders is True
 
     second = _window(listing, store=JsonViewSettingsStore(paths))
     try:
         panel = _open_panel(second)
         _ready(second)
         assert second._active_tab.view_settings.grouping is Grouping.SIZE
+        assert second._active_tab.view_settings.group_folders is True
         assert _control(panel.popover, "По размеру").get_active()
+        assert _control(panel.popover, "Папки отдельной группой").get_active()
         _wait_for_mode_listing(second, ViewMode.DETAILS, _SIZE_CAPTIONS, _SIZE_NAMES)
     finally:
         _close(second)
@@ -1029,24 +1119,183 @@ def test_a_size_group_collapses_by_its_own_key(gtk_display, tmp_path: Path) -> N
         panel = _open_panel(window)
         _ready(window)
         _control(panel.popover, "По размеру").set_active(True)
+        _control(panel.popover, "Папки отдельной группой").set_active(True)
         _wait_for_mode_listing(window, ViewMode.DETAILS, _SIZE_CAPTIONS, _SIZE_NAMES)
 
         tab = window._active_tab
-        assert tab._sections()[0].key == "size:folders"
+        assert tab._sections()[0].key == "folders"
 
-        tab._on_group_action("size:folders", GroupAction.TOGGLE)
+        tab._on_group_action("folders", GroupAction.TOGGLE)
         assert _pump_until(lambda: "folder" not in _names(window, ViewMode.DETAILS)), (
             "the collapsed folder group must hide its row"
         )
-        assert tab._collapsed_groups == {"size:folders"}
+        assert tab._collapsed_groups == {"folders"}
         assert _group_headers(window)[0] == _SIZE_CAPTIONS[0], (
             "the caption stays visible while its content is hidden"
         )
 
-        tab._on_group_action("size:folders", GroupAction.EXPAND_ALL)
+        tab._on_group_action("folders", GroupAction.EXPAND_ALL)
         assert _pump_until(lambda: "folder" in _names(window, ViewMode.DETAILS)), (
             "expanding all must bring the folder back"
         )
         assert tab._collapsed_groups == set()
+    finally:
+        _close(window)
+
+
+# -- 9. folders as a separate group (issue #93) ------------------------------
+
+
+def test_group_folders_choice_survives_a_restart(gtk_display, tmp_path: Path) -> None:
+    listing = tmp_path / "listing"
+    listing.mkdir()
+    _make_sorting_listing(listing)
+    separated = [
+        ("Папки", "1 папок · 0 файлов (0 Б)"),
+        ("Сегодня", "0 папок · 2 файлов (11 Б)"),
+    ]
+    paths = SettingsPaths(
+        directory=tmp_path / "config", file=tmp_path / "config" / "settings.json"
+    )
+
+    first = _window(listing, store=JsonViewSettingsStore(paths))
+    try:
+        panel = _open_panel(first)
+        _ready(first)
+        _wait_for_headers(first, [("Сегодня", "1 папок · 2 файлов (11 Б)")])
+        _control(panel.popover, "Папки отдельной группой").set_active(True)
+        _wait_for_headers(first, separated)
+    finally:
+        _close(first)
+
+    document = json.loads(paths.file.read_text(encoding="utf-8"))
+    assert document["schema_version"] == SCHEMA_VERSION == 2
+    assert document["view"]["group_folders"] is True
+    assert JsonViewSettingsStore(paths).load().view.group_folders is True
+
+    second = _window(listing, store=JsonViewSettingsStore(paths))
+    try:
+        panel = _open_panel(second)
+        _ready(second)
+        assert second._active_tab.view_settings.group_folders is True
+        assert _control(panel.popover, "Папки отдельной группой").get_active()
+        _wait_for_headers(second, separated)
+    finally:
+        _close(second)
+
+
+def test_switching_grouping_keeps_both_folder_settings_without_rescanning(
+    gtk_display, tmp_path: Path
+) -> None:
+    _make_sorting_listing(tmp_path)
+    today_only = [("Сегодня", "1 папок · 2 файлов (11 Б)")]
+    separated_date = [
+        ("Папки", "1 папок · 0 файлов (0 Б)"),
+        ("Сегодня", "0 папок · 2 файлов (11 Б)"),
+    ]
+    separated_size = [
+        ("Папки", "1 папок · 0 файлов (0 Б)"),
+        ("до 10 КиБ", "0 папок · 2 файлов (11 Б)"),
+    ]
+
+    window = _window(tmp_path)
+    try:
+        panel = _open_panel(window)
+        _ready(window)
+        _wait_for_headers(window, today_only)
+        tab = window._active_tab
+        _control(panel.popover, "Имя").set_active(True)
+        _control(panel.popover, "По возрастанию").set_active(True)
+        _wait_for_names_order(window, ViewMode.DETAILS, ["m-folder", "a.txt", "z.txt"])
+        assert tab.select_all()
+        selected = tab.selected_paths
+        model = tab.model
+        generation = model.generation
+        state_before = model.state
+        counters_before = model.counters()
+        entries_before = len(model.entries())
+
+        _control(panel.popover, "Папки перед файлами").set_active(False)
+        _wait_for_names_order(window, ViewMode.DETAILS, ["a.txt", "m-folder", "z.txt"])
+        _control(panel.popover, "Папки отдельной группой").set_active(True)
+        _wait_for_headers(window, separated_date)
+        _wait_for_names_order(window, ViewMode.DETAILS, ["m-folder", "a.txt", "z.txt"])
+
+        assert tab.view_settings.group_folders is True
+        assert tab.view_settings.folders_first is False
+        folders_first = _control(panel.popover, "Папки перед файлами")
+        assert not folders_first.get_sensitive()
+        assert folders_first.get_tooltip_text() == "Папки уже в отдельной группе"
+        assert not folders_first.get_active()
+
+        _control(panel.popover, "По размеру").set_active(True)
+        _wait_for_headers(window, separated_size)
+        assert tab.view_settings.group_folders is True
+        assert tab.view_settings.folders_first is False
+
+        _control(panel.popover, "Без группировки").set_active(True)
+        _wait_for_headers(window, [])
+        _wait_for_names_order(window, ViewMode.DETAILS, ["a.txt", "m-folder", "z.txt"])
+        group_folders = _control(panel.popover, "Папки отдельной группой")
+        folders_first = _control(panel.popover, "Папки перед файлами")
+        assert tab.view_settings.group_folders is True
+        assert tab.view_settings.folders_first is False
+        assert not group_folders.get_sensitive()
+        assert group_folders.get_tooltip_text() == "Не применяется без группировки"
+        assert group_folders.get_active()
+        assert folders_first.get_sensitive()
+        assert not folders_first.get_active()
+
+        _control(panel.popover, "По дате изменения").set_active(True)
+        _wait_for_headers(window, separated_date)
+        group_folders = _control(panel.popover, "Папки отдельной группой")
+        folders_first = _control(panel.popover, "Папки перед файлами")
+        assert tab.view_settings.group_folders is True
+        assert tab.view_settings.folders_first is False
+        assert group_folders.get_sensitive()
+        assert group_folders.get_active()
+        assert not folders_first.get_sensitive()
+        assert folders_first.get_tooltip_text() == "Папки уже в отдельной группе"
+
+        assert model.generation == generation
+        assert model.state is state_before
+        assert model.counters() == counters_before
+        assert len(model.entries()) == entries_before
+        assert tab.selected_paths == selected
+    finally:
+        _close(window)
+
+
+def test_a_new_tab_inherits_the_folder_settings(gtk_display, tmp_path: Path) -> None:
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    _make_sorting_listing(first)
+    _make_sorting_listing(second)
+    separated = [
+        ("Папки", "1 папок · 0 файлов (0 Б)"),
+        ("Сегодня", "0 папок · 2 файлов (11 Б)"),
+    ]
+
+    window = _window(first)
+    try:
+        panel = _open_panel(window)
+        _ready(window)
+        _wait_for_headers(window, [("Сегодня", "1 папок · 2 файлов (11 Б)")])
+        _control(panel.popover, "Папки перед файлами").set_active(False)
+        _control(panel.popover, "Папки отдельной группой").set_active(True)
+        _wait_for_headers(window, separated)
+        first_tab = window._active_tab
+
+        window._open_tab(second)
+        second_tab = window._active_tab
+        assert second_tab is not first_tab
+        assert second_tab.view_settings.group_folders is True
+        assert second_tab.view_settings.folders_first is False
+        _ready(window)
+        _wait_for_headers(window, separated)
+        assert _control(panel.popover, "Папки отдельной группой").get_active()
+        assert not _control(panel.popover, "Папки перед файлами").get_sensitive()
     finally:
         _close(window)

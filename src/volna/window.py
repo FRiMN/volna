@@ -1,7 +1,7 @@
 """GTK4 main window for Volna (design direction C: Dolphin x JetBrains).
 
 The window owns dynamic directory tabs and the toolbar: main menu, navigation,
-display mode stub and the path widget (dropdown + inline editing). The right
+display mode stub and the path widget (inline editing). The right
 panel from the design is temporarily hidden in the app.
 
 Geometry follows the interface scale from design/spec/02-design-tokens.md §10:
@@ -82,6 +82,7 @@ from .files.rename import rename_target  # noqa: E402
 from .filter_bar import FilterBar  # noqa: E402
 from .filtering import FilterQuery  # noqa: E402
 from .glyph import icon  # noqa: E402
+from .group_outline import GroupOutline  # noqa: E402
 from .journal import Journal, Level, MemoryJournalStore  # noqa: E402
 from .journal_panel import JournalPanel  # noqa: E402
 from .launch import Launcher, LaunchKind  # noqa: E402
@@ -112,6 +113,7 @@ from .trash.restore import (  # noqa: E402
 )
 from .trash_actions import TrashActions  # noqa: E402
 from .view_panel import ViewPanel  # noqa: E402
+from .views.base import OutlineGroup  # noqa: E402
 from .views.format import format_counters, format_size  # noqa: E402
 from .volume_actions import VolumeActions  # noqa: E402
 from .watching import WatchFactory  # noqa: E402
@@ -130,15 +132,6 @@ from .window_placement import read_geometry, restore_position  # noqa: E402
 _STATUS_DEVICE_SECONDS = 1.0
 
 _LOG = logging.getLogger("volna.window")
-
-
-def _downloads_path() -> Path:
-    home = Path.home()
-    for name in ("Загрузки", "Downloads"):
-        candidate = home / name
-        if candidate.is_dir():
-            return candidate
-    return home / "Downloads"
 
 
 def _launch_detail(path: Path, reason: str) -> str:
@@ -358,6 +351,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self._settings_window: SettingsWindow | None = None
         self._guarded_popovers: set[Gtk.Popover] = set()
         self._view_panel = self._create_view_panel()
+        # The group outline lives in the editor header; its rows follow the
+        # active tab's groups (design/group-outline.md). The cache lets a status
+        # refresh skip a rebuild, and the None start forces the first sync.
+        self._outline = GroupOutline(on_select=self._on_outline_select)
+        self._outline_groups: tuple[OutlineGroup, ...] | None = None
         self._journal_panel = JournalPanel(
             self._journal, parent=self, on_message=self._show_status_note
         )
@@ -481,7 +479,12 @@ class MainWindow(Gtk.ApplicationWindow):
             if popover in self._guarded_popovers:
                 continue
             popover.connect("show", self._on_main_popover_show)
-            if popover is not self._view_panel.popover:
+            # The View panel and the group outline manage their own outside-click
+            # dismissal; the guard must not add a second gesture to them.
+            if (
+                popover is not self._view_panel.popover
+                and popover is not self._outline.popover
+            ):
                 dismiss_on_outside_click(popover)
             self._guarded_popovers.add(popover)
 
@@ -637,22 +640,6 @@ class MainWindow(Gtk.ApplicationWindow):
 
         if self._transfers.copy_text(tab.location_label):
             self._show_status_note("Путь скопирован")
-
-    def _nav_known_paths(self) -> list[Path]:
-        home = Path.home()
-        candidates: list[Path] = []
-        if self._active_tab is not None:
-            candidates.append(self._active_tab.path)
-        candidates.extend(
-            [home, home / ".cache", _downloads_path(), Path("/home"), Path("/")]
-        )
-
-        paths: list[Path] = []
-        for path in candidates:
-            if is_trash_location(path) or path in paths or not path.is_dir():
-                continue
-            paths.append(path)
-        return paths
 
     def _nav_current_path(self) -> Path | None:
         tab = self._active_tab
@@ -938,9 +925,6 @@ class MainWindow(Gtk.ApplicationWindow):
             if tab is self._active_tab:
                 self._restore_selection(base_id)
 
-    def known_paths(self) -> Sequence[Path]:
-        return self._nav_known_paths()
-
     def current_label(self) -> str | None:
         tab = self._active_tab
         return tab.location_label if tab is not None else None
@@ -1167,6 +1151,13 @@ class MainWindow(Gtk.ApplicationWindow):
         editor_header = hbox(0)
         editor_header.add_css_class("volna-editor-header")
         editor_header.set_size_request(-1, px(32))
+
+        # The group outline is the leftmost control: it belongs to the listing,
+        # so it sits with the listing's chrome, ahead of the counters (design/
+        # group-outline.md §4).
+        outline_trigger = self._outline.trigger()
+        outline_trigger.set_margin_start(px(8))
+        editor_header.append(outline_trigger)
 
         self._counts_label = label("", "volna-editor-counts", ellipsize=True)
         self._counts_label.set_hexpand(True)
@@ -1432,6 +1423,10 @@ class MainWindow(Gtk.ApplicationWindow):
         if previous is not None and previous is not tab:
             previous.set_active(False)
         self._active_tab = tab
+        # A tab switch closes the outline: the popover belonged to the listing
+        # just left, even when the new one happens to show the same groups
+        # (design/group-outline.md §4).
+        self._outline.close()
         self._remember_directory(tab)
         if tab in self._pending_rule_tabs:
             self._pending_rule_tabs.discard(tab)
@@ -1491,6 +1486,7 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         self._counts_label.set_text(format_counters(tab.model.counters()))
         self._update_filter_count(tab)
+        self._sync_outline()
         self._update_status_device()
         self._trash.sync(tab)
 
@@ -1560,6 +1556,7 @@ class MainWindow(Gtk.ApplicationWindow):
         """The tab re-rendered its hits: update only the count label."""
         if tab is self._active_tab:
             self._update_filter_count(tab)
+            self._sync_outline()
 
     def _on_tab_selection(self, tab: DirectoryTab) -> None:
         """The active tab's selection changed: mirror it into the bottom panel."""
@@ -1597,6 +1594,27 @@ class MainWindow(Gtk.ApplicationWindow):
         self._filter_bar.set_match_count(
             tab.filter_match_count, counters.folders + counters.files
         )
+
+    def _on_outline_select(self, key: str) -> None:
+        """An outline row was clicked: reveal its group in the active tab."""
+        tab = self._active_tab
+        if tab is not None:
+            tab.reveal_group(key)
+
+    def _sync_outline(self) -> None:
+        """Rebuild the outline popover from the active tab's last render.
+
+        The rows follow the listing (design/group-outline.md §2): the cache
+        lets a status refresh skip a rebuild, and a listing without groups hides
+        the trigger through ``set_groups``.
+        """
+        tab = self._active_tab
+        groups = tab.outline_groups() if tab is not None else ()
+        if groups == self._outline_groups:
+            return
+
+        self._outline_groups = groups
+        self._outline.set_groups(groups)
 
     def _update_status_device(self) -> None:
         """Show the active directory's filesystem: free space and device node."""

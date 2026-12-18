@@ -121,6 +121,16 @@ V1: `ViewCapabilities(modes={DETAILS}, grouping=False, zoom_modes=∅)`. Сле�
 
 Отличие от макета: спека такого контрола не содержит; это продуктовое расширение по запросу, дефолт совместим с прежним поведением.
 
+С V6 рядом живёт отдельная настройка «Папки отдельной группой»
+([group-folders](decisions/product/group-folders.md), issue #93): она отвечает
+за состав групп, а `folders_first` — за порядок внутри группы или плоского
+списка. Когда «Папки отдельной группой» включена и группировка активна,
+`folders_first` неактивен с видимой причиной «Папки уже в отдельной группе»;
+его сохранённое значение не меняется и снова действует после выключения
+`group_folders` или перехода на «Без группировки». Переключение группировки
+меняет только доступность контролов, но не значения (`R-SETTING-SCOPE`,
+`R-SETTING-MATRIX`).
+
 ### 2.10 Решение 10. Каждая настройка — отдельная фича-модуль
 
 Настройка в панели — это не ветка в `panel.py`, а самостоятельный класс в своём модуле `view_panel/settings/<setting>.py`. Он владеет **только своим контролом и своим полем** `ViewSettings`:
@@ -196,6 +206,8 @@ src/volna/
     settings/
       __init__.py          # SETTING_FEATURES — явный реестр фич-настроек
       base.py              # SettingFeature: id/section/available/widget/sync/_emit
+      grouping.py
+      group_folders.py
       sort_key.py
       sort_direction.py
       folders_first.py
@@ -237,6 +249,7 @@ V1_CAPABILITIES = ViewCapabilities(
 class ViewSettings:
     view_mode: ViewMode = ViewMode.DETAILS
     grouping: Grouping = Grouping.DATE
+    group_folders: bool = False            # «Папки отдельной группой» (V6)
     sort_key: SortKey = SortKey.MTIME      # core.order.SortKey, не дублируем enum
     reverse: bool = True                   # True = по убыванию (mtime desc)
     folders_first: bool = True             # по умолчанию сохраняет прежнее поведение
@@ -295,6 +308,7 @@ def create_store(paths: SettingsPaths | None) -> ViewSettingsStore: ...
   "view": {
     "view_mode": "details",
     "grouping": "date",
+    "group_folders": false,
     "sort_key": "name",
     "reverse": false,
     "folders_first": false,
@@ -553,7 +567,7 @@ def _save_settings(self) -> None: ...                       # store.save(active.
 
 ### 10.2 Группировка — реализовано (2026-11-17; стратегии и размер — 2026-11-20)
 
-Проект и реализация — в [grouping.md](grouping.md). С V5 группировка — политика `display`: `GroupingStrategy` (`DateGrouping`, `SizeGrouping`, `FlatGrouping`), реестр `GROUPING_STRATEGIES`, `Group` = записи + `Bucket`; `DirModel` отдаёт только `entries()`/`counters()`. Вкладка строит секции через `strategy_for(...)`, каждый режим рисует заголовок со счётчиком; в панели — «По дате изменения / По размеру / Без группировки», `capabilities.grouping = True`. Сворачивание — grouping.md §12.
+Проект и реализация — в [grouping.md](grouping.md). С V5 группировка — политика `display`: `GroupingStrategy` (`DateGrouping`, `SizeGrouping`, `FlatGrouping`), реестр `GROUPING_STRATEGIES`, `Group` = записи + `Bucket`; `DirModel` отдаёт только `entries()`/`counters()`. Вкладка строит секции через `strategy_for(...)`, каждый режим рисует заголовок со счётчиком; в панели — «По дате изменения / По размеру / Без группировки», `capabilities.grouping = True`. Сворачивание — grouping.md §12. С V6 (2026-12-18, issue #93) в секции «Группировка» есть чекбокс «Папки отдельной группой» (`group_folders`, по умолчанию выключен); его связь с `folders_first` описана в §2.9 и [group-folders](decisions/product/group-folders.md), реализация — grouping.md §16.
 
 ### 10.3 Режимы «Значки»/«Столбцы» и масштаб
 

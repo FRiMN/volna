@@ -75,6 +75,14 @@ class Group:
         return self.bucket.header
 
 
+# The shared leading group when directories are grouped apart from files
+# (design/decisions/product/group-folders.md, issue #93). Its order is below
+# every criterion's own buckets, and its key is deliberately not namespaced by
+# a criterion: the same group serves date and size grouping and must not
+# collide with `today`, `size:*` or any other criterion bucket.
+_FOLDERS = Bucket("folders", "Папки", (-1.0,))
+
+
 class GroupingStrategy(abc.ABC):
     """One way to split a listing into groups.
 
@@ -88,11 +96,24 @@ class GroupingStrategy(abc.ABC):
     label: ClassVar[str]
 
     @abc.abstractmethod
-    def bucket_resolver(self, *, now: float) -> Callable[[Entry], Bucket]:
-        """Build the entry → bucket mapping for one grouping pass."""
+    def bucket_resolver(
+        self, *, now: float, group_folders: bool = False
+    ) -> Callable[[Entry], Bucket]:
+        """Build the entry → bucket mapping for one grouping pass.
 
-    def groups(self, entries: Sequence[Entry], *, now: float) -> list[Group]:
-        bucket_for = self.bucket_resolver(now=now)
+        ``group_folders`` asks the strategies with a grouping criterion to
+        collect every directory into the shared leading «Папки» group instead
+        of placing it by the criterion; the flat strategy ignores it.
+        """
+
+    def groups(
+        self,
+        entries: Sequence[Entry],
+        *,
+        now: float,
+        group_folders: bool = False,
+    ) -> list[Group]:
+        bucket_for = self.bucket_resolver(now=now, group_folders=group_folders)
         found: dict[str | None, tuple[Bucket, list[Entry]]] = {}
         for entry in entries:
             bucket = bucket_for(entry)
@@ -137,10 +158,12 @@ class DateGrouping(GroupingStrategy):
         "Воскресенье",
     )
 
-    def bucket_resolver(self, *, now: float) -> Callable[[Entry], Bucket]:
+    def bucket_resolver(
+        self, *, now: float, group_folders: bool = False
+    ) -> Callable[[Entry], Bucket]:
         today = self._local_midnight(now)
 
-        def bucket_for(entry: Entry) -> Bucket:
+        def date_bucket(entry: Entry) -> Bucket:
             mtime = entry.mtime
             if mtime is None:
                 return self._UNKNOWN
@@ -160,6 +183,14 @@ class DateGrouping(GroupingStrategy):
                 order=(2.0, -day),
             )
 
+        if not group_folders:
+            return date_bucket
+
+        def bucket_for(entry: Entry) -> Bucket:
+            if entry.is_dir:
+                return _FOLDERS
+            return date_bucket(entry)
+
         return bucket_for
 
     @staticmethod
@@ -171,12 +202,13 @@ class DateGrouping(GroupingStrategy):
 
 
 class SizeGrouping(GroupingStrategy):
-    """Reported byte size; folders have their own leading group.
+    """Reported byte size; folders can be split into their own leading group.
 
     A folder's ``st_size`` is the directory inode, not the size of its
-    contents, so it would be misleading in a size band: folders are always one
-    «Папки» group at the top. Entries whose stat failed have no size and go to
-    «Без размера» at the bottom.
+    contents, so with ``group_folders`` folders are one «Папки» group at the
+    top. With it off (the default, issue #93) folders follow ``st_size`` like
+    files. Entries whose stat failed have no size and go to «Без размера» at
+    the bottom.
     """
 
     label = "По размеру"
@@ -211,16 +243,22 @@ class SizeGrouping(GroupingStrategy):
         Band("size:colossal", "больше 1 ГиБ", (8.0,), 1024 * 1024 * 1024, None),
     )
 
-    _FOLDERS = Bucket("size:folders", "Папки", (0.0,))
     _NO_SIZE = Bucket("size:unknown", "Без размера", (float(len(BANDS) + 1),))
 
-    def bucket_resolver(self, *, now: float) -> Callable[[Entry], Bucket]:
-        return self._bucket_for
+    def bucket_resolver(
+        self, *, now: float, group_folders: bool = False
+    ) -> Callable[[Entry], Bucket]:
+        if not group_folders:
+            return self._bucket_for
+
+        def bucket_for(entry: Entry) -> Bucket:
+            if entry.is_dir:
+                return _FOLDERS
+            return self._bucket_for(entry)
+
+        return bucket_for
 
     def _bucket_for(self, entry: Entry) -> Bucket:
-        if entry.is_dir:
-            return self._FOLDERS
-
         size = entry.size
         if size is None:
             return self._NO_SIZE
@@ -239,7 +277,9 @@ class FlatGrouping(GroupingStrategy):
 
     _ONE = Bucket(None, None, ())
 
-    def bucket_resolver(self, *, now: float) -> Callable[[Entry], Bucket]:
+    def bucket_resolver(
+        self, *, now: float, group_folders: bool = False
+    ) -> Callable[[Entry], Bucket]:
         return self._bucket_for
 
     def _bucket_for(self, entry: Entry) -> Bucket:

@@ -23,7 +23,7 @@ from ..thumbnails import Thumbnailer  # noqa: E402
 from ..transfer_dnd import DragSession  # noqa: E402
 from .base import ItemPress, ListingView, Section  # noqa: E402
 from .column_factory import ColumnFactory  # noqa: E402
-from .column_widget import ColumnGroup  # noqa: E402
+from .column_widget import Column, ColumnGroup  # noqa: E402
 from .item import ListingItem  # noqa: E402
 
 # Rows per column until the first row is allocated and can be measured.
@@ -180,6 +180,7 @@ class ColumnsView(ListingView):
                         section.stats if first else "",
                         count=len(section.items) if first else None,
                         continued=not first and section.header is not None,
+                        key=section.key if first else None,
                     )
                 )
 
@@ -359,6 +360,26 @@ class ColumnsView(ListingView):
                 return position
 
         return None
+
+    def _position_of_group(self, key: str) -> int | None:
+        # Only the first column of a section carries the key, so the reveal
+        # lands at the group's start, never mid-way through it (design/
+        # group-outline.md §3).
+        for position in range(self.store.get_n_items()):
+            group = self.store.get_item(position)
+            if group.key == key:
+                return position
+
+        return None
+
+    def _caption_widget(self, key: str) -> Gtk.Widget | None:
+        return self._caption_near_edge(
+            lambda widget: (
+                isinstance(widget, Column)
+                and widget.volna_group is not None
+                and widget.volna_group.key == key
+            )
+        )
 
     def _scroll_to_position(self, position: int) -> None:
         self._list.scroll_to(position, Gtk.ListScrollFlags.NONE)

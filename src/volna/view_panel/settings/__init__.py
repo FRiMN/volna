@@ -7,6 +7,7 @@ module next to the others plus one line here — ``panel.py`` stays untouched.
 
 from .base import SettingFeature
 from .folders_first import FoldersFirstSetting
+from .group_folders import GroupFoldersSetting
 from .grouping import GroupingSetting
 from .show_full_names import ShowFullNamesSetting
 from .show_hidden import ShowHiddenSetting
@@ -22,6 +23,7 @@ from .zoom import ZoomSetting
 SETTING_FEATURES: tuple[type[SettingFeature], ...] = (
     ViewModeSetting,
     GroupingSetting,
+    GroupFoldersSetting,
     SortKeySetting,
     SortDirectionSetting,
     FoldersFirstSetting,
@@ -34,6 +36,7 @@ SETTING_FEATURES: tuple[type[SettingFeature], ...] = (
 __all__ = [
     "SETTING_FEATURES",
     "FoldersFirstSetting",
+    "GroupFoldersSetting",
     "GroupingSetting",
     "SettingFeature",
     "ShowFullNamesSetting",

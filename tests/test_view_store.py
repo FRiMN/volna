@@ -436,6 +436,25 @@ def test_a_file_without_show_full_names_reads_as_cut(tmp_path: Path) -> None:
     assert view.sort_key is SortKey.NAME
 
 
+def test_a_file_without_group_folders_reads_as_mixed(tmp_path: Path) -> None:
+    """The flag is additive; an old file keeps grouping folders with files."""
+    paths = _paths(tmp_path)
+    _write_document(
+        paths,
+        {
+            "schema_version": 2,
+            "view": {"grouping": "size", "folders_first": False},
+        },
+    )
+
+    view = JsonViewSettingsStore(paths).load().view
+
+    assert view is not None
+    assert view.grouping is Grouping.SIZE
+    assert view.folders_first is False
+    assert view.group_folders is False
+
+
 def test_a_file_without_columns_reads_the_design_defaults(tmp_path: Path) -> None:
     """The column widths are newer than the first settings file: no migration."""
     paths = _paths(tmp_path)

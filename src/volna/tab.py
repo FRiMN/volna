@@ -279,8 +279,9 @@ class DirectoryTab:
         self._refresh_scheduled = False
         # Collapsed listing groups, by key (design/grouping.md D11): a session
         # state of this tab, not a stored display setting. Keys are namespaced
-        # by strategy (``today``, ``size:large``, …), so switching the grouping
-        # cannot collapse an unrelated group.
+        # by criterion (``today``, ``size:large``, …) and the shared «Папки»
+        # group is ``folders``, so switching the grouping cannot collapse an
+        # unrelated group.
         self._collapsed_groups: set[str] = set()
         # The outline popover's rows, rebuilt by every render from the same
         # sections the listing shows (design/group-outline.md §2): light data,
@@ -1797,7 +1798,11 @@ class DirectoryTab:
         self._filter_match_count = len(entries) if self._filter.active else None
         strategy = strategy_for(self._settings.grouping)
         collapsible = self._settings.view_mode in COLLAPSE_MODES
-        groups = strategy.groups(entries, now=time.time())
+        groups = strategy.groups(
+            entries,
+            now=time.time(),
+            group_folders=self._settings.group_folders,
+        )
 
         return tuple(
             Section(
@@ -1895,7 +1900,11 @@ class DirectoryTab:
     def _visible_groups(self) -> list[Group]:
         """The currently visible groups of the grouping strategy."""
         strategy = strategy_for(self._settings.grouping)
-        return strategy.groups(self._filtered_entries(), now=time.time())
+        return strategy.groups(
+            self._filtered_entries(),
+            now=time.time(),
+            group_folders=self._settings.group_folders,
+        )
 
     def _group_keys(self) -> set[str]:
         """Keys of the currently visible groups; empty for a flat listing."""

@@ -14,6 +14,7 @@ from volna.display import (  # noqa: E402
     BUILTIN_PRESETS,
     DEFAULT_CAPABILITIES,
     FolderBinding,
+    Grouping,
     MemoryFolderPresetsStore,
     MemoryViewSettingsStore,
     Preset,
@@ -306,6 +307,37 @@ def test_deepest_rule_wins_and_segment_boundaries_hold(
     _assert_preset(window, P2)
     _navigate(window, paths["a"])
     _assert_preset(window, P1)
+
+
+def test_a_bound_preset_carries_group_folders(window_factory, tmp_path: Path) -> None:
+    paths = _tree(tmp_path)
+    preset = Preset(
+        "custom-a",
+        "Фото",
+        ViewSettings(grouping=Grouping.SIZE, group_folders=True),
+    )
+    folders = MemoryFolderPresetsStore(
+        (FolderBinding(normalize_path(paths["a"]), preset.id),)
+    )
+    window = window_factory(
+        paths["p"],
+        presets=MemoryPresetStore((preset,)),
+        folders=folders,
+        settings=P0.settings,
+    )
+
+    _navigate(window, paths["a"])
+    _assert_preset(window, preset)
+    assert window._active_tab.view_settings.group_folders is True
+    _open_panel(window)
+    checks = [
+        widget
+        for widget in _by_class(window._view_panel.popover, "volna-check")
+        if widget.get_label() == "Папки отдельной группой"
+    ]
+    assert len(checks) == 1
+    assert checks[0].get_active()
+    assert checks[0].get_sensitive()
 
 
 def test_exit_restores_the_base_after_nested_rules(

@@ -179,6 +179,38 @@ def test_date_grouping_of_an_empty_listing_has_no_groups() -> None:
     assert DateGrouping().groups([], now=_NOW) == []
 
 
+def test_date_grouping_mixes_folders_into_date_groups_by_default() -> None:
+    entries = [
+        make("folder", kind=Kind.DIR, mtime=_TODAY + 10),
+        make("file", mtime=_TODAY + 20),
+    ]
+
+    groups = DateGrouping().groups(entries, now=_NOW)
+
+    assert [group.key for group in groups] == ["today"]
+    assert [entry.name for entry in groups[0].entries] == ["folder", "file"]
+
+
+def test_date_grouping_puts_folders_in_the_leading_group_when_requested() -> None:
+    entries = [
+        make("file-today", mtime=_TODAY + 10),
+        make("folder-old", kind=Kind.DIR, mtime=_TODAY - 30 * _DAY),
+        make("folder-undated", kind=Kind.DIR),
+    ]
+
+    groups = DateGrouping().groups(entries, now=_NOW, group_folders=True)
+
+    assert [(group.key, group.header) for group in groups] == [
+        ("folders", "Папки"),
+        ("today", "Сегодня"),
+    ]
+    assert [entry.name for entry in groups[0].entries] == [
+        "folder-old",
+        "folder-undated",
+    ]
+    assert [entry.name for entry in groups[1].entries] == ["file-today"]
+
+
 # -- size grouping ------------------------------------------------------------
 
 
@@ -232,7 +264,7 @@ def test_size_groups_run_from_folders_to_the_largest_file_then_no_size() -> None
         make("unknown", size=None),
     ]
 
-    groups = SizeGrouping().groups(entries, now=_NOW)
+    groups = SizeGrouping().groups(entries, now=_NOW, group_folders=True)
 
     assert [group.header for group in groups] == [
         "Папки",
@@ -242,7 +274,7 @@ def test_size_groups_run_from_folders_to_the_largest_file_then_no_size() -> None
         "Без размера",
     ]
     assert [group.key for group in groups] == [
-        "size:folders",
+        "folders",
         "size:empty",
         "size:tiny",
         "size:huge",
@@ -257,12 +289,52 @@ def test_size_groups_run_from_folders_to_the_largest_file_then_no_size() -> None
     ]
 
 
-def test_a_folder_never_lands_in_a_size_band() -> None:
+def test_a_folder_lands_in_the_folders_group_when_requested() -> None:
     folder = make("folder", kind=Kind.DIR, size=5)
+
+    groups = SizeGrouping().groups([folder], now=_NOW, group_folders=True)
+
+    assert [group.key for group in groups] == ["folders"]
+
+
+def test_size_grouping_mixes_folders_into_size_bands_by_default() -> None:
+    entries = [
+        make("folder", kind=Kind.DIR, size=5),
+        make("file", size=5),
+    ]
+
+    groups = SizeGrouping().groups(entries, now=_NOW)
+
+    assert [group.key for group in groups] == ["size:tiny"]
+    assert [entry.name for entry in groups[0].entries] == ["folder", "file"]
+
+
+def test_a_folder_without_size_goes_to_unknown_by_default() -> None:
+    folder = make("folder", kind=Kind.DIR)
 
     groups = SizeGrouping().groups([folder], now=_NOW)
 
-    assert [group.key for group in groups] == ["size:folders"]
+    assert [group.key for group in groups] == ["size:unknown"]
+
+
+def test_size_grouping_puts_folders_in_the_leading_group_when_requested() -> None:
+    entries = [
+        make("file-tiny", size=5),
+        make("folder-big", kind=Kind.DIR, size=_GIB),
+        make("folder-undated", kind=Kind.DIR),
+    ]
+
+    groups = SizeGrouping().groups(entries, now=_NOW, group_folders=True)
+
+    assert [(group.key, group.header) for group in groups] == [
+        ("folders", "Папки"),
+        ("size:tiny", "до 10 КиБ"),
+    ]
+    assert [entry.name for entry in groups[0].entries] == [
+        "folder-big",
+        "folder-undated",
+    ]
+    assert [entry.name for entry in groups[1].entries] == ["file-tiny"]
 
 
 def test_size_group_order_inside_a_band_is_the_model_order() -> None:
@@ -279,6 +351,52 @@ def test_size_group_order_inside_a_band_is_the_model_order() -> None:
 
 def test_size_grouping_of_an_empty_listing_has_no_groups() -> None:
     assert SizeGrouping().groups([], now=_NOW) == []
+
+
+@pytest.mark.parametrize("strategy", [DateGrouping(), SizeGrouping()])
+def test_group_folders_adds_no_group_without_folders(
+    strategy: DateGrouping | SizeGrouping,
+) -> None:
+    files = [make("a", size=1, mtime=_TODAY + 10)]
+
+    assert strategy.groups([], now=_NOW, group_folders=True) == []
+    assert "folders" not in [
+        group.key for group in strategy.groups(files, now=_NOW, group_folders=True)
+    ]
+
+
+def test_the_folders_group_key_is_unique_across_criteria() -> None:
+    date_keys = {
+        group.key
+        for group in DateGrouping().groups(
+            [
+                make("today", mtime=_TODAY + 10),
+                make("yesterday", mtime=_TODAY - 10),
+                make("week", mtime=_TODAY - 2 * _DAY),
+                make("older", mtime=_TODAY - 30 * _DAY),
+                make("unknown"),
+                make("folder", kind=Kind.DIR),
+            ],
+            now=_NOW,
+            group_folders=True,
+        )
+    }
+    size_keys = {
+        group.key
+        for group in SizeGrouping().groups(
+            [
+                make("empty", size=0),
+                make("unknown"),
+                make("folder", kind=Kind.DIR),
+            ],
+            now=_NOW,
+            group_folders=True,
+        )
+    }
+
+    assert "folders" in date_keys
+    assert "folders" in size_keys
+    assert date_keys & size_keys == {"folders"}
 
 
 # -- flat listing -------------------------------------------------------------

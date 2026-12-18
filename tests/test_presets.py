@@ -266,6 +266,7 @@ def test_settings_fields_round_trip_through_the_change_mapping() -> None:
     settings = ViewSettings(
         view_mode=ViewMode.ICONS,
         grouping=Grouping.NONE,
+        group_folders=True,
         sort_key=SortKey.NAME,
         reverse=False,
         folders_first=False,
@@ -297,6 +298,48 @@ def test_store_round_trips_custom_presets(tmp_path: Path) -> None:
     loaded = JsonPresetStore(_paths(tmp_path)).load()
     assert loaded.presets == presets
     assert loaded.issues == ()
+
+
+def test_a_preset_round_trips_group_folders_without_a_schema_bump(
+    tmp_path: Path,
+) -> None:
+    store = JsonPresetStore(_paths(tmp_path))
+    presets = (
+        Preset(
+            "custom-a", "Фото", ViewSettings(grouping=Grouping.SIZE, group_folders=True)
+        ),
+    )
+
+    assert store.save(presets) is True
+
+    document = json.loads((tmp_path / "volna" / "presets.json").read_text("utf-8"))
+    assert document["schema_version"] == 2
+    assert document["presets"][0]["settings"]["group_folders"] is True
+    assert JsonPresetStore(_paths(tmp_path)).load().presets == presets
+
+
+def test_an_old_preset_without_group_folders_reads_as_mixed(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+    paths.directory.mkdir(parents=True)
+    (paths.directory / "presets.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "presets": [
+                    {
+                        "id": "custom-a",
+                        "name": "Фото",
+                        "settings": {"grouping": "size"},
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    document = JsonPresetStore(paths).load()
+
+    assert document.presets[0].settings.group_folders is False
 
 
 def test_store_never_writes_builtin_presets(tmp_path: Path) -> None:

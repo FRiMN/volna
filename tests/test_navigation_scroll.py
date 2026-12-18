@@ -140,6 +140,79 @@ def _visible(view: object, path: str) -> bool:
     return False
 
 
+def _selected(view: object, path: str) -> bool:
+    """Whether the item at ``path`` carries the normal selection state."""
+    from volna.views.item import ListingItem
+
+    scroller = view._scroller
+    root = scroller.get_child()
+    if root is None:
+        return False
+
+    for widget in _walk(root):
+        item = getattr(widget, "volna_item", None)
+        if not isinstance(item, ListingItem) or item.path != path:
+            continue
+
+        return widget.has_css_class("volna-selected")
+
+    return False
+
+
+def _current(view: object, path: str) -> bool:
+    """Whether the item at ``path`` carries the current-object outline."""
+    from volna.views.item import ListingItem
+
+    scroller = view._scroller
+    root = scroller.get_child()
+    if root is None:
+        return False
+
+    for widget in _walk(root):
+        item = getattr(widget, "volna_item", None)
+        if not isinstance(item, ListingItem) or item.path != path:
+            continue
+
+        return widget.has_css_class("volna-current")
+
+    return False
+
+
+def _selection_of(tab: object) -> tuple[frozenset[str], str | None, str | None]:
+    """The tab's selection as the issue words it: paths, anchor and current."""
+    selection = tab.selection
+
+    return selection.paths, selection.anchor, selection.current
+
+
+def _paints(view: object, path: str, css_class: str) -> bool:
+    """Whether any widget showing ``path`` carries ``css_class``.
+
+    «Подробности» paint the state on every cell of the row, so one marked
+    widget is not enough; the class is looked for on the widget itself and on
+    its ancestors up to the view.
+    """
+    from volna.views.item import ListingItem
+
+    scroller = view._scroller
+    root = scroller.get_child()
+    if root is None:
+        return False
+
+    for widget in _walk(root):
+        item = getattr(widget, "volna_item", None)
+        if not isinstance(item, ListingItem) or item.path != path:
+            continue
+
+        node: object | None = widget
+        while node is not None and node is not view.widget:
+            if node.has_css_class(css_class):
+                return True
+            node = node.get_parent()
+
+    return False
+
+
 @pytest.mark.parametrize("mode", [ViewMode.DETAILS, ViewMode.ICONS, ViewMode.COLUMNS])
 def test_returning_to_a_directory_restores_its_reading_position(
     gtk_display, tmp_path: Path, mode: ViewMode
@@ -147,6 +220,7 @@ def test_returning_to_a_directory_restores_its_reading_position(
     root = tmp_path / "root"
     root.mkdir()
     (root / "sub").mkdir()
+    (root / "other").mkdir()
     _make_files(root, 300)
 
     window = _window(root, mode)
@@ -223,6 +297,14 @@ def test_going_up_reveals_the_folder_just_left(
         assert _pump_until(lambda: _visible(view, str(root / "d040"))), (
             "the parent listing did not reveal the folder the tab came from"
         )
+        # Issue #96: the ascent also selects the folder it left, so the row is
+        # a target for the menu and the operations, not just a visible one.
+        assert _selection_of(tab) == (frozenset({str(root / "d040")}),) + (
+            str(root / "d040"),
+            str(root / "d040"),
+        ), f"the folder was not selected: {_selection_of(tab)}"
+        assert _pump_until(lambda: _paints(view, str(root / "d040"), "volna-selected"))
+        assert _paints(view, str(root / "d040"), "volna-current")
     finally:
         _close(window)
 
@@ -248,6 +330,270 @@ def test_going_up_to_an_unvisited_parent_reveals_the_child(
         assert _pump_until(lambda: _ready(tab))
         assert _pump_until(lambda: _visible(view, str(child))), (
             "an unvisited parent did not reveal the folder the tab came from"
+        )
+        assert _selection_of(tab) == (
+            frozenset({str(child)}),
+            str(child),
+            str(child),
+        ), f"the folder was not selected: {_selection_of(tab)}"
+    finally:
+        _close(window)
+
+
+@pytest.mark.parametrize("mode", [ViewMode.DETAILS, ViewMode.ICONS, ViewMode.COLUMNS])
+def test_going_back_into_an_ancestor_selects_the_folder_left(
+    gtk_display, tmp_path: Path, mode: ViewMode
+) -> None:
+    """«Назад» in an ancestor is an ascent too: the folder it left is selected.
+
+    The rule is the relation between the paths, not the control that caused the
+    transition (issue #96), so «Назад» behaves like «Вверх» here.
+    """
+    root = tmp_path / "root"
+    child = root / "d040"
+    child.mkdir(parents=True)
+    for index in range(80):
+        (root / f"d{index:03d}").mkdir(exist_ok=True)
+
+    window = _window(root, mode)
+    try:
+        window.set_default_size(900, 600)
+        window.present()
+        tab = window._active_tab
+        view = tab._active_view
+        assert _pump_until(lambda: _ready(tab))
+
+        assert tab.navigate(child)
+        assert _pump_until(lambda: _ready(tab))
+        _pump(0.2)
+
+        assert tab.go_back()
+        assert _pump_until(lambda: _ready(tab))
+        assert _selection_of(tab) == (
+            frozenset({str(child)}),
+            str(child),
+            str(child),
+        ), (
+            f"«Назад» into an ancestor did not select the folder left: {_selection_of(tab)}"
+        )
+        assert _pump_until(lambda: _paints(view, str(child), "volna-selected"))
+    finally:
+        _close(window)
+
+
+@pytest.mark.parametrize("mode", [ViewMode.DETAILS, ViewMode.ICONS, ViewMode.COLUMNS])
+def test_going_forward_into_an_ancestor_selects_the_folder_left(
+    gtk_display, tmp_path: Path, mode: ViewMode
+) -> None:
+    """The reproduction from issue #96: up selects, down clears, forward re-selects."""
+    root = tmp_path / "root"
+    child = root / "d040"
+    child.mkdir(parents=True)
+
+    window = _window(root, mode)
+    try:
+        window.set_default_size(900, 600)
+        window.present()
+        tab = window._active_tab
+        assert _pump_until(lambda: _ready(tab))
+
+        # Open the child (a descent): not an ascent, the selection stays empty.
+        assert tab.navigate(child)
+        assert _pump_until(lambda: _ready(tab))
+        assert tab.selected_paths == frozenset()
+
+        # The path editor moves to the parent: an ascent, selects the child.
+        assert tab.navigate(root)
+        assert _pump_until(lambda: _ready(tab))
+        assert tab.selected_paths == frozenset({str(child)})
+
+        # «Назад» returns to the child: a descent, the selection is cleared.
+        assert tab.go_back()
+        assert _pump_until(lambda: _ready(tab))
+        assert tab.selected_paths == frozenset(), (
+            f"«Назад» into a descendant must clear the selection: {_selection_of(tab)}"
+        )
+
+        # «Вперёд» returns to the parent: an ascent, selects the child again.
+        assert tab.go_forward()
+        assert _pump_until(lambda: _ready(tab))
+        assert tab.selected_paths == frozenset({str(child)}), (
+            "«Вперёд» into an ancestor did not select the folder left"
+        )
+    finally:
+        _close(window)
+
+
+@pytest.mark.parametrize("mode", [ViewMode.DETAILS, ViewMode.ICONS, ViewMode.COLUMNS])
+def test_multi_level_ascent_selects_the_nearest_child(
+    gtk_display, tmp_path: Path, mode: ViewMode
+) -> None:
+    """Two levels up in one step select the child of the new parent, not deeper."""
+    root = tmp_path / "root"
+    deep = root / "a" / "b" / "c"
+    deep.mkdir(parents=True)
+
+    window = _window(root, mode)
+    try:
+        window.set_default_size(900, 600)
+        window.present()
+        tab = window._active_tab
+        assert _pump_until(lambda: _ready(tab))
+
+        # History: /root -> /root/a -> /root/a/b/c.
+        assert tab.navigate(root / "a")
+        assert _pump_until(lambda: _ready(tab))
+        assert tab.navigate(deep)
+        assert _pump_until(lambda: _ready(tab))
+
+        # One step of two levels: /root/a/b/c -> /root/a selects b, not c.
+        assert tab.go_to_history(1)
+        assert _pump_until(lambda: _ready(tab))
+        assert tab.selected_paths == frozenset({str(root / "a" / "b")}), (
+            f"a two-level ascent selected the wrong folder: {_selection_of(tab)}"
+        )
+
+        # A descent back into c clears the selection, as before.
+        assert tab.go_to_history(2)
+        assert _pump_until(lambda: _ready(tab))
+        assert tab.selected_paths == frozenset(), (
+            f"a descent must clear the selection: {_selection_of(tab)}"
+        )
+
+        # Consecutive single steps: /root/a/b/c -> /root/a/b selects c.
+        assert tab.go_to_history(1)
+        assert _pump_until(lambda: _ready(tab))
+        assert tab.selected_paths == frozenset({str(root / "a" / "b")})
+    finally:
+        _close(window)
+
+
+@pytest.mark.parametrize("mode", [ViewMode.DETAILS, ViewMode.ICONS, ViewMode.COLUMNS])
+def test_descent_and_unrelated_navigation_clear_the_selection(
+    gtk_display, tmp_path: Path, mode: ViewMode
+) -> None:
+    """Only an ascent selects; a descent or a sideways jump clears as before."""
+    root = tmp_path / "root"
+    child = root / "sub"
+    other = tmp_path / "elsewhere"
+    child.mkdir(parents=True)
+    other.mkdir()
+
+    window = _window(root, mode)
+    try:
+        window.set_default_size(900, 600)
+        window.present()
+        tab = window._active_tab
+        assert _pump_until(lambda: _ready(tab))
+
+        # A descent clears the selection.
+        assert tab.navigate(child)
+        assert _pump_until(lambda: _ready(tab))
+        assert tab.selected_paths == frozenset()
+
+        # An ascent selects the folder left...
+        assert tab.go_up()
+        assert _pump_until(lambda: _ready(tab))
+        assert tab.selected_paths == frozenset({str(child)})
+
+        # ...and a jump to an unrelated directory clears it.
+        assert tab.navigate(other)
+        assert _pump_until(lambda: _ready(tab))
+        assert tab.selected_paths == frozenset()
+    finally:
+        _close(window)
+
+
+def test_ascent_to_a_missing_folder_leaves_the_selection_empty(
+    gtk_display, tmp_path: Path
+) -> None:
+    """A folder deleted between leaving it and arriving at the parent is not chosen."""
+    root = tmp_path / "root"
+    child = root / "gone"
+    child.mkdir(parents=True)
+
+    window = _window(root, ViewMode.DETAILS)
+    try:
+        window.set_default_size(900, 600)
+        window.present()
+        tab = window._active_tab
+        assert _pump_until(lambda: _ready(tab))
+
+        assert tab.navigate(child)
+        assert _pump_until(lambda: _ready(tab))
+
+        # The folder is removed while the tab shows it; the parent scan then
+        # loads without it, so there is nothing to select.
+        child.rmdir()
+
+        assert tab.go_up()
+        assert _pump_until(lambda: _ready(tab))
+        _pump(0.3)
+        assert tab.selected_paths == frozenset(), (
+            f"a missing folder was selected: {_selection_of(tab)}"
+        )
+    finally:
+        _close(window)
+
+
+def test_ascent_to_a_hidden_folder_leaves_the_selection_empty(
+    gtk_display, tmp_path: Path
+) -> None:
+    """A dot-folder hidden by «Скрытые файлы» is not selected either."""
+    root = tmp_path / "root"
+    child = root / ".hidden-dir"
+    child.mkdir(parents=True)
+
+    window = _window(root, ViewMode.DETAILS)
+    try:
+        window.set_default_size(900, 600)
+        window.present()
+        tab = window._active_tab
+        assert _pump_until(lambda: _ready(tab))
+
+        # «Скрытые файлы» are off by default, so the child is not listed.
+        assert tab.navigate(child)
+        assert _pump_until(lambda: _ready(tab))
+
+        assert tab.go_up()
+        assert _pump_until(lambda: _ready(tab))
+        _pump(0.3)
+        assert tab.selected_paths == frozenset(), (
+            f"a hidden folder was selected: {_selection_of(tab)}"
+        )
+    finally:
+        _close(window)
+
+
+def test_each_tab_keeps_its_own_selection_after_an_ascent(
+    gtk_display, tmp_path: Path
+) -> None:
+    """Two tabs in the same directory do not share the ascent selection."""
+    root = tmp_path / "root"
+    child = root / "d040"
+    child.mkdir(parents=True)
+
+    window = _window(root, ViewMode.DETAILS)
+    try:
+        window.set_default_size(900, 600)
+        window.present()
+        first = window._active_tab
+        assert _pump_until(lambda: _ready(first))
+
+        second = window._open_tab(root)
+        window._activate(second)
+        assert _pump_until(lambda: _ready(second))
+
+        # The ascent happens in the second tab only.
+        assert second.navigate(child)
+        assert _pump_until(lambda: _ready(second))
+        assert second.go_up()
+        assert _pump_until(lambda: _ready(second))
+        assert second.selected_paths == frozenset({str(child)})
+
+        window._activate(first)
+        assert first.selected_paths == frozenset(), (
+            "the other tab inherited the selection"
         )
     finally:
         _close(window)

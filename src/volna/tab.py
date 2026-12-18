@@ -78,9 +78,11 @@ class _PendingScroll:
     """What to put on screen once a loaded listing is ready.
 
     ``position`` is the earlier reading position of the directory;
-    ``came_from`` is the folder the tab came from. It is revealed when there is
-    no position yet (the parent was never visited), when the position cannot be
-    applied (its item has gone), or when the restored place does not show it.
+    ``came_from`` is the child of the new path on the way back to the directory
+    the tab left, set only when the transition ascends (issue #96). It is
+    revealed and selected when there is no position yet (the parent was never
+    visited), when the position cannot be applied (its item has gone), or when
+    the restored place does not show it.
     The navigation counter keeps a late scan from moving a listing the user
     left.
     """
@@ -959,7 +961,7 @@ class DirectoryTab:
         # direct call.
         if not self.can_go_up:
             return False
-        return self._go(self._history.up(), reveal_source=True)
+        return self._go(self._history.up())
 
     def go_to_history(self, index: int) -> bool:
         """Jump to a visited directory, keeping the forward branch."""
@@ -1020,14 +1022,14 @@ class DirectoryTab:
         elif current == _EMPTY_STATE_PAGE:
             self._stack.set_visible_child_name(self._settings.view_mode.value)
 
-    def _go(self, target: Path | None, *, reveal_source: bool = False) -> bool:
+    def _go(self, target: Path | None) -> bool:
         """Open a history target; False when that direction is unavailable."""
         if self._closed or target is None:
             return False
-        self._load(target, reveal_source=reveal_source)
+        self._load(target)
         return True
 
-    def _load(self, path: Path, *, reveal_source: bool = False) -> None:
+    def _load(self, path: Path) -> None:
         self._popdown_item_menu()
         source = self.path
         self._remember_reading_position()
@@ -1055,11 +1057,13 @@ class DirectoryTab:
         self._update_empty_state()
         self.reload()
         self._active_view.reset_scroll()
-        # The reading position wins when the directory was visited. Only
-        # «Вверх» also asks for the folder just left: «Назад»/«Вперёд» return
-        # to the exact place and must not be shifted to reveal it.
+        # The reading position wins when the directory was visited. An ascent —
+        # any transition whose target is a strict ancestor of the directory
+        # being left, whatever control caused it — also asks for the folder on
+        # the way back (issue #96): it is revealed and selected. A descent or a
+        # sideways jump keeps the exact place and clears the selection.
         self._navigation += 1
-        child = child_on_path(path, source) if reveal_source else None
+        child = child_on_path(path, source)
         self._pending_scroll = _PendingScroll(
             path,
             self._scroll_memory.position(path),
@@ -1104,8 +1108,26 @@ class DirectoryTab:
             self._active_view.restore_reading_position(
                 ReadingPosition(pending.came_from)
             )
+        # An ascent leaves a folder behind; it is the child of the new path on
+        # the way back to the old one. Select it so the ascent lands on a target
+        # for the menu and the operations, not just a scrolled-to row (issue
+        # #96). The folder must be one the listing shows: a folder deleted
+        # between leaving it and arriving at the parent, or hidden by «Скрытые
+        # файлы», is not chosen — an invisible path must never become the target
+        # of an operation.
+        if pending.came_from is not None and self._is_listed(pending.came_from):
+            self._set_selection(self._selection.clicked(pending.came_from))
 
         return False
+
+    def _is_listed(self, path: str) -> bool:
+        """Whether ``path`` is an entry the listing shows right now.
+
+        The pending scroll applies after the listing is READY, so this guards
+        the ascent selection against a folder that left the directory or is
+        hidden by the current display settings (issue #96).
+        """
+        return any(entry.path == path for entry in self.model.entries())
 
     def _on_item_activated(self, item: ListingItem) -> None:
         if self._closed:

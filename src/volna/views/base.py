@@ -1338,27 +1338,52 @@ class ListingView(abc.ABC):
             self._restore_confirmation = None
             return False
 
-        if position.offset is None and not self._reveal_settled(widget):
-            # A reveal is not done until the item is wholly on screen; the
-            # nudge inside keeps the retry loop moving until it is.
-            return False
-
-        current = self._widget_offset(widget)
         adjustment = self._scroll_adjustment()
+        current = self._widget_offset(widget)
         if current is None or adjustment is None:
+            # The row is not realised or the list has no axis yet; a later
+            # frame may still lay it out.
             self._restore_confirmation = None
             return False
 
-        if position.offset is not None:
-            delta = current - position.offset
-            if abs(delta) > _SCROLL_SETTLE_PX:
-                self._restore_confirmation = None
-                adjustment.set_value(adjustment.get_value() + delta)
-                return False
+        if not self._align_to_place(widget, current, adjustment, position.offset):
+            return False
 
-        # Two observations in a row: a row allocated by the previous layout
-        # can still sit at the requested place until GTK lays out the new
-        # rows a frame later.
+        return self._confirm_stable(current, adjustment, token)
+
+    def _align_to_place(
+        self,
+        widget: Gtk.Widget,
+        current: float,
+        adjustment: Gtk.Adjustment,
+        offset: float | None,
+    ) -> bool:
+        """Whether the anchor sits where the place asks; nudge it otherwise.
+
+        A reveal (``offset`` None) is done when the item lies wholly on screen;
+        an exact place is done when its offset is within the settle tolerance.
+        Both correct by scrolling, so the retry loop keeps calling until one
+        of them reports done.
+        """
+        if offset is None:
+            return self._reveal_settled(widget)
+
+        delta = current - offset
+        if abs(delta) <= _SCROLL_SETTLE_PX:
+            return True
+
+        # The reposition invalidates any stability evidence so far; the next
+        # tick observes the new place from scratch.
+        self._restore_confirmation = None
+        adjustment.set_value(adjustment.get_value() + delta)
+        return False
+
+    def _confirm_stable(
+        self, current: float, adjustment: Gtk.Adjustment, token: int
+    ) -> bool:
+        """Two observations in a row: a row allocated by the previous layout
+        can still sit at the requested place until GTK lays out the new
+        rows a frame later."""
         observation = (token, round(current, 2), round(adjustment.get_value(), 2))
         if self._restore_confirmation == observation:
             self._restore_confirmation = None

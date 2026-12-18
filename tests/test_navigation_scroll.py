@@ -140,6 +140,40 @@ def _visible(view: object, path: str) -> bool:
     return False
 
 
+def _fully_visible(view: object, path: str) -> bool:
+    """Whether the item at ``path`` lies wholly inside the reading viewport.
+
+    Stricter than ``_visible``: an item clipped by an edge is not fully on
+    screen, and a reveal must not stop there (owner, 2026-12-18).
+    """
+    widget = view._item_widget(path)
+    if widget is None:
+        return False
+
+    span = view._widget_span(widget)
+    if span is None:
+        return False
+
+    start, end = span
+    extent = view._viewport_extent()
+    return start >= -2.0 and end <= extent + 2.0
+
+
+def _clipped_at_edge(view: object, path: str) -> bool:
+    """Whether the item at ``path`` is on screen but clipped by an edge."""
+    widget = view._item_widget(path)
+    if widget is None:
+        return False
+
+    span = view._widget_span(widget)
+    if span is None:
+        return False
+
+    start, end = span
+    extent = view._viewport_extent()
+    return start < extent and end > 0 and not (start >= -2.0 and end <= extent + 2.0)
+
+
 def _selected(view: object, path: str) -> bool:
     """Whether the item at ``path`` carries the normal selection state."""
     from volna.views.item import ListingItem
@@ -305,6 +339,67 @@ def test_going_up_reveals_the_folder_just_left(
         ), f"the folder was not selected: {_selection_of(tab)}"
         assert _pump_until(lambda: _paints(view, str(root / "d040"), "volna-selected"))
         assert _paints(view, str(root / "d040"), "volna-current")
+    finally:
+        _close(window)
+
+
+def test_ascent_reveals_the_folder_wholly_not_half_clipped(
+    gtk_display, tmp_path: Path
+) -> None:
+    """A reveal must show the folder whole, not clipped by an edge.
+
+    The parent is left at a place whose remembered reading position shows the
+    folder the tab enters only partially; the ascent restores that place and
+    has to bring the folder fully into view, not stop at a partial overlap
+    (owner, 2026-12-18, follow-up to #96).
+    """
+    root = tmp_path / "root"
+    root.mkdir()
+    for index in range(80):
+        (root / f"d{index:03d}").mkdir()
+
+    window = _window(root, ViewMode.DETAILS)
+    try:
+        window.set_default_size(900, 600)
+        window.present()
+        tab = window._active_tab
+        view = tab._active_view
+        assert _pump_until(lambda: _ready(tab))
+        assert _pump_until(lambda: view.reading_position() is not None)
+        _pump(0.3)
+
+        target = str(root / "d040")
+        adjustment = view._scroll_adjustment()
+        assert adjustment is not None
+        extent = view._viewport_extent()
+
+        # Measure the row, then leave the parent at a fractional place where
+        # the folder is clipped by half of itself: the remembered reading
+        # position shows it only partially.
+        adjustment.set_value(1300.0)
+        _pump(0.3)
+        widget = view._item_widget(target)
+        assert widget is not None, "the folder is not realized at the probe scroll"
+        span = view._widget_span(widget)
+        assert span is not None
+        content_offset = adjustment.get_value() + span[0]
+        value = content_offset - (extent - (span[1] - span[0]) / 2)
+        adjustment.set_value(value)
+        _pump(0.3)
+        assert _clipped_at_edge(view, target), (
+            "could not place the folder clipped at the reading edge"
+        )
+
+        assert tab.navigate(root / "d040")
+        assert _pump_until(lambda: _ready(tab))
+        _pump(0.2)
+
+        assert tab.go_back()
+        assert _pump_until(lambda: _ready(tab))
+        assert _pump_until(lambda: _fully_visible(view, target), timeout=8.0), (
+            "the ascent left the folder clipped by the edge instead of fully "
+            f"visible: clipped={_clipped_at_edge(view, target)}"
+        )
     finally:
         _close(window)
 

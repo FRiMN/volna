@@ -1006,13 +1006,61 @@ class ListingView(abc.ABC):
 
     def _ensure_visible(self, path: str | None) -> None:
         """Bring ``path`` into view if the restored place does not show it."""
-        if path is None or self._item_widget(path) is not None:
+        if path is None:
+            return
+
+        widget = self._item_widget(path)
+        if widget is not None and self._fully_on_screen(widget):
             return
 
         # Reuse the restore loop: one ``scroll_to`` can still reach a list
         # without its full extent, and «Столбцы» re-chunk after the width
         # settles, so the reveal needs the same retries as the anchor.
         self.restore_reading_position(ReadingPosition(path))
+
+    def _fully_on_screen(self, widget: Gtk.Widget) -> bool:
+        """Whether ``widget`` lies wholly inside the reading viewport.
+
+        An item taller than the viewport can never be shown whole; its leading
+        edge at the reading edge is the best available and counts as fully on
+        screen.
+        """
+        span = self._widget_span(widget)
+        if span is None:
+            return False
+
+        start, end = span
+        extent = self._viewport_extent()
+        if end - start >= extent:
+            return start >= -_SCROLL_SETTLE_PX
+
+        return start >= -_SCROLL_SETTLE_PX and end <= extent + _SCROLL_SETTLE_PX
+
+    def _reveal_settled(self, widget: Gtk.Widget) -> bool:
+        """Whether a reveal shows ``widget`` whole; nudge it otherwise.
+
+        Stopping at a partial overlap would leave the folder an ascent lands
+        on half cut by an edge, so the reveal scrolls until the folder is
+        wholly on screen (owner, 2026-12-18, follow-up to #96).
+        """
+        if self._fully_on_screen(widget):
+            return True
+
+        span = self._widget_span(widget)
+        adjustment = self._scroll_adjustment()
+        if span is None or adjustment is None:
+            return False
+
+        start, end = span
+        extent = self._viewport_extent()
+        if start < -_SCROLL_SETTLE_PX:
+            adjustment.set_value(adjustment.get_value() + start)
+        elif end > extent + _SCROLL_SETTLE_PX:
+            adjustment.set_value(adjustment.get_value() + (end - extent))
+        else:
+            return True
+
+        return False
 
     def _restore_settled(self, position: ReadingPosition) -> bool:
         """Whether the requested place is on screen and aligned."""
@@ -1021,8 +1069,7 @@ class ListingView(abc.ABC):
             return False
 
         if position.offset is None:
-            # A reveal is done as soon as the folder is on screen.
-            return True
+            return self._reveal_settled(widget)
 
         current = self._widget_offset(widget)
         adjustment = self._scroll_adjustment()

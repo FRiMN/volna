@@ -110,22 +110,27 @@ def _header_place(view, key: str, *, collapsed: bool | None = None):
 
     height = view._scroller.get_height()
     for widget in _walk(view._scroller):
+        # Recycled widgets may still carry another group's header.
         if not isinstance(widget, GroupHeader) or widget.key != key:
             continue
 
+        # Pooled widgets outside the live tree keep stale bounds.
         if not widget.get_mapped() or widget.get_root() is None:
             continue
 
+        # When asked, only the caption of the requested collapse state counts.
         if collapsed is not None and (
             widget.has_css_class("volna-group-collapsed") != collapsed
         ):
             continue
 
         found, bounds = widget.compute_bounds(view._scroller)
+        # A widget without computed bounds is not placed in the table yet.
         if not found:
             continue
 
         top = bounds.get_y()
+        # Only a caption overlapping the viewport is visible to the reader.
         if top + bounds.get_height() > 0 and top < height:
             return widget, top
 

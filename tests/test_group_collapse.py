@@ -13,6 +13,7 @@ DISPLAY (see tests/conftest.py).
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -24,6 +25,7 @@ pytest.importorskip("gi")
 from volna.core import Entry, Kind, ScanState  # noqa: E402
 from volna.display import (  # noqa: E402
     GroupAction,
+    Grouping,
     MemoryViewSettingsStore,
     ViewMode,
     ViewSettings,
@@ -88,9 +90,59 @@ def _make_listing(root: Path) -> None:
         path = root / name
         path.write_text("x", encoding="utf-8")
         stamp = now - age * _DAY - 60
-        import os
-
         os.utime(path, (stamp, stamp))
+
+
+def _make_long_listing(root: Path) -> None:
+    """Enough rows in every group to scroll a long grouped listing."""
+    now = time.time()
+    for day in (0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 10.0):
+        for index in range(24):
+            path = root / f"day-{day:g}-{index:02d}.txt"
+            path.write_text("x", encoding="utf-8")
+            stamp = now - day * _DAY - 60 - index * 0.001
+            os.utime(path, (stamp, stamp))
+
+
+def _header_place(view, key: str, *, collapsed: bool | None = None):
+    """The mapped caption of ``key`` and its distance from the reading edge."""
+    from volna.views.group_header import GroupHeader
+
+    height = view._scroller.get_height()
+    for widget in _walk(view._scroller):
+        if not isinstance(widget, GroupHeader) or widget.key != key:
+            continue
+
+        if not widget.get_mapped() or widget.get_root() is None:
+            continue
+
+        if collapsed is not None and (
+            widget.has_css_class("volna-group-collapsed") != collapsed
+        ):
+            continue
+
+        found, bounds = widget.compute_bounds(view._scroller)
+        if not found:
+            continue
+
+        top = bounds.get_y()
+        if top + bounds.get_height() > 0 and top < height:
+            return widget, top
+
+    return None
+
+
+def _top_header_place(view, keys: list[str]):
+    """The visible caption nearest the reading edge, and its offset."""
+    places = [
+        (place[1], key)
+        for key in keys
+        if (place := _header_place(view, key)) is not None
+    ]
+    if not places:
+        return None
+    top, key = min(places)
+    return key, top
 
 
 def _sections(tab) -> tuple:
@@ -799,5 +851,187 @@ def test_icons_right_click_on_a_tile_is_ignored(gtk_display, tmp_path: Path) -> 
         tab._popdown_item_menu()
         _pump(0.1)
         assert not any(header._menu.get_visible() for header in view._headers.values())
+    finally:
+        _close(window)
+
+
+# -- system: collapse keeps the reading place (issue #103) ----------------------
+
+
+@pytest.mark.parametrize("mode", [ViewMode.DETAILS, ViewMode.ICONS])
+@pytest.mark.parametrize("size", [(900, 600), (640, 420)], ids=["wide", "narrow"])
+def test_collapsing_a_group_keeps_its_caption_in_place(
+    gtk_display, project_theme, tmp_path: Path, mode: ViewMode, size: tuple[int, int]
+) -> None:
+    _make_long_listing(tmp_path)
+    window = _window(
+        tmp_path,
+        settings=ViewSettings(view_mode=mode, grouping=Grouping.DATE),
+    )
+    try:
+        window.set_default_size(*size)
+        window.present()
+        tab = window._active_tab
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+        assert _pump_until(lambda: tab._active_view.reading_position() is not None)
+        _pump(0.4)
+
+        view = tab._active_view
+        keys = [section.key for section in _sections(tab) if section.key]
+        target = keys[len(keys) // 2]
+        assert view.reveal_group(target)
+        assert _pump_until(lambda: _header_place(view, target) is not None)
+        _pump(0.4)
+
+        adjustment = view._scroll_adjustment()
+        assert adjustment.get_value() > 0
+        header = _header_place(view, target)
+        assert header is not None
+        before = header[1]
+
+        tab._on_group_action(target, GroupAction.TOGGLE)
+        assert _pump_until(
+            lambda: _header_place(view, target, collapsed=True) is not None
+        )
+        _pump(0.4)
+        assert adjustment.get_value() > 0, "collapse must not jump to the start"
+        collapsed = _header_place(view, target, collapsed=True)
+        assert collapsed is not None
+        assert abs(collapsed[1] - before) <= 6, "the toggled caption moved away"
+
+        tab._on_group_action(target, GroupAction.TOGGLE)
+        assert _pump_until(
+            lambda: _header_place(view, target, collapsed=False) is not None
+        )
+        _pump(0.4)
+        assert adjustment.get_value() > 0, "expand must not jump to the start"
+        expanded = _header_place(view, target, collapsed=False)
+        assert expanded is not None
+        assert abs(expanded[1] - before) <= 6, "the expanded caption moved away"
+    finally:
+        _close(window)
+
+
+@pytest.mark.parametrize("mode", [ViewMode.DETAILS, ViewMode.ICONS])
+def test_group_menu_actions_keep_the_reading_place(
+    gtk_display, project_theme, tmp_path: Path, mode: ViewMode
+) -> None:
+    _make_long_listing(tmp_path)
+    window = _window(
+        tmp_path,
+        settings=ViewSettings(view_mode=mode, grouping=Grouping.DATE),
+    )
+    try:
+        window.set_default_size(900, 600)
+        window.present()
+        tab = window._active_tab
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+        assert _pump_until(lambda: tab._active_view.reading_position() is not None)
+        _pump(0.4)
+
+        view = tab._active_view
+        keys = [section.key for section in _sections(tab) if section.key]
+        target = keys[len(keys) // 2]
+        assert view.reveal_group(target)
+        assert _pump_until(lambda: _header_place(view, target) is not None)
+        _pump(0.4)
+
+        adjustment = view._scroll_adjustment()
+        assert adjustment.get_value() > 0
+
+        tab._on_group_action(target, GroupAction.COLLAPSE_OTHERS)
+        assert _pump_until(
+            lambda: (
+                all(
+                    section.collapsed == (section.key != target)
+                    for section in _sections(tab)
+                    if section.key is not None
+                )
+                and _header_place(view, target, collapsed=False) is not None
+            )
+        )
+        _pump(0.4)
+        assert adjustment.get_value() > 0
+        assert _header_place(view, target, collapsed=False) is not None, (
+            "«Свернуть остальные» must keep the target group in view"
+        )
+
+        tab._on_group_action(target, GroupAction.COLLAPSE_ALL)
+        assert _pump_until(
+            lambda: (
+                all(
+                    section.collapsed
+                    for section in _sections(tab)
+                    if section.key is not None
+                )
+                and _header_place(view, target, collapsed=True) is not None
+            )
+        )
+        _pump(0.4)
+        headers = [
+            widget
+            for widget in _walk(view._scroller)
+            if getattr(widget, "key", None)
+            and widget.has_css_class("volna-group-header")
+            and widget.get_mapped()
+            and widget.get_root() is not None
+        ]
+        assert headers, "«Свернуть все» must leave group captions on screen"
+        if adjustment.get_upper() > adjustment.get_page_size() + 6:
+            assert adjustment.get_value() > 0
+
+        anchor = _top_header_place(view, keys)
+        assert anchor is not None, "«Свернуть все» must leave a visible caption"
+        anchor_key, _anchor_offset = anchor
+
+        tab._on_group_action(target, GroupAction.EXPAND_ALL)
+        assert _pump_until(
+            lambda: all(
+                not section.collapsed
+                for section in _sections(tab)
+                if section.key is not None
+            )
+        )
+        _pump(0.4)
+        restored = _header_place(view, anchor_key, collapsed=False)
+        assert restored is not None, "«Развернуть все» must keep the anchor in view"
+        assert abs(restored[1] - _anchor_offset) <= 6
+    finally:
+        _close(window)
+
+
+def test_columns_group_action_leaves_the_scroll_alone(
+    gtk_display, tmp_path: Path
+) -> None:
+    _make_long_listing(tmp_path)
+    window = _window(
+        tmp_path,
+        settings=ViewSettings(view_mode=ViewMode.COLUMNS, grouping=Grouping.DATE),
+    )
+    try:
+        window.set_default_size(900, 600)
+        window.present()
+        tab = window._active_tab
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+        assert _pump_until(lambda: tab._active_view.reading_position() is not None)
+        _pump(0.4)
+
+        view = tab._active_view
+        keys = [section.key for section in _sections(tab) if section.key]
+        target = keys[len(keys) // 2]
+        assert view.reveal_group(target)
+        _pump(0.5)
+
+        adjustment = view._scroll_adjustment()
+        assert adjustment.get_value() > 0
+        before = adjustment.get_value()
+        position = view.reading_position()
+
+        tab._on_group_action(target, GroupAction.TOGGLE)
+        _pump(0.4)
+
+        assert adjustment.get_value() == before
+        assert view.reading_position() == position
+        assert not tab._collapsed_groups
     finally:
         _close(window)

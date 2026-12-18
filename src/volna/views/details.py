@@ -350,6 +350,26 @@ class DetailsView(ListingView):
 
         return None
 
+    def _position_of_group(self, key: str) -> int | None:
+        # A collapsed group keeps its caption row, so the reveal reaches it too
+        # (design/group-outline.md §3).
+        for position in range(self.store.get_n_items()):
+            row = self.store.get_item(position)
+            if isinstance(row, GroupRow) and row.key == key:
+                return position
+
+        return None
+
+    def _caption_widget(self, key: str) -> Gtk.Widget | None:
+        return self._caption_near_edge(
+            lambda widget: isinstance(widget, GroupHeader) and widget.key == key
+        )
+
+    def _reading_edge(self) -> float:
+        # The sticky column header covers the top of the viewport, so the
+        # reading edge of the content sits below it, not at the top.
+        return float(self._header_height())
+
     def visible_paths(self) -> tuple[str, ...]:
         """Rows in table order; a group caption is not an item and has no path."""
         return tuple(

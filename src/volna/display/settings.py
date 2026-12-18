@@ -477,6 +477,11 @@ class ViewSettings:
 
     view_mode: ViewMode = ViewMode.DETAILS
     grouping: Grouping = Grouping.DATE
+    # «Папки отдельной группой» (design/decisions/product/group-folders.md,
+    # issue #93): off — folders follow the grouping criterion like files; on —
+    # every folder is one leading «Папки» group. Does not apply to «Без
+    # группировки»; the stored value stays and the panel disables the control.
+    group_folders: bool = False
     sort_key: SortKey = SortKey.MTIME
     reverse: bool = True  # True = descending, matching the design default
     folders_first: bool = True
@@ -514,6 +519,7 @@ class ViewSettings:
         return {
             "view_mode": self.view_mode.value,
             "grouping": self.grouping.value,
+            "group_folders": self.group_folders,
             "sort_key": self.sort_key.value,
             "reverse": self.reverse,
             "folders_first": self.folders_first,
@@ -538,6 +544,7 @@ class ViewSettings:
         return cls(
             view_mode=_enum(ViewMode, raw.get("view_mode"), defaults.view_mode),
             grouping=_enum(Grouping, raw.get("grouping"), defaults.grouping),
+            group_folders=_bool(raw.get("group_folders"), defaults.group_folders),
             sort_key=_enum(SortKey, raw.get("sort_key"), defaults.sort_key),
             reverse=_bool(raw.get("reverse"), defaults.reverse),
             folders_first=_bool(raw.get("folders_first"), defaults.folders_first),

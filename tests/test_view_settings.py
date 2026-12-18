@@ -42,6 +42,7 @@ def test_defaults() -> None:
     assert settings == DEFAULT_VIEW_SETTINGS
     assert settings.view_mode is ViewMode.DETAILS
     assert settings.grouping is Grouping.DATE
+    assert settings.group_folders is False
     assert settings.sort_key is SortKey.MTIME
     assert settings.reverse is True
     assert settings.folders_first is True
@@ -66,6 +67,7 @@ def test_to_mapping_has_the_documented_keys() -> None:
     assert set(mapping) == {
         "view_mode",
         "grouping",
+        "group_folders",
         "sort_key",
         "reverse",
         "folders_first",
@@ -85,6 +87,7 @@ def test_to_mapping_has_the_documented_keys() -> None:
         ViewSettings(
             view_mode=ViewMode.ICONS,
             grouping=Grouping.NONE,
+            group_folders=True,
             sort_key=SortKey.NAME,
             reverse=False,
             folders_first=False,
@@ -223,6 +226,7 @@ def test_bool_fields_accept_json_booleans_and_int_flags() -> None:
         {
             "reverse": False,
             "folders_first": 0,
+            "group_folders": 1,
             "show_hidden": True,
             "show_full_names": 1,
             "show_thumbnails": 0,
@@ -231,6 +235,7 @@ def test_bool_fields_accept_json_booleans_and_int_flags() -> None:
 
     assert settings.reverse is False
     assert settings.folders_first is False
+    assert settings.group_folders is True
     assert settings.show_hidden is True
     assert settings.show_full_names is True
     assert settings.show_thumbnails is False
@@ -255,6 +260,15 @@ def test_old_configuration_without_show_full_names_reads_as_cut() -> None:
     assert ViewSettings.from_mapping(old).show_full_names is False
 
 
+def test_old_configuration_without_group_folders_reads_as_mixed() -> None:
+    # Stored before the field existed: folders follow the grouping criterion,
+    # which is the owner's default for the new setting (issue #93).
+    old = ViewSettings().to_mapping()
+    del old["group_folders"]
+
+    assert ViewSettings.from_mapping(old).group_folders is False
+
+
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
@@ -267,6 +281,7 @@ def test_old_configuration_without_show_full_names_reads_as_cut() -> None:
 )
 def test_bool_fields_fall_back_on_junk(raw: object, expected: bool) -> None:
     assert ViewSettings.from_mapping({"show_hidden": raw}).show_hidden is expected
+    assert ViewSettings.from_mapping({"group_folders": raw}).group_folders is expected
     assert (
         ViewSettings.from_mapping({"show_full_names": raw}).show_full_names is expected
     )
@@ -344,6 +359,7 @@ def test_normalized_preserves_fields_it_does_not_own() -> None:
     settings = ViewSettings(
         view_mode=ViewMode.COLUMNS,
         grouping=Grouping.DATE,
+        group_folders=True,
         sort_key=SortKey.NAME,
         reverse=False,
         folders_first=False,
@@ -361,6 +377,7 @@ def test_normalized_preserves_fields_it_does_not_own() -> None:
     assert normalized.show_full_names is True
     assert normalized.view_mode is ViewMode.COLUMNS
     assert normalized.grouping is Grouping.NONE
+    assert normalized.group_folders is True
     assert normalized.zoom == 130
 
 

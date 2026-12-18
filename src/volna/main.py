@@ -18,6 +18,7 @@ gi.require_version("Graphene", "1.0")
 from gi.repository import Gdk, GLib, Graphene, Gtk  # noqa: E402
 
 from . import size  # noqa: E402
+from .app_info import APP_ID  # noqa: E402
 from .appearance import ThemeManager  # noqa: E402
 from .bookmarks import create_bookmark_store  # noqa: E402
 from .display import (  # noqa: E402
@@ -37,8 +38,6 @@ from .watching import create_watcher  # noqa: E402
 
 if TYPE_CHECKING:
     from .window import MainWindow
-
-APP_ID = "io.github.frimn.volna"
 
 
 class VolnaApplication(Gtk.Application):

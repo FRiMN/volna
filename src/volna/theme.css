@@ -2270,6 +2270,53 @@ window.volna-rename-window .volna-preset-dialog {
   color: @volna_text_on_accent;
 }
 
+/* ---- about window --------------------------------------------------- */
+.volna-about-title {
+  color: @volna_text_primary;
+  font-size: 1em;
+  font-weight: 600;
+}
+
+.volna-about-name {
+  color: @volna_text_primary;
+  font-size: 1.2857em;
+  font-weight: 600;
+}
+
+.volna-about-version {
+  color: @volna_text_secondary;
+  font-size: 0.8571em;
+}
+
+.volna-about-copy {
+  min-height: 1.7143em;
+  min-width: 1.7143em;
+  padding: 0;
+  background: transparent;
+  border: 1px solid @volna_line;
+  border-radius: 4px;
+}
+
+.volna-about-copy:hover {
+  background-color: @volna_hover;
+  color: @volna_text_primary;
+}
+
+.volna-about-copy:focus-visible {
+  outline: 1px solid @volna_accent;
+  outline-offset: 1px;
+}
+
+.volna-about-description {
+  color: @volna_text_secondary;
+  font-size: 0.9em;
+}
+
+.volna-about-license {
+  color: @volna_text_muted;
+  font-size: 0.8571em;
+}
+
 /* ---- date groups (design/grouping.md D9) ---------------------------- */
 /* Caption row above one date group: title left, count right, 28 px. The same
    widget serves «Значки» and «Столбцы»; each mode only adds its own padding
@@ -2649,17 +2696,22 @@ label > selection:focus-within {
 /* Gtk.LinkButton is a `button` node with the `link` class: Adwaita colours
    `button.link` blue, so the theme's accent has to be set on that pair. */
 .volna-theme-source button.link,
-.volna-theme-source button.link > label {
+.volna-theme-source button.link > label,
+.volna-about button.link,
+.volna-about button.link > label {
   padding: 0;
   color: @volna_accent;
 }
 
 .volna-theme-source button.link:hover,
-.volna-theme-source button.link:hover > label {
+.volna-theme-source button.link:hover > label,
+.volna-about button.link:hover,
+.volna-about button.link:hover > label {
   color: @volna_accent_text_hover;
 }
 
-.volna-theme-source button.link:focus-visible {
+.volna-theme-source button.link:focus-visible,
+.volna-about button.link:focus-visible {
   outline: 1px solid @volna_accent;
   outline-offset: 1px;
 }

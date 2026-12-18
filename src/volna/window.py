@@ -40,6 +40,7 @@ gi.require_version("Pango", "1.0")
 
 from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
+from .about_window import AboutWindow  # noqa: E402
 from .appearance import ThemeManager  # noqa: E402
 from .bookmarks import BookmarkBook, BookmarkStore, MemoryBookmarkStore  # noqa: E402
 from .bookmarks.actions import BookmarkActions  # noqa: E402
@@ -349,6 +350,7 @@ class MainWindow(Gtk.ApplicationWindow):
             journal=self._journal,
         )
         self._settings_window: SettingsWindow | None = None
+        self._about_window: AboutWindow | None = None
         self._guarded_popovers: set[Gtk.Popover] = set()
         self._view_panel = self._create_view_panel()
         # The group outline lives in the editor header; its rows follow the
@@ -1293,6 +1295,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self.add_action(self._paste_action)
         self._transfers.sync_paste_state()
 
+        about_action = Gio.SimpleAction.new("about", None)
+        about_action.connect("activate", self._on_about_action)
+        self.add_action(about_action)
+
     def _on_new_tab_action(self, *_args: object) -> None:
         self._open_tab(self._new_tab_path())
 
@@ -1321,6 +1327,11 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _on_create_folder_action(self, *_args: object) -> None:
         self._creates.open_active(directory=True)
+
+    def _on_about_action(self, *_args: object) -> None:
+        if self._about_window is None:
+            self._about_window = AboutWindow(self)
+        self._about_window.open()
 
     def _new_tab_path(self) -> Path:
         if self._active_tab is not None:

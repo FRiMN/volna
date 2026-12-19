@@ -18,7 +18,7 @@ gi.require_version("Graphene", "1.0")
 from gi.repository import Gdk, GLib, Graphene, Gtk  # noqa: E402
 
 from . import size  # noqa: E402
-from .app_info import APP_ID  # noqa: E402
+from .app_info import APP_ID, app_version  # noqa: E402
 from .appearance import ThemeManager  # noqa: E402
 from .bookmarks import create_bookmark_store  # noqa: E402
 from .display import (  # noqa: E402
@@ -191,6 +191,15 @@ class VolnaApplication(Gtk.Application):
 
 
 def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv if argv is None else argv)
+
+    # The version is a release check (RELEASING.md §5 step 10, §7): it has to
+    # answer where a GUI cannot run, so it is handled before the GTK version
+    # gate and before any window exists.
+    if "--version" in args:
+        print(app_version())
+        return 0
+
     major = Gtk.get_major_version()
     minor = Gtk.get_minor_version()
     if not gtk_version_supported(major, minor):
@@ -199,7 +208,6 @@ def main(argv: list[str] | None = None) -> int:
             f"volna requires GTK >= {gtk_requirement()}, found {major}.{minor}.{micro}"
         )
 
-    args = list(sys.argv if argv is None else argv)
     screenshot = None
     if "--screenshot" in args:
         index = args.index("--screenshot")

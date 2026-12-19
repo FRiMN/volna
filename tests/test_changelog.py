@@ -104,7 +104,19 @@ def _init_repo(tmp_path: Path) -> Path:
 def _render(repo: Path) -> str:
     """Render the changelog with the repository's cliff.toml."""
     result = subprocess.run(
-        ["uvx", "git-cliff@2.14.2", "--offline", "--config", str(CLIFF_CONFIG)],
+        [
+            "uv",
+            "run",
+            "--project",
+            str(REPO_ROOT),
+            "--frozen",
+            "--no-sync",
+            "--offline",
+            "git-cliff",
+            "--offline",
+            "--config",
+            str(CLIFF_CONFIG),
+        ],
         capture_output=True,
         text=True,
         timeout=300,
@@ -117,9 +129,9 @@ def _render(repo: Path) -> str:
 
 @pytest.fixture(scope="module")
 def rendered() -> str:
-    """One render for the whole module: uvx startup dominates the cost."""
-    if shutil.which("uvx") is None:
-        pytest.skip("uvx is not installed; git-cliff cannot run")
+    """One render for the whole module: git-cliff startup dominates the cost."""
+    if shutil.which("uv") is None:
+        pytest.skip("uv is not installed; git-cliff cannot run")
 
     import tempfile
 

@@ -63,6 +63,31 @@ uv run volna          # главное окно
 uv run volna --screenshot .tmp/volna.png
 ```
 
+## Проверка релиза
+
+Релизы «Волны» подписываются отдельным GPG-ключом; для повседневных коммитов он не
+используется. Отпечаток ключа:
+
+```text
+CD9E 41F3 0E36 DE78 186B  CCD9 E4D5 721F AC71 436F
+```
+
+Публичная часть лежит в репозитории — [volna-release-key.asc](volna-release-key.asc).
+Импортируйте её и сверьте отпечаток:
+
+```bash
+gpg --import volna-release-key.asc
+gpg --fingerprint CD9E41F30E36DE78186BCCD9E4D5721FAC71436F
+```
+
+Строка `pub` должна показать тот же отпечаток. Подпись тега проверяет `git verify-tag`
+в клоне с этим тегом, отсоединённую подпись контрольных сумм — `gpg --verify`:
+
+```bash
+git verify-tag vX.Y.Z
+gpg --verify SHA256SUMS.sig SHA256SUMS
+```
+
 ## Разработка
 
 ```bash

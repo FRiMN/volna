@@ -305,7 +305,7 @@ sudo apt install volna
 - `git cliff --bumped-version` считает следующую версию из conventional commits;
   правила 0.x задаются в `cliff.toml` (`breaking_always_bump_major = false`).
 - `invoke release [--dry-run] [--rc] [--version TAG]` — тонкая обёртка: предусловия,
-  версия, `CHANGELOG.md`, проверка `<release>` в метаданных, релизный коммит,
+  версия, `CHANGELOG.md`, обновление записи `<release>` в метаданных, релизный коммит,
   подписанный тег, push. Вся логика версии остаётся в git-cliff, обёртка не
   изобретает SemVer: `--rc` добавляет суффикс `-rc.1` к посчитанной версии или
   переводит `-rc.N` в `-rc.(N+1)`, финал без `--rc` снимает суффикс. Если после

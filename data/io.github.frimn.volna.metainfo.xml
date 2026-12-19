@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.frimn.volna</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>Volna</name>
+  <summary>A dense file manager for the Linux desktop</summary>
+
+  <developer id="io.github.frimn">
+    <name>Nikolay Volkov</name>
+  </developer>
+
+  <description>
+    <p>
+      Volna is a compact file manager for the Linux desktop, built with GTK 4
+      and Python. It combines a dense IDE-like layout with familiar file manager
+      panels.
+    </p>
+    <ul>
+      <li>Browse directories in details, columns, and icon views with grouping, sorting, and filtering.</li>
+      <li>Work with tabs, navigation history, bookmarks, places, mounted devices, and the trash.</li>
+      <li>Copy, move, rename, and delete files with live directory updates and background operation progress.</li>
+      <li>Preview images and videos, and choose from a set of dark and light color themes.</li>
+      <li>Keep an in-session journal of application events and errors.</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.frimn.volna.desktop</launchable>
+
+  <url type="homepage">https://github.com/FRiMN/volna</url>
+  <url type="bugtracker">https://github.com/FRiMN/volna/issues</url>
+  <url type="vcs-browser">https://github.com/FRiMN/volna</url>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Main window with a directory listing and side panels</caption>
+      <image>https://raw.githubusercontent.com/FRiMN/volna/main/data/screenshots/volna-main.png</image>
+    </screenshot>
+  </screenshots>
+
+  <content_rating type="oars-1.1" />
+
+  <branding>
+    <color type="primary" scheme_preference="light">#3574f0</color>
+    <color type="primary" scheme_preference="dark">#3574f0</color>
+  </branding>
+
+  <releases>
+    <release version="0.1.0-rc.1" date="2026-12-19">
+      <description>
+        <p>First release of Volna.</p>
+        <ul>
+          <li>Directory browsing in details, columns, and icon views with grouping, sorting, and filtering.</li>
+          <li>Tabs, navigation history, bookmarks, places, mounted devices, and the trash.</li>
+          <li>Copy, move, rename, and delete with live updates and operation progress.</li>
+        </ul>
+      </description>
+    </release>
+  </releases>
+</component>

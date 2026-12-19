@@ -45,7 +45,15 @@ protect_breaking_commits = true
 tag_pattern = "v[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?"
 sort_commits = "oldest"
 
+# Служебные scope (работа над репозиторием, а не над приложением) отсекаются
+# при любом типе коммита; продуктовые scope остаются. Список — issue #113.
+# Парсеры должны идти до групповых: git-cliff применяет первый совпавший.
 commit_parsers = [
+    { message = "^feat\\((design|dev|agents|github|issue|tasks|tests|test|tools|templates|release)\\)", skip = true },
+    { message = "^fix\\((design|dev|agents|github|issue|tasks|tests|test|tools|templates|release)\\)", skip = true },
+    { message = "^perf\\((design|dev|agents|github|issue|tasks|tests|test|tools|templates|release)\\)", skip = true },
+    { message = "^refactor\\((design|dev|agents|github|issue|tasks|tests|test|tools|templates|release)\\)", skip = true },
+    { message = "^change\\((design|dev|agents|github|issue|tasks|tests|test|tools|templates|release)\\)", skip = true },
     { message = "^feat", group = "Added" },
     { message = "^change", group = "Changed" },
     { message = "^refactor", group = "Changed" },

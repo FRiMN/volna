@@ -183,11 +183,15 @@ rc пишется в `CHANGELOG.md` так же, как стабильная в�
 
 Пока их нет — релиз невозможен, поэтому это часть релизной готовности, а не «потом».
 
-- **Метаданные приложения:** `io.github.frimn.volna.desktop`,
-  `io.github.frimn.volna.metainfo.xml` (с `<releases>`, скриншотами, OARS, developer,
-  brand color), иконка `io.github.frimn.volna.svg` в `hicolor/scalable/apps`.
-  ID `io.github.frimn.volna` уже зашит в `Gtk.Application`; он же определяет Flathub-ID
-  и меняется только через перезаявку — фиксируем его сейчас.
+- **Метаданные приложения:** `data/io.github.frimn.volna.desktop` и
+  `data/io.github.frimn.volna.metainfo.xml` (с `<releases>`, скриншотом в
+  `data/screenshots/`, OARS, developer, brand color). Иконка
+  `io.github.frimn.volna.png` лежит в `src/volna/icons/hicolor/<size>x<size>/apps/`
+  для размеров 16, 32, 48, 64, 128, 256 и 512. Install-интерфейс кладёт `.desktop` в
+  `$PREFIX/share/applications/`, metainfo в `$PREFIX/share/metainfo/`, иконки в
+  `$PREFIX/share/icons/hicolor/<size>x<size>/apps/`. ID `io.github.frimn.volna` уже
+  зашит в `Gtk.Application`; он же определяет Flathub-ID и меняется только через
+  перезаявку — фиксируем его сейчас.
 - **Install-интерфейс для упаковщиков:** `PREFIX`/`DESTDIR` (meson или Makefile),
   установка кода, `.desktop`, иконок, метаданных за одну команду.
 - **Версия в сборке:** из тега. Для сборки из архива без `.git` — явно через
@@ -314,7 +318,7 @@ rc пишется в `CHANGELOG.md` так же, как стабильная в�
 | Flathub требует полной английской локализации UI | канал закрыт без gettext | решить до заявки: локализация или отказ от Flathub |
 | Политика Flathub про AI: манифест не должен быть AI-generated, агенты не открывают submission-PR | отказ/бан при нарушении | манифест пишет человек, PR открывает человек; агент — только черновики и проверки |
 | `hatch-vcs` + архив без `.git` | версия `0.0.0` в пакете | отдавать тарбол/sdist, `SETUPTOOLS_SCM_PRETEND_VERSION`, проверять `volna --version` в каждой сборке |
-| Нет install-интерфейса и метаданных приложения | пакет не собрать ни в OBS, ни в Flatpak | считать release readiness: `PREFIX`/`DESTDIR`, `.desktop`, metainfo, иконка |
+| Нет install-интерфейса | пакет не собрать ни в OBS, ни в Flatpak | считать release readiness: `PREFIX`/`DESTDIR`, установка кода, иконок, `.desktop` и metainfo |
 | Merge-коммиты и сообщения не на английском | шум и смешанный язык в changelog | squash, английский по `AGENTS.md`, проверка в ревью; спайк уже поймал русский коммит |
 | Свой клей `invoke release` (~60 строк) | баг в релизном скрипте ломает выпуск | системные тесты, `--dry-run` по умолчанию, тег ставится только вручную |
 | Версия git-cliff не закреплена | изменение поведения между релизами | пин `git-cliff@2.14.2` в задаче, обновление — осознанно |

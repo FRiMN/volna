@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Volna
+Comment=A dense file manager for the Linux desktop
+Exec=volna
+Icon=io.github.frimn.volna
+Terminal=false
+StartupNotify=true
+Categories=Utility;FileManager;
+Keywords=file;manager;files;explorer;

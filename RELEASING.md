@@ -267,6 +267,21 @@ rc пишется в `CHANGELOG.md` так же, как стабильная в�
 - при наличии тегов git-cliff ходит в GitHub API за метаданными и без сети падает с
   403; `--offline` отключает этот запрос, рендер остаётся локальным.
 
+**Служебные scope исключены из changelog** (issue #113). Парсеры `commit_parsers`
+отбирают записи по типу коммита и не смотрят на scope, поэтому в первый
+`CHANGELOG.md` попадали бы `feat(design)`, `feat(dev)`, `fix(issue)` наравне с
+изменениями приложения. В `cliff.toml` перед групповыми парсерами стоят skip-
+парсеры по scope: `design`, `dev`, `agents`, `github`, `issue`, `tasks`, `tests`,
+`test`, `tools`, `templates`, `release` — при любом типе (`feat`, `fix`, `perf`,
+`refactor`, `change`). Продуктовые scope (`ui`, `view`, `window`, `panels`,
+`files`, `theme`, `columns`, `trash`, `grouping`, `settings`, `thumbnails`,
+`icons`, `core`, `network`, `naming`, `journal`, `operations`, `selection`,
+`outline`) остаются. Порядок важен: git-cliff применяет первый совпавший
+парсер, поэтому skip-строки идут до групповых. Breaking-коммиты с служебным
+scope выживает благодаря `protect_breaking_commits = true`. Проверка —
+`tests/test_changelog.py`: рендер из временного репозитория, служебные scope
+отсутствуют, продуктовые присутствуют.
+
 Почему не `semantic-release` (исходный план): он про публикацию пакета на каждый merge
 в `main` — npm-плагины, `package.json`, релиз без гейта. У нас нет пакета, который надо
 публиковать: тег запускает внешние сборки (OBS, Flathub). Полезная часть — «коммиты →

@@ -2,6 +2,7 @@ from invoke import task
 
 from tasklib.models import run_models
 from tasklib.release import run_release
+from tasklib.security import run_security
 
 
 @task
@@ -24,6 +25,18 @@ def release(c, dry_run=False, rc=False, version=None):
     печатает версию и changelog, ничего не меняя; `--version` задаёт тег явно.
     """
     run_release(dry_run=dry_run, rc=rc, version=version)
+
+
+@task
+def security(c):
+    """Проверка OWASP-следа PR и итогового диффа перед релизом (RELEASING.md §13).
+
+    Печатает коммиты с прошлого релизного тега, merged PR без метки
+    `security/owasp-passed` и diffstat `git diff <тег>..HEAD`. Без `gh` или
+    сети предупреждает и завершается успешно: коммиты и diffstat считаются
+    локально, список PR тогда сверяется вручную.
+    """
+    run_security()
 
 
 @task

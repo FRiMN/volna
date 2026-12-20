@@ -28,6 +28,7 @@ import io
 import logging
 import math
 import os
+import stat
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -204,11 +205,23 @@ class ThumbnailCache:
 
 
 def _current_tags(thumbnail: Path, uri: str, mtime: float) -> Mapping[str, str] | None:
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
     try:
-        with thumbnail.open("rb") as stream:
+        descriptor = os.open(thumbnail, flags)
+    except OSError:
+        return None
+
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            return None
+        with os.fdopen(descriptor, "rb") as stream:
+            descriptor = -1
             chunks = _text_chunks(stream)
     except OSError:
         return None
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
 
     if not _chunks_match(chunks, uri, mtime):
         return None

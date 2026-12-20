@@ -774,6 +774,28 @@ def test_unreadable_file_reports_an_issue(tmp_path: Path) -> None:
     assert document.issues
 
 
+def test_non_regular_settings_file_is_not_read(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+    paths.directory.mkdir(parents=True)
+    os.mkfifo(paths.file)
+
+    document = JsonViewSettingsStore(paths).load()
+
+    assert document.view is None
+    assert "не обычный файл" in document.issues[0]
+
+
+def test_huge_settings_file_is_not_parsed(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+    paths.directory.mkdir(parents=True)
+    paths.file.write_text("{" + " " * ((1 << 20) + 1) + "}", encoding="utf-8")
+
+    document = JsonViewSettingsStore(paths).load()
+
+    assert document.view is None
+    assert "слишком большой" in document.issues[0]
+
+
 def test_memory_store_round_trip() -> None:
     initial = ViewSettings(sort_key=SortKey.NAME, show_hidden=True)
     store = MemoryViewSettingsStore(initial, issues=("note",))

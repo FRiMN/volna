@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import logging
-import stat
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +18,7 @@ from typing import Protocol
 
 from ..display.files import preserve_invalid, write_atomically
 from ..display.store import SettingsPaths
+from ..smallfile import read_small_text
 from .model import Bookmark
 
 SCHEMA_VERSION = 1
@@ -86,38 +86,29 @@ class JsonBookmarkStore:
         self._read_only = False
 
     def load(self) -> BookmarkDocument:
-        # A shared-store boundary: stat before reading so a FIFO, device or a
-        # huge file cannot block startup or exhaust memory (R-DECODE).
-        try:
-            info = self._file.stat()
-        except FileNotFoundError:
+        # A shared-store boundary: a FIFO, device or huge file cannot block
+        # startup or exhaust memory (R-DECODE).
+        text, problem = read_small_text(self._file, MAX_DOCUMENT_BYTES)
+        if problem == "missing":
             return BookmarkDocument()
-        except OSError as exc:
-            _LOG.warning("cannot stat %s: %s", self._file, exc)
-            return BookmarkDocument(issues=(_READ_FAILED,))
-
-        if not stat.S_ISREG(info.st_mode):
+        if problem == "not_regular":
             _LOG.warning("bookmarks are not a regular file: %s", self._file)
             self._discard_invalid_on_save = True
             return BookmarkDocument(issues=(_NOT_A_FILE,))
-        if info.st_size > MAX_DOCUMENT_BYTES:
+        if problem == "too_large":
             _LOG.warning(
                 "bookmarks exceed %s bytes: %s", MAX_DOCUMENT_BYTES, self._file
             )
             self._discard_invalid_on_save = True
             return BookmarkDocument(issues=(_TOO_LARGE,))
-
-        try:
-            text = self._file.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            return BookmarkDocument()
-        except UnicodeDecodeError as exc:
-            _LOG.warning("bookmarks are not UTF-8 in %s: %s", self._file, exc)
+        if problem == "not_utf8":
+            _LOG.warning("bookmarks are not UTF-8 in %s", self._file)
             self._discard_invalid_on_save = True
             return BookmarkDocument(issues=(_CORRUPT,))
-        except OSError as exc:
-            _LOG.warning("cannot read %s: %s", self._file, exc)
+        if problem == "unreadable":
+            _LOG.warning("cannot read %s", self._file)
             return BookmarkDocument(issues=(_READ_FAILED,))
+        assert text is not None
 
         try:
             raw = json.loads(text)

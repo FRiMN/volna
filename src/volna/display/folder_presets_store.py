@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import json
 import logging
-import stat
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from ..smallfile import read_small_text
 from .files import preserve_invalid, write_atomically
 from .folder_presets import FolderBinding, FolderBindingError, normalize_path
 from .store import SettingsPaths
@@ -81,21 +81,16 @@ class JsonFolderPresetsStore:
         self._read_only = False
 
     def load(self) -> FolderPresetsDocument:
-        # A shared-store boundary: stat before reading so a FIFO, device or a
-        # huge file cannot block startup or exhaust memory (R-DECODE).
-        try:
-            info = self._file.stat()
-        except FileNotFoundError:
+        # A shared-store boundary: a FIFO, device or huge file cannot block
+        # startup or exhaust memory (R-DECODE).
+        text, problem = read_small_text(self._file, MAX_DOCUMENT_BYTES)
+        if problem == "missing":
             return FolderPresetsDocument()
-        except OSError as exc:
-            _LOG.warning("cannot stat %s: %s", self._file, exc)
-            return FolderPresetsDocument(issues=(_READ_FAILED,))
-
-        if not stat.S_ISREG(info.st_mode):
+        if problem == "not_regular":
             _LOG.warning("folder presets are not a regular file: %s", self._file)
             self._discard_invalid_on_save = True
             return FolderPresetsDocument(issues=(_NOT_A_FILE,))
-        if info.st_size > MAX_DOCUMENT_BYTES:
+        if problem == "too_large":
             _LOG.warning(
                 "folder presets exceed %s bytes: %s",
                 MAX_DOCUMENT_BYTES,
@@ -103,18 +98,14 @@ class JsonFolderPresetsStore:
             )
             self._discard_invalid_on_save = True
             return FolderPresetsDocument(issues=(_TOO_LARGE,))
-
-        try:
-            text = self._file.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            return FolderPresetsDocument()
-        except UnicodeDecodeError as exc:
-            _LOG.warning("folder presets are not UTF-8 in %s: %s", self._file, exc)
+        if problem == "not_utf8":
+            _LOG.warning("folder presets are not UTF-8 in %s", self._file)
             self._discard_invalid_on_save = True
             return FolderPresetsDocument(issues=(_CORRUPT,))
-        except OSError as exc:
-            _LOG.warning("cannot read %s: %s", self._file, exc)
+        if problem == "unreadable":
+            _LOG.warning("cannot read %s", self._file)
             return FolderPresetsDocument(issues=(_READ_FAILED,))
+        assert text is not None
 
         try:
             raw = json.loads(text)

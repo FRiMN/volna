@@ -232,6 +232,15 @@ def test_lookup_rejects_a_truncated_png(tmp_path: Path) -> None:
     assert cache.lookup("/tmp/photo.png", _MTIME, ThumbnailSize.NORMAL) is None
 
 
+def test_a_fifo_cache_entry_does_not_block_lookup(tmp_path: Path) -> None:
+    cache = ThumbnailCache(tmp_path / "thumbnails")
+    directory = tmp_path / "thumbnails" / ThumbnailSize.NORMAL.value
+    directory.mkdir(parents=True)
+    os.mkfifo(directory / f"{thumbnail_hash(_uri())}.png")
+
+    assert cache.lookup(_uri(), _MTIME, ThumbnailSize.NORMAL) is None
+
+
 def test_lookup_prefers_a_larger_class_but_never_a_smaller_one(tmp_path: Path) -> None:
     cache = _cache_with(tmp_path, ThumbnailSize.X_LARGE, _thumbnail(_uri()))
 

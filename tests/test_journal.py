@@ -159,6 +159,22 @@ def test_a_foreign_schema_version_is_ignored(tmp_path: Path) -> None:
     assert Journal(JsonlJournalStore(paths)).events() == ()
 
 
+def test_a_fifo_journal_file_is_not_read(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+    paths.directory.mkdir(parents=True)
+    os.mkfifo(paths.file)
+
+    assert Journal(JsonlJournalStore(paths)).events() == ()
+
+
+def test_a_huge_journal_file_is_not_parsed(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+    paths.directory.mkdir(parents=True)
+    paths.file.write_bytes(b"x" * (2 * 1024 * 1024 + 1))
+
+    assert Journal(JsonlJournalStore(paths)).events() == ()
+
+
 def test_control_characters_do_not_forge_a_line(tmp_path: Path) -> None:
     journal, paths = _journal(tmp_path)
     journal.record(Level.WARNING, "launch", "имя\nс новой строки\x00", "деталь\r\n")

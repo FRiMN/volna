@@ -47,7 +47,7 @@
   </branding>
 
   <releases>
-    <release version="0.1.0-rc.1" date="2026-12-19">
+    <release version="0.1.0-rc.1" date="2026-12-20">
       <description>
         <p>First release of Volna.</p>
         <ul>

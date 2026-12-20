@@ -130,6 +130,7 @@ def test_about_action_opens_a_modal_window_with_program_info(
     from gi.repository import Gtk
 
     from volna.app_info import (
+        APP_LICENSE,
         APP_WEBSITE,
         app_version,
     )
@@ -151,7 +152,7 @@ def test_about_action_opens_a_modal_window_with_program_info(
         description = _text(about.widget, "volna-about-description")
         assert "файловый менеджер" in description
         license_text = _text(about.widget, "volna-about-license")
-        assert "MIT" in license_text
+        assert APP_LICENSE in license_text
         assert "Nikolay Volkov" in license_text
 
         links = _by_class(about.widget, "volna-about-link")

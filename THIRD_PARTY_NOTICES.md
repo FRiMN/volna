@@ -8,7 +8,7 @@ no wallpapers or other artwork are used. Each palette header names its source,
 author and licence.
 
 Most sources are MIT. The following palette is licensed under CC BY 4.0 and is
-**not** covered by the repository's MIT licence:
+**not** covered by the repository's GPL-3.0-or-later licence:
 
 ### Dream of the Red Chamber
 

@@ -21,6 +21,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 METAINFO = Path("data") / "io.github.frimn.volna.metainfo.xml"
+RELEASE_FORM = ROOT / ".github" / "ISSUE_TEMPLATE" / "release.yml"
 
 
 @pytest.fixture(scope="module")
@@ -667,3 +668,23 @@ def test_release_prepare_skips_missing_metainfo_and_accepts_explicit_version(
     result = _release(repo_dir, env, "--tag", "v0.4.0-rc.1")
     assert result.returncode != 0
     assert _head(repo_dir, env) == head_before
+
+
+def test_release_issue_form_contains_step_checklist() -> None:
+    text = RELEASE_FORM.read_text(encoding="utf-8")
+
+    assert 'title: "Задача: релиз "' in text
+    assert 'labels: ["release"]' in text
+    assert text.count("- [ ]") >= 12
+    for step in (
+        "invoke verify",
+        "invoke security",
+        "invoke release --prepare",
+        "invoke release --tag",
+        "invoke artifacts",
+        "invoke deb",
+        "OBS",
+        "Flathub",
+        "appstreamcli validate",
+    ):
+        assert step in text, step

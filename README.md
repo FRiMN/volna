@@ -81,6 +81,43 @@ SETUPTOOLS_SCM_PRETEND_VERSION=0.1.0 make install PREFIX=/usr DESTDIR="$PWD/stag
 metainfo и иконки `hicolor` размеров 16–512. Без известной версии `make install`
 завершается с ошибкой, а не ставит `0.0.0`.
 
+### Установка из OBS (deb)
+
+Пакеты для Ubuntu 24.04 LTS и Linux Mint 22+ собираются в OBS: стабильные версии
+публикуются в `home:FRiMN`, кандидаты `vX.Y.Z-rc.N` — в `home:FRiMN:testing`
+(в стабильный канал кандидаты не попадают). После установки обновления приходят
+обычным `sudo apt upgrade`.
+
+Тестовый канал (`home:FRiMN:testing`, кандидаты `vX.Y.Z-rc.N`):
+
+```bash
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://download.opensuse.org/repositories/home:/FRiMN:/testing/xUbuntu_24.04/Release.key \
+  | sudo gpg --dearmor -o /etc/apt/keyrings/obs-volna-testing.gpg
+echo "deb [signed-by=/etc/apt/keyrings/obs-volna-testing.gpg] https://download.opensuse.org/repositories/home:/FRiMN:/testing/xUbuntu_24.04/ /" \
+  | sudo tee /etc/apt/sources.list.d/obs-volna-testing.list
+sudo apt update
+sudo apt install volna
+```
+
+Стабильный канал (`home:FRiMN`; публикуется после выхода стабильной версии):
+
+```bash
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://download.opensuse.org/repositories/home:/FRiMN/xUbuntu_24.04/Release.key \
+  | sudo gpg --dearmor -o /etc/apt/keyrings/obs-volna.gpg
+echo "deb [signed-by=/etc/apt/keyrings/obs-volna.gpg] https://download.opensuse.org/repositories/home:/FRiMN/xUbuntu_24.04/ /" \
+  | sudo tee /etc/apt/sources.list.d/obs-volna.list
+sudo apt update
+sudo apt install volna
+```
+
+Для тестового канала нужен отдельный ключ и отдельный список источников, чтобы
+`apt upgrade` в стабильном канале не приносил кандидатов. Для корзины нужен `gvfs`,
+для видео-превью — `ffmpegthumbnailer` (Recommends; без них приложение работает с
+деградацией). Отдельный `.deb` можно скачать со страницы пакета OBS и поставить
+через `sudo apt install ./volna_<версия>_all.deb`.
+
 ## Запуск из исходников
 
 ```bash

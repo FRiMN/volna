@@ -678,6 +678,7 @@ def test_release_issue_form_contains_step_checklist() -> None:
     assert text.count("- [ ]") >= 12
     for step in (
         "invoke verify",
+        "invoke testing",
         "invoke security",
         "invoke release --prepare",
         "invoke release --tag",

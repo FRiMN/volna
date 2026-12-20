@@ -23,7 +23,7 @@ body:
       label: Чеклист выпуска
       description: Отмечай пункты по мере выполнения; не удаляй строки, чтобы прогресс был виден
       value: |
-        - [ ] `main` зелёный: `uv run invoke verify` и `uv run invoke static` проходят.
+        - [ ] `main` зелёный: `uv run invoke verify`, `uv run invoke static` и полный `uv run invoke testing` проходят.
         - [ ] `uv lock --check`, `uv sync --frozen`, `uv audit --locked` прогнаны, результат записан ниже.
         - [ ] `uv run invoke security` прогнан: нет merged PR без метки `security/owasp-passed` и комментария-следа; итоговый дифф проверен, след ниже обновлён на финальном `HEAD`.
         - [ ] Нет открытых блокеров релиза; рабочее дерево чистое; локальная ветка `main` совпадает с `origin/main`.

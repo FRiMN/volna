@@ -126,6 +126,16 @@ def _init_repo(
     _git(repo, env, "config", "user.signingkey", gpg_key[1])
     shutil.copy2(ROOT / "tasks.py", repo / "tasks.py")
     shutil.copy2(ROOT / "cliff.toml", repo / "cliff.toml")
+    shutil.copytree(
+        ROOT / "tasklib",
+        repo / "tasklib",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    (repo / "pyproject.toml").write_text(
+        '[project]\nname = "volna"\nversion = "0.0.0"\n',
+        encoding="utf-8",
+    )
+    (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
     if metainfo:
         (repo / "data").mkdir()
         shutil.copy2(ROOT / METAINFO, repo / METAINFO)
@@ -249,6 +259,94 @@ def test_dry_run_without_new_commits_refuses(
 
     assert _release(repo_dir, env, "--dry-run").returncode != 0
     assert _release(repo_dir, env, "--rc", "--dry-run").returncode != 0
+
+
+def test_dry_run_prints_dependency_diff_since_previous_tag(
+    repo: tuple[Path, Path, dict[str, str]],
+) -> None:
+    repo_dir, _origin, env = repo
+    _tag(repo_dir, env, "v0.1.0")
+    with (repo_dir / "pyproject.toml").open("a", encoding="utf-8") as handle:
+        handle.write("# dependency audit marker\n")
+    with (repo_dir / "uv.lock").open("a", encoding="utf-8") as handle:
+        handle.write('name = "new-release-tool"\n')
+    _commit(repo_dir, env, "build(deps): Add a release tool")
+    _commit(repo_dir, env, "feat(view): Add the icon view")
+    head_before = _head(repo_dir, env)
+    tags_before = _tags(repo_dir, env)
+    status_before = _status(repo_dir, env)
+
+    result = _release(repo_dir, env, "--rc", "--dry-run")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "pyproject.toml" in result.stdout
+    assert "uv.lock" in result.stdout
+    assert "+# dependency audit marker" in result.stdout
+    assert '+name = "new-release-tool"' in result.stdout
+    assert _head(repo_dir, env) == head_before
+    assert _tags(repo_dir, env) == tags_before
+    assert _status(repo_dir, env) == status_before
+
+
+@pytest.mark.parametrize("dependency", ["pyproject.toml", "uv.lock"])
+def test_release_refuses_dependency_changes_in_release_commit(
+    repo: tuple[Path, Path, dict[str, str]],
+    dependency: str,
+) -> None:
+    repo_dir, origin, env = repo
+    _tag(repo_dir, env, "v0.1.0")
+    _commit(repo_dir, env, "feat(view): Add the icon view")
+
+    # A commit hook is one way for a dependency file to slip into the release
+    # commit after the clean-tree check has already passed.
+    hooks = repo_dir.parent / "hooks"
+    hooks.mkdir()
+    hook = hooks / "pre-commit"
+    hook.write_text(
+        f"#!/bin/sh\nprintf '# injected\\n' >> {dependency}\ngit add {dependency}\n",
+        encoding="utf-8",
+    )
+    hook.chmod(0o755)
+    _git(repo_dir, env, "config", "core.hooksPath", str(hooks))
+
+    head_before = _head(repo_dir, env)
+    tags_before = _tags(repo_dir, env)
+    refs_before = _origin_refs(origin, env)
+
+    result = _release(repo_dir, env, "--rc")
+
+    assert result.returncode != 0
+    assert dependency in result.stdout + result.stderr
+    assert _head(repo_dir, env) == head_before
+    assert _tags(repo_dir, env) == tags_before
+    assert _origin_refs(origin, env) == refs_before
+    assert _status(repo_dir, env) == ""
+
+
+def test_dependency_change_in_earlier_commit_is_allowed(
+    repo: tuple[Path, Path, dict[str, str]],
+) -> None:
+    repo_dir, _origin, env = repo
+    _tag(repo_dir, env, "v0.1.0")
+    with (repo_dir / "uv.lock").open("a", encoding="utf-8") as handle:
+        handle.write('name = "audited-tool"\n')
+    _commit(repo_dir, env, "build(deps): Pin an audited tool")
+    _commit(repo_dir, env, "feat(view): Add the icon view")
+
+    result = _release(repo_dir, env, "--rc")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    changed = _git(
+        repo_dir,
+        env,
+        "show",
+        "--name-only",
+        "--format=",
+        "HEAD",
+    ).stdout.splitlines()
+    assert "CHANGELOG.md" in changed
+    assert "pyproject.toml" not in changed
+    assert "uv.lock" not in changed
 
 
 def test_invalid_version_and_explicit_version(
@@ -391,6 +489,8 @@ def test_release_creates_commit_signed_tag_and_pushes(
     ).stdout.splitlines()
     assert "CHANGELOG.md" in changed
     assert str(METAINFO) in changed
+    assert "pyproject.toml" not in changed
+    assert "uv.lock" not in changed
 
 
 def test_release_skips_missing_metainfo_and_accepts_explicit_version(

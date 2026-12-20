@@ -45,14 +45,30 @@ def deb(c, tag=None, output=None):
 
 
 @task
-def release(c, dry_run=False, rc=False, version=None):
-    """Подготовить релиз: версия, CHANGELOG.md, метаданные, коммит, тег, push.
+def release(
+    c,
+    dry_run=False,
+    rc=False,
+    version=None,
+    prepare=False,
+    tag=None,
+):
+    """Подготовить релизный PR, показать черновик или поставить подписанный тег.
 
     Версия считается git-cliff из conventional-коммитов; `--rc` даёт
-    кандидата `vX.Y.Z-rc.N`, без `--rc` выпускается финал. `--dry-run` только
-    печатает версию и changelog, ничего не меняя; `--version` задаёт тег явно.
+    кандидата `vX.Y.Z-rc.N`, без `--rc` — финал. `--prepare` создаёт ветку
+    `release/<tag>` с релизным коммитом (CHANGELOG.md, метаданные,
+    debian/changelog) и не ставит тег; `--dry-run` только печатает версию и
+    changelog; `--tag TAG` после merge релизного PR проверяет main и ставит
+    подписанный тег. `--version` задаёт тег явно.
     """
-    run_release(dry_run=dry_run, rc=rc, version=version)
+    run_release(
+        dry_run=dry_run,
+        rc=rc,
+        version=version,
+        prepare=prepare,
+        tag=tag,
+    )
 
 
 @task

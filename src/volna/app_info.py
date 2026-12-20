@@ -15,7 +15,7 @@ APP_DESCRIPTION = "Плотный файловый менеджер для Linux
 APP_WEBSITE = "https://github.com/FRiMN/volna"
 APP_WEBSITE_LABEL = "github.com/FRiMN/volna"
 APP_COPYRIGHT = "© 2026 Nikolay Volkov"
-APP_LICENSE = "MIT"
+APP_LICENSE = "GPL-3.0-or-later"
 
 
 def app_version() -> str:

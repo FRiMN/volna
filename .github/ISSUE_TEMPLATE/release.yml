@@ -1,0 +1,65 @@
+name: Релиз
+description: Чеклист выпуска версии и след безопасности
+title: "Задача: релиз "
+labels: ["release"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Чеклист выпуска по `RELEASING.md` §5. Отмечай пункты по мере выполнения.
+        Для кандидата используй версию `vX.Y.Z-rc.N` и флаг `--rc`, для финала — без `--rc`.
+        Полные правила: `AGENTS.md` → «Работа с issue» и `RELEASING.md`.
+  - type: input
+    id: version
+    attributes:
+      label: Версия
+      description: Тег релиза или кандидата
+      placeholder: vX.Y.Z или vX.Y.Z-rc.1
+    validations:
+      required: true
+  - type: textarea
+    id: checklist
+    attributes:
+      label: Чеклист выпуска
+      description: Отмечай пункты по мере выполнения; не удаляй строки, чтобы прогресс был виден
+      value: |
+        - [ ] `main` зелёный: `uv run invoke verify` и `uv run invoke static` проходят.
+        - [ ] `uv lock --check`, `uv sync --frozen`, `uv audit --locked` прогнаны, результат записан ниже.
+        - [ ] `uv run invoke security` прогнан: нет merged PR без метки `security/owasp-passed` и комментария-следа; итоговый дифф проверен, след ниже обновлён на финальном `HEAD`.
+        - [ ] Нет открытых блокеров релиза; рабочее дерево чистое; локальная ветка `main` совпадает с `origin/main`.
+        - [ ] `uv run invoke release --dry-run` (с `--rc` для кандидата): версия, changelog, черновик заметок и дифф `pyproject.toml`/`uv.lock` проверены.
+        - [ ] `uv run invoke release --prepare` (с `--rc` для кандидата): создана ветка `release/<tag>` с релизным коммитом, тег не поставлен.
+        - [ ] Открыт релизный PR `chore(release): <tag>`: ссылка на этот issue, черновик русских заметок, заполненное описание `<release>` в метаданных, метка `security/owasp-passed` и OWASP-комментарий-след.
+        - [ ] Релизный PR смержен; после релизного коммита в `main` нет других коммитов.
+        - [ ] `uv run invoke release --tag <tag>`: подписанный тег создан и отправлен.
+        - [ ] `uv run invoke artifacts --tag <tag>`: собраны тарбол, `SHA256SUMS` и подпись, создан черновик GitHub Release.
+        - [ ] GitHub Release: заметки отредактированы, артефакты проверены, prerelease или релиз опубликован.
+        - [ ] OBS: `uv run invoke deb --tag <tag>` собран и загружен в `home:<логин>:testing` (для rc) или `home:<логин>` (для финала); сборка прошла.
+        - [ ] OBS: пакет установлен на Ubuntu 24.04 LTS / Linux Mint 22+; приложение запускается, `volna --version` совпадает с тегом.
+        - [ ] Flathub: PR с тегом и хешем источника, сборка и запуск проверены (если применимо).
+        - [ ] `appstreamcli validate` проходит.
+        - [ ] Результат проверки записан в issue, после чего issue закрыт.
+    validations:
+      required: true
+  - type: textarea
+    id: security
+    attributes:
+      label: След безопасности
+      description: Заполняется по RELEASING.md §13 перед тегом — дата, диапазон, PR, cheat sheets, находки, вердикт
+      placeholder: |
+        **Дата проверки:** ...
+        **Диапазон:** ...
+        **PR с прошлого тега:** ...
+        **Cheat sheets:** ...
+        **Находки:** ...
+        **Вердикт:** ...
+  - type: textarea
+    id: links
+    attributes:
+      label: Ссылки и результаты каналов
+      description: Релизный PR, черновик и публикация GitHub Release, сборка и проверка OBS/Flathub
+  - type: textarea
+    id: model
+    attributes:
+      label: Модель и провайдер
+      description: Если issue подготовлен агентом — `модель / провайдер` (например, `deepseek-flash / deepseek-account`); человек может оставить пустым

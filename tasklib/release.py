@@ -3,7 +3,8 @@ import re
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
-from datetime import date
+from datetime import date, datetime
+from email.utils import format_datetime
 from pathlib import Path
 
 from invoke import Exit
@@ -51,7 +52,7 @@ def _release_root():
     return Path(result.stdout.strip())
 
 
-def _check_release_repo(root, require_remote):
+def _check_release_repo(root, require_remote, require_exact=False):
     branch = _git_release(
         root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False
     )
@@ -86,6 +87,11 @@ def _check_release_repo(root, require_remote):
     behind = _git_release(root, "rev-list", "--count", "HEAD..origin/main", check=False)
     if behind.returncode == 0 and int(behind.stdout.strip() or "0") > 0:
         _release_fail("локальная ветка main отстаёт от origin/main")
+    ahead = _git_release(root, "rev-list", "--count", "origin/main..HEAD", check=False)
+    if require_exact and ahead.returncode == 0 and int(ahead.stdout.strip() or "0") > 0:
+        _release_fail(
+            "локальная ветка main впереди origin/main: получите изменения из origin/main"
+        )
 
 
 def _last_release_tag(root):
@@ -128,6 +134,31 @@ def _tag_exists(root, tag):
     return (
         _git_release(
             root, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}", check=False
+        ).returncode
+        == 0
+    )
+
+
+def _debian_version(tag):
+    match = TAG_RE.match(tag)
+    if match is None:
+        _release_fail(f"некорректный тег: {tag}")
+    version = f"{match.group('major')}.{match.group('minor')}.{match.group('patch')}"
+    rc = match.group("rc")
+    if rc is not None:
+        version += f"~rc.{rc}"
+    return f"{version}-1"
+
+
+def _branch_exists(root, branch):
+    return (
+        _git_release(
+            root,
+            "show-ref",
+            "--verify",
+            "--quiet",
+            f"refs/heads/{branch}",
+            check=False,
         ).returncode
         == 0
     )
@@ -300,6 +331,106 @@ def _update_metainfo(text, tag, release_date):
     return text[:closing] + block + text[closing:]
 
 
+def _debian_maintainer(root):
+    control = root / "debian" / "control"
+    if control.is_file():
+        for line in control.read_text(encoding="utf-8").splitlines():
+            if line.startswith("Maintainer:"):
+                return line.split(":", 1)[1].strip()
+    changelog = root / "debian" / "changelog"
+    if changelog.is_file():
+        for line in reversed(changelog.read_text(encoding="utf-8").splitlines()):
+            if line.startswith(" -- "):
+                return line[4:].rsplit("  ", 1)[0].strip()
+    _release_fail("не удалось определить сопровождающего для debian/changelog")
+
+
+def _update_debian_changelog(root, tag):
+    path = root / "debian" / "changelog"
+    if not path.is_file():
+        return None
+    existing = path.read_text(encoding="utf-8")
+    version = _debian_version(tag)
+    first_line = existing.splitlines()[0] if existing.splitlines() else ""
+    match = re.match(r"^volna \(([^)]+)\) ([^;]+);", first_line)
+    if match is not None and match.group(1) == version:
+        return None
+    distribution = match.group(2) if match is not None else "noble"
+    maintainer = _debian_maintainer(root)
+    timestamp = format_datetime(datetime.now().astimezone())
+    entry = (
+        f"volna ({version}) {distribution}; urgency=medium\n\n"
+        "  * New upstream release.\n\n"
+        f" -- {maintainer}  {timestamp}\n"
+    )
+    return entry + ("\n" + existing if existing else "")
+
+
+def _find_release_commit(root, tag):
+    subject = f"chore(release): {tag}"
+    result = _git_release(root, "log", "--format=%H%x00%s", "HEAD")
+    release_commit = None
+    for line in result.stdout.splitlines():
+        commit, separator, title = line.partition("\x00")
+        if separator and title == subject:
+            release_commit = commit
+            break
+    if release_commit is None:
+        _release_fail(
+            f"в истории main нет релизного коммита «{subject}»: сначала влей релизный PR"
+        )
+    extra = _git_release(root, "rev-list", "--count", f"{release_commit}..HEAD")
+    count = int(extra.stdout.strip() or "0")
+    if count > 1:
+        _release_fail(
+            "после релизного коммита в main есть другие коммиты: тег не ставится"
+        )
+    if count == 1:
+        parents = _git_release(
+            root, "rev-list", "--parents", "-n", "1", "HEAD"
+        ).stdout.split()
+        if len(parents) < 3:
+            _release_fail(
+                "после релизного коммита в main есть другой коммит: тег не ставится"
+            )
+    return release_commit
+
+
+def _verify_release_tree(root, tag):
+    version = tag.removeprefix("v")
+    changelog = root / CHANGELOG
+    if not changelog.is_file():
+        _release_fail("в релизном коммите нет CHANGELOG.md")
+    if (
+        re.search(
+            rf"^## \[{re.escape(version)}\] — ",
+            changelog.read_text(encoding="utf-8"),
+            re.M,
+        )
+        is None
+    ):
+        _release_fail(f"в CHANGELOG.md нет раздела {version}")
+    metainfo_path = root / METAINFO
+    if metainfo_path.is_file():
+        try:
+            metainfo = ET.parse(metainfo_path)
+        except ET.ParseError as exc:
+            _release_fail(f"metainfo не разбирается: {exc}")
+        versions = [
+            release.get("version")
+            for release in metainfo.getroot().findall("releases/release")
+        ]
+        if version not in versions:
+            _release_fail(f'в metainfo нет записи <release version="{version}">')
+    debian_changelog = root / "debian" / "changelog"
+    if debian_changelog.is_file():
+        first_line = debian_changelog.read_text(encoding="utf-8").splitlines()[0]
+        expected = _debian_version(tag)
+        match = re.match(r"^volna \(([^)]+)\) ", first_line)
+        if match is None or match.group(1) != expected:
+            _release_fail(f"debian/changelog должен содержать версию {expected}")
+
+
 def _write_text_atomically(path, content):
     mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
     descriptor, temporary_name = tempfile.mkstemp(
@@ -316,13 +447,8 @@ def _write_text_atomically(path, content):
             temporary.unlink()
 
 
-def run_release(dry_run=False, rc=False, version=None):
-    """Подготовить релиз: версия, CHANGELOG.md, метаданные, коммит, тег, push."""
-    root = _release_root()
-    if rc and version is not None:
-        _release_fail("флаги --rc и --version взаимоисключающие")
-
-    _check_release_repo(root, require_remote=not dry_run)
+def _prepare_release(root, rc, version, dry_run):
+    _check_release_repo(root, require_remote=not dry_run, require_exact=not dry_run)
     last_tag = _last_release_tag(root)
     tag = _release_version(root, version, rc, last_tag)
     if _tag_exists(root, tag):
@@ -352,6 +478,11 @@ def run_release(dry_run=False, rc=False, version=None):
         print(preview)
         return
 
+    branch = f"release/{tag}"
+    if _branch_exists(root, branch):
+        _release_fail(
+            f"ветка {branch} уже существует: удалите её или соберите релиз заново"
+        )
     previous_head = _git_release(root, "rev-parse", "HEAD").stdout.strip()
     release_date = date.today().isoformat()
     metainfo_text = None
@@ -372,28 +503,75 @@ def run_release(dry_run=False, rc=False, version=None):
         )
     else:
         new_changelog = rendered
-    _write_text_atomically(changelog_path, new_changelog)
-    if metainfo_text is not None:
-        _write_text_atomically(metainfo_path, metainfo_text)
+    debian_changelog = _update_debian_changelog(root, tag)
 
-    files = [CHANGELOG]
-    if metainfo_text is not None:
-        files.append(str(METAINFO))
-    _git_release(root, "add", *files)
-    staged_dependencies = _changed_dependency_files(root, "--cached")
-    if staged_dependencies:
-        _reject_dependency_changes(staged_dependencies)
-    if _git_release(root, "diff", "--cached", "--quiet", check=False).returncode == 0:
-        _release_fail("нет изменений для релизного коммита")
+    _git_release(root, "switch", "-c", branch)
+    try:
+        _write_text_atomically(changelog_path, new_changelog)
+        if metainfo_text is not None:
+            _write_text_atomically(metainfo_path, metainfo_text)
+        files = [CHANGELOG]
+        if metainfo_text is not None:
+            files.append(str(METAINFO))
+        if debian_changelog is not None:
+            _write_text_atomically(root / "debian" / "changelog", debian_changelog)
+            files.append("debian/changelog")
+        _git_release(root, "add", *files)
+        staged_dependencies = _changed_dependency_files(root, "--cached")
+        if staged_dependencies:
+            _reject_dependency_changes(staged_dependencies)
+        if (
+            _git_release(root, "diff", "--cached", "--quiet", check=False).returncode
+            == 0
+        ):
+            _release_fail("нет изменений для релизного коммита")
 
-    _git_release(root, "commit", "-m", f"chore(release): {tag}")
-    committed_dependencies = _changed_dependency_files(root, previous_head, "HEAD")
-    if committed_dependencies:
-        # A commit hook can stage dependency files after the clean-tree check;
-        # drop the release commit so nothing is tagged or pushed.
-        _git_release(root, "reset", "--hard", previous_head)
-        _reject_dependency_changes(committed_dependencies)
+        _git_release(root, "commit", "-m", f"chore(release): {tag}")
+        committed_dependencies = _changed_dependency_files(root, previous_head, "HEAD")
+        if committed_dependencies:
+            _reject_dependency_changes(committed_dependencies)
+    except Exception:
+        # A failed prepare must leave main and its tree as they were.
+        _git_release(root, "reset", "--hard", previous_head, check=False)
+        _git_release(root, "switch", "main", check=False)
+        _git_release(root, "branch", "-D", branch, check=False)
+        raise
     commit = _git_release(root, "rev-parse", "HEAD").stdout.strip()
+    print(f"Релизный коммит подготовлен: ветка {branch}, коммит {commit}")
+    print(
+        f"Дальше: git push -u origin {branch}, PR «chore(release): {tag}» "
+        f"и после merge — uv run invoke release --tag {tag}"
+    )
+
+
+def _tag_release(root, tag):
+    if not TAG_RE.match(tag):
+        _release_fail("некорректная версия: ожидается vX.Y.Z или vX.Y.Z-rc.N")
+    _check_release_repo(root, require_remote=True, require_exact=True)
+    if _tag_exists(root, tag):
+        _release_fail(f"тег {tag} уже существует: тег не переиспользуется")
+    commit = _find_release_commit(root, tag)
+    _verify_release_tree(root, tag)
     _git_release(root, "tag", "-s", "-m", f"Release {tag}", tag)
-    _git_release(root, "push", "--atomic", "origin", "main", tag)
-    print(f"Релиз {tag} создан и отправлен: коммит {commit}, тег {tag}")
+    _git_release(root, "push", "origin", f"refs/tags/{tag}")
+    print(f"Тег {tag} создан и отправлен: коммит {commit}")
+
+
+def run_release(dry_run=False, rc=False, version=None, prepare=False, tag=None):
+    """Подготовить релизный PR, показать черновик или поставить подписанный тег."""
+    if tag is not None:
+        if dry_run or prepare or rc or version is not None:
+            _release_fail(
+                "--tag не сочетается с --dry-run, --prepare, --rc и --version"
+            )
+        root = _release_root()
+        _tag_release(root, tag)
+        return
+    if prepare and dry_run:
+        _release_fail("флаги --prepare и --dry-run взаимоисключающие")
+    if not prepare and not dry_run:
+        _release_fail("укажите --prepare, --dry-run или --tag TAG")
+    if rc and version is not None:
+        _release_fail("флаги --rc и --version взаимоисключающие")
+    root = _release_root()
+    _prepare_release(root, rc, version, dry_run)

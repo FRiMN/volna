@@ -1,9 +1,10 @@
-"""Release task: version from commits, changelog, signed tag and push.
+"""Release task: release PR commit, changelog, signed tag and push.
 
 These are system tests on temporary git repositories (issue #111). They run
 the real ``invoke release`` task as a subprocess against a local bare origin
 and a throwaway GPG key, so the observable result is the repository state:
-commits, tags, CHANGELOG.md, metainfo and what reached origin.
+release branches, commits, tags, CHANGELOG.md, metainfo, debian/changelog and
+what reached origin.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 METAINFO = Path("data") / "io.github.frimn.volna.metainfo.xml"
+RELEASE_FORM = ROOT / ".github" / "ISSUE_TEMPLATE" / "release.yml"
 
 
 @pytest.fixture(scope="module")
@@ -139,6 +141,7 @@ def _init_repo(
     if metainfo:
         (repo / "data").mkdir()
         shutil.copy2(ROOT / METAINFO, repo / METAINFO)
+    shutil.copytree(ROOT / "debian", repo / "debian")
     _git(repo, env, "remote", "add", "origin", str(origin))
 
     return repo, origin, env
@@ -171,6 +174,30 @@ def _release(
     *args: str,
 ) -> subprocess.CompletedProcess[str]:
     return _run([sys.executable, "-m", "invoke", "release", *args], repo, env)
+
+
+def _prepare_and_merge(
+    repo: Path,
+    env: dict[str, str],
+    branch: str,
+    *,
+    merge_commit: bool = False,
+) -> None:
+    _git(repo, env, "switch", "main")
+    if merge_commit:
+        _git(
+            repo,
+            env,
+            "merge",
+            "--no-ff",
+            "-q",
+            "-m",
+            f"Merge pull request #1 from test/{branch}",
+            branch,
+        )
+    else:
+        _git(repo, env, "merge", "--ff-only", "-q", branch)
+    _git(repo, env, "push", "-q", "origin", "main")
 
 
 def _head(repo: Path, env: dict[str, str]) -> str:
@@ -313,7 +340,7 @@ def test_release_refuses_dependency_changes_in_release_commit(
     tags_before = _tags(repo_dir, env)
     refs_before = _origin_refs(origin, env)
 
-    result = _release(repo_dir, env, "--rc")
+    result = _release(repo_dir, env, "--prepare", "--rc")
 
     assert result.returncode != 0
     assert dependency in result.stdout + result.stderr
@@ -321,6 +348,10 @@ def test_release_refuses_dependency_changes_in_release_commit(
     assert _tags(repo_dir, env) == tags_before
     assert _origin_refs(origin, env) == refs_before
     assert _status(repo_dir, env) == ""
+    assert (
+        _git(repo_dir, env, "symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
+        == "main"
+    )
 
 
 def test_dependency_change_in_earlier_commit_is_allowed(
@@ -333,7 +364,7 @@ def test_dependency_change_in_earlier_commit_is_allowed(
     _commit(repo_dir, env, "build(deps): Pin an audited tool")
     _commit(repo_dir, env, "feat(view): Add the icon view")
 
-    result = _release(repo_dir, env, "--rc")
+    result = _release(repo_dir, env, "--prepare", "--rc")
 
     assert result.returncode == 0, result.stdout + result.stderr
     changed = _git(
@@ -345,8 +376,14 @@ def test_dependency_change_in_earlier_commit_is_allowed(
         "HEAD",
     ).stdout.splitlines()
     assert "CHANGELOG.md" in changed
+    assert "debian/changelog" in changed
     assert "pyproject.toml" not in changed
     assert "uv.lock" not in changed
+    assert (
+        (repo_dir / "debian" / "changelog")
+        .read_text(encoding="utf-8")
+        .startswith("volna (0.2.0~rc.1-1) noble;")
+    )
 
 
 def test_invalid_version_and_explicit_version(
@@ -415,7 +452,7 @@ def test_dirty_tree_wrong_branch_and_behind_origin_refuse(
     assert _status(repo_dir, env) == ""
 
 
-def test_release_creates_commit_signed_tag_and_pushes(
+def test_release_prepare_creates_branch_and_tag_is_set_after_merge(
     repo: tuple[Path, Path, dict[str, str]],
 ) -> None:
     repo_dir, origin, env = repo
@@ -424,44 +461,74 @@ def test_release_creates_commit_signed_tag_and_pushes(
     _commit(repo_dir, env, "feat(view): Add the icon view")
 
     before = _head(repo_dir, env)
-    result = _release(repo_dir, env, "--rc")
+    refs_before = _origin_refs(origin, env)
+    result = _release(repo_dir, env, "--prepare", "--rc")
     assert result.returncode == 0, result.stdout + result.stderr
+    branch = "release/v0.2.0-rc.1"
+    assert (
+        _git(repo_dir, env, "symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
+        == branch
+    )
     head = _head(repo_dir, env)
     assert _git(repo_dir, env, "rev-parse", f"{head}~1").stdout.strip() == before
     assert _git(repo_dir, env, "log", "-1", "--format=%s").stdout.strip() == (
         "chore(release): v0.2.0-rc.1"
     )
     assert _status(repo_dir, env) == ""
+    assert _tags(repo_dir, env) == ["v0.1.0"]
+    assert _origin_refs(origin, env) == refs_before
+    changed = _git(repo_dir, env, "show", "--name-only", "--format=", "HEAD").stdout
+    assert {"CHANGELOG.md", str(METAINFO), "debian/changelog"} <= set(
+        changed.splitlines()
+    )
+    assert "pyproject.toml" not in changed.splitlines()
+    assert "uv.lock" not in changed.splitlines()
+    changelog = (repo_dir / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "Add the icon view" in _section(changelog, "0.2.0-rc.1")
+    assert (
+        (repo_dir / "debian" / "changelog")
+        .read_text(encoding="utf-8")
+        .startswith("volna (0.2.0~rc.1-1) noble;")
+    )
+
+    _prepare_and_merge(repo_dir, env, branch)
+    result = _release(repo_dir, env, "--tag", "v0.2.0-rc.1")
+    assert result.returncode == 0, result.stdout + result.stderr
     assert _tags(repo_dir, env) == ["v0.1.0", "v0.2.0-rc.1"]
     assert _run(["git", "verify-tag", "v0.2.0-rc.1"], repo_dir, env).returncode == 0
     assert _git(repo_dir, env, "cat-file", "-t", "v0.2.0-rc.1").stdout.strip() == "tag"
-    changelog = (repo_dir / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "Add the icon view" in _section(changelog, "0.2.0-rc.1")
     assert _origin_refs(origin, env).count("\trefs/tags/v0.2.0-rc.1\n") == 1
     assert _origin_refs(origin, env).count("\trefs/heads/main\n") == 1
 
     _commit(repo_dir, env, "fix(view): Keep the view after rename")
     before = _head(repo_dir, env)
-    result = _release(repo_dir, env, "--rc")
+    result = _release(repo_dir, env, "--prepare", "--rc")
     assert result.returncode == 0, result.stdout + result.stderr
-    head = _head(repo_dir, env)
-    assert _git(repo_dir, env, "rev-parse", f"{head}~1").stdout.strip() == before
+    branch = "release/v0.2.0-rc.2"
+    assert _git(repo_dir, env, "rev-parse", "HEAD~1").stdout.strip() == before
     assert _git(repo_dir, env, "log", "-1", "--format=%s").stdout.strip() == (
         "chore(release): v0.2.0-rc.2"
     )
+    assert _tags(repo_dir, env) == ["v0.1.0", "v0.2.0-rc.1"]
+    _prepare_and_merge(repo_dir, env, branch)
+    result = _release(repo_dir, env, "--tag", "v0.2.0-rc.2")
+    assert result.returncode == 0, result.stdout + result.stderr
     changelog = (repo_dir / "CHANGELOG.md").read_text(encoding="utf-8")
     assert "Keep the view after rename" in _section(changelog, "0.2.0-rc.2")
     assert "Add the icon view" in _section(changelog, "0.2.0-rc.1")
 
     _commit(repo_dir, env, "fix(view): Final polish")
     before = _head(repo_dir, env)
-    result = _release(repo_dir, env)
+    result = _release(repo_dir, env, "--prepare")
     assert result.returncode == 0, result.stdout + result.stderr
-    head = _head(repo_dir, env)
-    assert _git(repo_dir, env, "rev-parse", f"{head}~1").stdout.strip() == before
+    branch = "release/v0.2.0"
+    assert _git(repo_dir, env, "rev-parse", "HEAD~1").stdout.strip() == before
     assert _git(repo_dir, env, "log", "-1", "--format=%s").stdout.strip() == (
         "chore(release): v0.2.0"
     )
+    _prepare_and_merge(repo_dir, env, branch)
+    result = _release(repo_dir, env, "--tag", "v0.2.0")
+    assert result.returncode == 0, result.stdout + result.stderr
     assert _status(repo_dir, env) == ""
     assert _run(["git", "verify-tag", "v0.2.0"], repo_dir, env).returncode == 0
     changelog = (repo_dir / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -478,6 +545,11 @@ def test_release_creates_commit_signed_tag_and_pushes(
     assert versions[:3] == ["0.2.0", "0.2.0-rc.2", "0.2.0-rc.1"]
     first_release = metainfo.findall("releases/release")[0]
     assert first_release.find("description") is not None
+    assert (
+        (repo_dir / "debian" / "changelog")
+        .read_text(encoding="utf-8")
+        .startswith("volna (0.2.0-1) noble;")
+    )
 
     changed = _git(
         repo_dir,
@@ -489,30 +561,130 @@ def test_release_creates_commit_signed_tag_and_pushes(
     ).stdout.splitlines()
     assert "CHANGELOG.md" in changed
     assert str(METAINFO) in changed
+    assert "debian/changelog" in changed
     assert "pyproject.toml" not in changed
     assert "uv.lock" not in changed
 
 
-def test_release_skips_missing_metainfo_and_accepts_explicit_version(
+def test_tag_accepts_a_github_merge_commit(
+    repo: tuple[Path, Path, dict[str, str]],
+) -> None:
+    repo_dir, _origin, env = repo
+    _git(repo_dir, env, "tag", "v0.1.0")
+    _git(repo_dir, env, "push", "-q", "origin", "v0.1.0")
+    _commit(repo_dir, env, "feat(view): Add the icon view")
+    assert _release(repo_dir, env, "--prepare", "--rc").returncode == 0
+    _prepare_and_merge(repo_dir, env, "release/v0.2.0-rc.1", merge_commit=True)
+
+    result = _release(repo_dir, env, "--tag", "v0.2.0-rc.1")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _run(["git", "verify-tag", "v0.2.0-rc.1"], repo_dir, env).returncode == 0
+
+
+def test_tag_refuses_commits_after_release_merge(
+    repo: tuple[Path, Path, dict[str, str]],
+) -> None:
+    repo_dir, _origin, env = repo
+    _git(repo_dir, env, "tag", "v0.1.0")
+    _git(repo_dir, env, "push", "-q", "origin", "v0.1.0")
+    _commit(repo_dir, env, "feat(view): Add the icon view")
+    assert _release(repo_dir, env, "--prepare", "--rc").returncode == 0
+    _prepare_and_merge(repo_dir, env, "release/v0.2.0-rc.1")
+    _commit(repo_dir, env, "fix(view): Post-release fix")
+    head_before = _head(repo_dir, env)
+    tags_before = _tags(repo_dir, env)
+
+    result = _release(repo_dir, env, "--tag", "v0.2.0-rc.1")
+
+    assert result.returncode != 0
+    assert "после релизного коммита" in result.stdout + result.stderr
+    assert _head(repo_dir, env) == head_before
+    assert _tags(repo_dir, env) == tags_before
+
+
+def test_release_requires_explicit_mode(
+    repo: tuple[Path, Path, dict[str, str]],
+) -> None:
+    repo_dir, _origin, env = repo
+    head_before = _head(repo_dir, env)
+
+    result = _release(repo_dir, env)
+
+    assert result.returncode != 0
+    assert "--prepare" in result.stdout + result.stderr
+    assert _head(repo_dir, env) == head_before
+
+
+def test_tag_without_release_commit_refuses(
+    repo: tuple[Path, Path, dict[str, str]],
+) -> None:
+    repo_dir, _origin, env = repo
+    head_before = _head(repo_dir, env)
+    tags_before = _tags(repo_dir, env)
+
+    result = _release(repo_dir, env, "--tag", "v0.1.0")
+
+    assert result.returncode != 0
+    assert "релизного коммита" in result.stdout + result.stderr
+    assert _head(repo_dir, env) == head_before
+    assert _tags(repo_dir, env) == tags_before
+
+
+def test_release_prepare_skips_missing_metainfo_and_accepts_explicit_version(
     tmp_path: Path,
     gpg_key: tuple[str, str],
 ) -> None:
     repo_dir, origin, env = _init_repo(tmp_path, gpg_key, metainfo=False)
     _commit(repo_dir, env, "feat(core): Initial listing")
+    refs_before = _origin_refs(origin, env)
 
-    result = _release(repo_dir, env, "--version", "v0.4.0-rc.1")
+    result = _release(repo_dir, env, "--prepare", "--version", "v0.4.0-rc.1")
     assert result.returncode == 0, result.stdout + result.stderr
+    branch = "release/v0.4.0-rc.1"
+    assert (
+        _git(repo_dir, env, "symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
+        == branch
+    )
     assert _git(repo_dir, env, "log", "-1", "--format=%s").stdout.strip() == (
         "chore(release): v0.4.0-rc.1"
     )
-    assert "v0.4.0-rc.1" in _tags(repo_dir, env)
+    assert _tags(repo_dir, env) == []
+    assert _origin_refs(origin, env) == refs_before
     changed = _git(repo_dir, env, "show", "--name-only", "--format=", "HEAD").stdout
-    assert changed.splitlines() == ["CHANGELOG.md"]
+    assert set(changed.splitlines()) == {"CHANGELOG.md", "debian/changelog"}
     assert "Initial listing" in (repo_dir / "CHANGELOG.md").read_text(encoding="utf-8")
+
+    _prepare_and_merge(repo_dir, env, branch)
+    result = _release(repo_dir, env, "--tag", "v0.4.0-rc.1")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "v0.4.0-rc.1" in _tags(repo_dir, env)
     assert _origin_refs(origin, env).count("\trefs/tags/v0.4.0-rc.1\n") == 1
 
     # An already existing tag must never be reused or moved.
     head_before = _head(repo_dir, env)
-    result = _release(repo_dir, env, "--version", "v0.4.0-rc.1")
+    result = _release(repo_dir, env, "--prepare", "--version", "v0.4.0-rc.1")
+    assert result.returncode != 0
+    result = _release(repo_dir, env, "--tag", "v0.4.0-rc.1")
     assert result.returncode != 0
     assert _head(repo_dir, env) == head_before
+
+
+def test_release_issue_form_contains_step_checklist() -> None:
+    text = RELEASE_FORM.read_text(encoding="utf-8")
+
+    assert 'title: "Задача: релиз "' in text
+    assert 'labels: ["release"]' in text
+    assert text.count("- [ ]") >= 12
+    for step in (
+        "invoke verify",
+        "invoke security",
+        "invoke release --prepare",
+        "invoke release --tag",
+        "invoke artifacts",
+        "invoke deb",
+        "OBS",
+        "Flathub",
+        "appstreamcli validate",
+    ):
+        assert step in text, step

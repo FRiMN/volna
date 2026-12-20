@@ -21,20 +21,9 @@ from .artifacts import (
     _verify_tag,
     _write_archive,
 )
-from .release import TAG_RE, _release_fail, _release_root
+from .release import _debian_version, _release_fail, _release_root
 
 DEFAULT_OUTPUT = Path("dist") / "debian"
-
-
-def _debian_version(tag):
-    match = TAG_RE.match(tag)
-    if match is None:
-        _release_fail(f"некорректный тег: {tag}")
-    version = f"{match.group('major')}.{match.group('minor')}.{match.group('patch')}"
-    rc = match.group("rc")
-    if rc is not None:
-        version += f"~rc.{rc}"
-    return f"{version}-1"
 
 
 def _upstream_version(debian_version):

@@ -1,6 +1,7 @@
 from invoke import task
 
 from tasklib.artifacts import run_artifacts
+from tasklib.deb import run_deb
 from tasklib.models import run_models
 from tasklib.release import run_release
 from tasklib.security import run_security
@@ -28,6 +29,19 @@ def artifacts(c, tag=None, dry_run=False):
     подписывает артефакты локально, не обращаясь к `gh`.
     """
     run_artifacts(tag=tag, dry_run=dry_run)
+
+
+@task
+def deb(c, tag=None, output=None):
+    """Собрать Debian-исходник (.dsc) из подписанного тега для OBS.
+
+    Тег `--tag vX.Y.Z` или `vX.Y.Z-rc.N` (можно не передавать — берётся
+    последний релизный тег). Исходники берутся из тега, `debian/` — из чистого
+    рабочего дерева; версия из `debian/changelog` сверяется с тегом. Готовые
+    `.dsc`, `orig.tar.gz` и `debian.tar.gz` кладутся в `dist/debian/` (или в
+    `--output DIR`).
+    """
+    run_deb(tag=tag, output=output)
 
 
 @task

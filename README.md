@@ -43,12 +43,45 @@
 
 ## Требования
 
-Linux (X11 или Wayland), GTK ≥ 4.12, Python ≥ 3.11, [`uv`](https://docs.astral.sh/uv/). Для корзины нужен GVfs (`trash:///`); на десктопах GNOME и KDE он есть, в Flatpak доступ к корзине зависит от разрешений.
+Linux (X11 или Wayland), GTK ≥ 4.12, Python ≥ 3.11. Для запуска из исходников нужен [`uv`](https://docs.astral.sh/uv/); для установки из архива — `make` и системный Python с PyGObject. Для корзины нужен GVfs (`trash:///`); на десктопах GNOME и KDE он есть, в Flatpak доступ к корзине зависит от разрешений.
 
 GTK 4.12 — минимум, проверяемый при запуске ([решение](design/decisions/platform/gtk-floor.md)). Debian 12 (GTK 4.8) и
 Ubuntu 22.04 (GTK 4.6) не поддерживаются; Ubuntu 22.04 — ещё и по Python 3.10.
 
-## Установка и запуск
+## Установка
+
+Из sdist релиза (в нём уже есть сгенерированный `src/volna/_version.py`) или из
+архива с явно заданной версией:
+
+```bash
+make install                                      # PREFIX=/usr/local
+sudo make install PREFIX=/usr                     # в систему
+make install PREFIX=/usr DESTDIR="$PWD/stage"     # упаковщику: в staging-корень
+```
+
+Установка не требует `uv` и не обращается к сети; нужны `make` и системный
+Python ≥ 3.11 с PyGObject из дистрибутива. Параметры:
+
+| Переменная | По умолчанию | Назначение |
+|---|---|---|
+| `PREFIX` | `/usr/local` | префикс установки |
+| `DESTDIR` | пусто | staging-корень упаковщика; всё пишется под `$(DESTDIR)$(PREFIX)` |
+| `PYTHON` | `/usr/bin/python3` | системный Python для установки и shebang `volna` |
+| `PYLIBDIR` | `$(PREFIX)/lib/python3/dist-packages` | каталог Python-пакета |
+| `VERSION` | из `SETUPTOOLS_SCM_PRETEND_VERSION` или `src/volna/_version.py` | версия для `volna --version` и метаданных |
+
+В архиве без `.git`, где нет `_version.py` (например, `git archive`), версия
+задаётся явно:
+
+```bash
+SETUPTOOLS_SCM_PRETEND_VERSION=0.1.0 make install PREFIX=/usr DESTDIR="$PWD/stage"
+```
+
+Устанавливаются Python-пакет с иконками интерфейса, команда `volna`, `.desktop`,
+metainfo и иконки `hicolor` размеров 16–512. Без известной версии `make install`
+завершается с ошибкой, а не ставит `0.0.0`.
+
+## Запуск из исходников
 
 ```bash
 uv sync
@@ -134,6 +167,7 @@ uv run invoke hooks
 | `src/volna/views/` | GTK-режимы «Подробности»/«Столбцы»/«Значки», заголовки групп и форматирование значений |
 | `src/volna/history/model.py`, `naming.py`, `filetypes.py`, `geometry.py`, `size.py`, `glyph.py` | история навигации, имена и иконки, тип файла по имени, хит-тест краёв окна, масштаб интерфейса, локальные SVG-глифы и иконки типов из темы |
 | `src/volna/files_panel.py`, `tree.py` | раздел «Файлы»: дерево каталогов на `Gtk.TreeListModel` и чтение подкаталогов без GTK |
+| `Makefile` | install-интерфейс для упаковщиков: `PREFIX`, `DESTDIR`, системный Python |
 | `tests/` | системные и юнит-тесты |
 | `design/` | дизайн: макеты, спека, референсы |
 | `reference/` | исходные скриншоты Dolphin, предоставленные пользователем |

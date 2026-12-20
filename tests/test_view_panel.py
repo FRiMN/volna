@@ -373,7 +373,7 @@ def test_zoom_requires_the_capability(panel) -> None:
 # -- feature decomposition ---------------------------------------------------
 
 
-def test_setting_features_are_separate_classes_and_modules() -> None:
+def test_setting_features_are_separate_classes_and_modules(gtk_display) -> None:
     from volna.view_panel.settings import SETTING_FEATURES
     from volna.view_panel.settings.base import SettingFeature, SettingsSection
 

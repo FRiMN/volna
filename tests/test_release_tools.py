@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import tarfile
 import tomllib
 from pathlib import Path
 
@@ -104,6 +105,15 @@ def test_build_runs_offline_from_the_synced_environment(tmp_path: Path) -> None:
     sdists = list(tmp_path.glob("volna-*.tar.gz"))
     assert wheels
     assert sdists
+    with tarfile.open(sdists[0]) as archive:
+        names = archive.getnames()
+    for suffix in (
+        "/Makefile",
+        "/src/volna/_version.py",
+        "/data/io.github.frimn.volna.desktop",
+        "/data/io.github.frimn.volna.metainfo.xml",
+    ):
+        assert any(name.endswith(suffix) for name in names), suffix
 
     from_sdist = tmp_path / "from-sdist"
     from_sdist.mkdir()

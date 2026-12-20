@@ -237,6 +237,10 @@ sudo apt install volna
   `debian/source/format` и `.dsc`. `debian/rules` вызывает install-интерфейс
   `PREFIX`/`DESTDIR`; `Build-Depends` — только упаковочные инструменты, без
   загрузки Python-сборщиков с PyPI. OBS собирает в чистом chroot Ubuntu 24.04.
+  `uv run invoke deb [--tag TAG]` собирает этот исходник локально в
+  `dist/debian/`: исходники берёт из подписанного тега, `debian/` — из чистого
+  рабочего дерева, версию `debian/changelog` сверяет с тегом
+  (`vX.Y.Z` → `X.Y.Z-1`, `vX.Y.Z-rc.N` → `X.Y.Z~rc.N-1`).
 - **Обновление канала:** исходники в OBS обновляются явно при выпуске (через `osc`
   или веб) тем же тегом; автоматический приём с GitHub-тега возможен через отдельную
   интеграцию/source service, но пока не настроен и не считается готовым.
@@ -339,6 +343,10 @@ sudo apt install volna
   `SHA256SUMS.sig` и создание/обновление draft GitHub Release через `gh`
   (для rc — prerelease). `--dry-run` пропускает публикацию. Тег можно не
   указывать — берётся последний релизный тег.
+- `invoke deb [--tag TAG] [--output DIR]` — сборка Debian-исходника для OBS:
+  `volna_X.Y.Z.orig.tar.gz` из подписанного тега, `debian/` из рабочего дерева,
+  `*.dsc` и `*.debian.tar.gz` через `dpkg-source -b`; версия должна совпадать с
+  тегом.
 - build-backend и инструмент выпуска (`hatchling`, `hatch-vcs`,
   `git-cliff==2.14.2`) объявлены в dev-группе `pyproject.toml`, заперты в
   `uv.lock` с хешами и покрыты `uv audit` (§13, #120). Сборка идёт из

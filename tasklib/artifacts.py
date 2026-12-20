@@ -112,9 +112,9 @@ def _gzip_file(source, destination):
         shutil.copyfileobj(src, gz, length=1024 * 1024)
 
 
-def _write_archive(root, tag, destination):
-    version = tag.removeprefix("v")
-    top = f"volna-{version}"
+def _write_archive(root, tag, destination, *, top=None, exclude=()):
+    if top is None:
+        top = f"volna-{tag.removeprefix('v')}"
     epoch = _tag_epoch(root, tag)
     c_locale = os.environ.copy()
     c_locale["LC_ALL"] = "C"
@@ -153,6 +153,12 @@ def _write_archive(root, tag, destination):
                 env=c_locale,
             )
             _normalize_modes(staging / top)
+            for name in exclude:
+                path = staging / top / name
+                if path.is_symlink() or path.is_file():
+                    path.unlink()
+                elif path.is_dir():
+                    shutil.rmtree(path)
             normalized_tar = temp_path / "source.tar"
             _run(
                 [

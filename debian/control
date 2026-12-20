@@ -1,0 +1,25 @@
+Source: volna
+Section: utils
+Priority: optional
+Maintainer: Nikolay Volkov <freezemandix@ya.ru>
+Build-Depends: debhelper-compat (= 13), dpkg-dev, make
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+Homepage: https://github.com/FRiMN/volna
+Vcs-Git: https://github.com/FRiMN/volna.git
+Vcs-Browser: https://github.com/FRiMN/volna
+
+Package: volna
+Architecture: all
+Depends: python3 (>= 3.11),
+         python3-gi,
+         gir1.2-gtk-4.0 (>= 4.12),
+         gir1.2-graphene-1.0,
+         ${misc:Depends}
+Recommends: gvfs,
+            ffmpegthumbnailer
+Description: dense GTK file manager for the Linux desktop
+ Volna is a compact file manager for the Linux desktop built with GTK 4
+ and Python. It combines an IDE-like layout with familiar file manager
+ panels: details, columns, and icon views; tabs, bookmarks, places, and
+ devices; file operations, previews, and a trash can.

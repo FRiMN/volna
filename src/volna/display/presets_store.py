@@ -13,12 +13,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from ..smallfile import read_small_text
 from .files import preserve_invalid, write_atomically
 from .presets import MAX_NAME_LENGTH, Preset, PresetError, clean_name
 from .settings import ViewSettings
 from .store import SettingsPaths
 
 SCHEMA_VERSION = 2
+MAX_DOCUMENT_BYTES = 1 << 20
 PRESETS_FILE_NAME = "presets.json"
 
 _LOG = logging.getLogger("volna.display.presets_store")
@@ -27,6 +29,8 @@ _READ_FAILED = "Не удалось прочитать пресеты, испо�
 _CORRUPT = "Файл пресетов повреждён, пользовательские пресеты не загружены"
 _SKIPPED = "Часть пресетов повреждена и пропущена"
 _NEWER = "Пресеты созданы более новой версией, изменения не сохраняются"
+_NOT_A_FILE = "Пресеты не прочитаны: это не обычный файл"
+_TOO_LARGE = "Файл пресетов слишком большой и не прочитан"
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,17 +72,25 @@ class JsonPresetStore:
         self._read_only = False
 
     def load(self) -> PresetDocument:
-        try:
-            text = self._file.read_text(encoding="utf-8")
-        except FileNotFoundError:
+        text, problem = read_small_text(self._file, MAX_DOCUMENT_BYTES)
+        if problem == "missing":
             return PresetDocument()
-        except UnicodeDecodeError as exc:
-            _LOG.warning("presets are not UTF-8 in %s: %s", self._file, exc)
+        if problem == "not_regular":
+            _LOG.warning("presets are not a regular file: %s", self._file)
+            self._discard_invalid_on_save = True
+            return PresetDocument(issues=(_NOT_A_FILE,))
+        if problem == "too_large":
+            _LOG.warning("presets exceed %s bytes: %s", MAX_DOCUMENT_BYTES, self._file)
+            self._discard_invalid_on_save = True
+            return PresetDocument(issues=(_TOO_LARGE,))
+        if problem == "not_utf8":
+            _LOG.warning("presets are not UTF-8 in %s", self._file)
             self._discard_invalid_on_save = True
             return PresetDocument(issues=(_CORRUPT,))
-        except OSError as exc:
-            _LOG.warning("cannot read %s: %s", self._file, exc)
+        if problem == "unreadable":
+            _LOG.warning("cannot read %s", self._file)
             return PresetDocument(issues=(_READ_FAILED,))
+        assert text is not None
 
         try:
             raw = json.loads(text)

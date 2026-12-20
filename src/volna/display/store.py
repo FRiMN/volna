@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from ..smallfile import read_small_text
 from .column_widths import ColumnWidths
 from .files import preserve_invalid, write_atomically
 from .panels import PanelState
@@ -40,12 +41,15 @@ from .settings import (
 from .window_geometry import WindowGeometry
 
 SCHEMA_VERSION = 2
+MAX_DOCUMENT_BYTES = 1 << 20
 
 _LOG = logging.getLogger("volna.display.store")
 
 _READ_FAILED = "Не удалось прочитать настройки, используются значения по умолчанию"
 _CORRUPT = "Файл настроек повреждён, используются значения по умолчанию"
 _NEWER = "Настройки созданы более новой версией, используются значения по умолчанию"
+_NOT_A_FILE = "Настройки не прочитаны: это не обычный файл"
+_TOO_LARGE = "Файл настроек слишком большой и не прочитан"
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,17 +223,27 @@ class JsonViewSettingsStore:
         self._read_only = False
 
     def load(self) -> SettingsDocument:
-        try:
-            text = self._paths.file.read_text(encoding="utf-8")
-        except FileNotFoundError:
+        text, problem = read_small_text(self._paths.file, MAX_DOCUMENT_BYTES)
+        if problem == "missing":
             return SettingsDocument()
-        except UnicodeDecodeError as exc:
-            _LOG.warning("settings are not UTF-8 in %s: %s", self._paths.file, exc)
+        if problem == "not_regular":
+            _LOG.warning("settings are not a regular file: %s", self._paths.file)
+            self._discard_invalid_on_save = True
+            return SettingsDocument(issues=(_NOT_A_FILE,))
+        if problem == "too_large":
+            _LOG.warning(
+                "settings exceed %s bytes: %s", MAX_DOCUMENT_BYTES, self._paths.file
+            )
+            self._discard_invalid_on_save = True
+            return SettingsDocument(issues=(_TOO_LARGE,))
+        if problem == "not_utf8":
+            _LOG.warning("settings are not UTF-8 in %s", self._paths.file)
             self._discard_invalid_on_save = True
             return SettingsDocument(issues=(_CORRUPT,))
-        except OSError as exc:
-            _LOG.warning("cannot read %s: %s", self._paths.file, exc)
+        if problem == "unreadable":
+            _LOG.warning("cannot read %s", self._paths.file)
             return SettingsDocument(issues=(_READ_FAILED,))
+        assert text is not None
 
         try:
             raw = json.loads(text)

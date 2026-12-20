@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from ..smallfile import read_small_text
 from ..text import one_line
 from .model import Event, JournalStore, Level
 
@@ -27,6 +28,9 @@ _LOG = logging.getLogger("volna.journal")
 
 #: Rotate before the file grows past this size; two files bound the history.
 FILE_LIMIT = 1024 * 1024
+#: Read cap for one journal file: the rotated backup plus a slightly larger
+#: record in flight, never an arbitrary huge foreign file.
+MAX_READ_BYTES = 2 * FILE_LIMIT
 _SCHEMA = 1
 
 
@@ -177,13 +181,13 @@ class JsonlJournalStore:
         return None
 
     def _read(self, path: Path) -> list[Event]:
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except FileNotFoundError:
+        text, problem = read_small_text(path, MAX_READ_BYTES, errors="replace")
+        if problem == "missing":
             return []
-        except OSError as exc:
-            _LOG.warning("cannot read the journal %s: %s", path, exc)
+        if problem is not None:
+            _LOG.warning("cannot read the journal %s: %s", path, problem)
             return []
+        assert text is not None
 
         events: list[Event] = []
         for line in text.splitlines():

@@ -382,6 +382,32 @@ def test_missing_file_loads_no_presets(tmp_path: Path) -> None:
     assert document.issues == ()
 
 
+def test_non_regular_presets_file_is_not_read(tmp_path: Path) -> None:
+    import os
+
+    paths = _paths(tmp_path)
+    paths.directory.mkdir(parents=True)
+    os.mkfifo(paths.directory / "presets.json")
+
+    document = JsonPresetStore(paths).load()
+
+    assert document.presets == ()
+    assert "не обычный файл" in document.issues[0]
+
+
+def test_huge_presets_file_is_not_parsed(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+    paths.directory.mkdir(parents=True)
+    (paths.directory / "presets.json").write_text(
+        "{" + " " * ((1 << 20) + 1) + "}", encoding="utf-8"
+    )
+
+    document = JsonPresetStore(paths).load()
+
+    assert document.presets == ()
+    assert "слишком большой" in document.issues[0]
+
+
 def test_corrupt_file_is_kept_on_save(tmp_path: Path) -> None:
     paths = _paths(tmp_path)
     paths.directory.mkdir(parents=True)

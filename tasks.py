@@ -1,5 +1,6 @@
 from invoke import task
 
+from tasklib.artifacts import run_artifacts
 from tasklib.models import run_models
 from tasklib.release import run_release
 from tasklib.security import run_security
@@ -14,6 +15,19 @@ def models(c, session=None):
     важна, дописывай вручную.
     """
     run_models(session)
+
+
+@task
+def artifacts(c, tag=None, dry_run=False):
+    """Собрать артефакты релиза из подписанного тега и черновик GitHub Release.
+
+    Тег `--tag vX.Y.Z` (можно не передавать — берётся последний релизный тег).
+    Собирает детерминированный `volna-X.Y.Z.tar.gz`, `SHA256SUMS` и подпись
+    `.sig` ключом подписанного тега; создаёт или обновляет draft GitHub Release
+    (для rc — prerelease) с этими файлами. `--dry-run` только собирает и
+    подписывает артефакты локально, не обращаясь к `gh`.
+    """
+    run_artifacts(tag=tag, dry_run=dry_run)
 
 
 @task

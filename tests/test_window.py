@@ -1341,6 +1341,7 @@ def test_directory_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> Non
             "Вырезать",
             "Копировать имя",
             "Добавить в закладки",
+            "Пересчитать размер",
             "Переименовать…",
             "Удалить",
         ]
@@ -1355,6 +1356,7 @@ def test_directory_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> Non
             "Вырезать",
             "Копировать имя",
             "Удалить из закладок",
+            "Пересчитать размер",
             "Переименовать…",
             "Удалить",
         ]
@@ -4993,6 +4995,7 @@ def test_context_menu_opens_a_directory(gtk_display, tmp_path: Path) -> None:
             "Вырезать",
             "Копировать имя",
             "Добавить в закладки",
+            "Пересчитать размер",
             "Переименовать…",
             "Удалить",
         ]
@@ -5156,6 +5159,7 @@ def test_a_selection_of_directories_bookmarks_all_of_them(
             "Вырезать",
             "Копировать имена",
             "Добавить в закладки",
+            "Пересчитать размеры",
             "Удалить",
         ]
         _by_class(tab._context_popover, "volna-menu-item")[3].emit("clicked")
@@ -5172,6 +5176,7 @@ def test_a_selection_of_directories_bookmarks_all_of_them(
             "Вырезать",
             "Копировать имена",
             "Удалить из закладок",
+            "Пересчитать размеры",
             "Удалить",
         ]
         _by_class(tab._context_popover, "volna-menu-item")[3].emit("clicked")
@@ -5204,6 +5209,7 @@ def test_a_partly_bookmarked_selection_adds_only_the_missing_directories(
             "Вырезать",
             "Копировать имена",
             "Добавить в закладки",
+            "Пересчитать размеры",
             "Удалить",
         ]
         _by_class(tab._context_popover, "volna-menu-item")[3].emit("clicked")

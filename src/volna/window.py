@@ -82,6 +82,7 @@ from .files.delete import (  # noqa: E402
 from .files.rename import rename_target  # noqa: E402
 from .filter_bar import FilterBar  # noqa: E402
 from .filtering import FilterQuery  # noqa: E402
+from .folder_size_cache import FolderSizeCache  # noqa: E402
 from .glyph import icon  # noqa: E402
 from .group_outline import GroupOutline  # noqa: E402
 from .journal import Journal, Level, MemoryJournalStore  # noqa: E402
@@ -315,6 +316,10 @@ class MainWindow(Gtk.ApplicationWindow):
         # One generator for the whole application: every tab and both views
         # share its queue and its cached previews (R-COMPOSE).
         self._thumbnails = services.thumbnails
+        # Session-only cache of measured folder sizes: shared by every tab of
+        # this window and dropped when the window closes
+        # (design/decisions/core/folder-size-cache.md).
+        self._folder_size_cache = FolderSizeCache()
         self._closing = False
         self._paste_action: Gio.SimpleAction | None = None
         self._journal = services.journal or Journal(MemoryJournalStore())
@@ -1406,6 +1411,7 @@ class MainWindow(Gtk.ApplicationWindow):
             thumbnails=self._thumbnails,
             file_icons=self._file_icons,
             folder_icons=self._folder_icons,
+            folder_size_cache=self._folder_size_cache,
             watcher_factory=self._watch_factory,
             on_watch_error=self._record_watch_error,
         )

@@ -51,6 +51,27 @@ def _item(tab: object, name: str):
     return None
 
 
+def _item_menu_button(tab: object, label: str):
+    from gi.repository import Gtk
+
+    popover = tab._context_popover
+    assert popover is not None
+    assert _pump_until(lambda: popover.get_visible())
+    stack = [popover]
+    while stack:
+        widget = stack.pop()
+        child = widget.get_first_child()
+        while child is not None:
+            stack.append(child)
+            child = child.get_next_sibling()
+        if not isinstance(widget, Gtk.Button):
+            continue
+        text = widget.get_child()
+        if isinstance(text, Gtk.Label) and text.get_text() == label:
+            return widget
+    raise AssertionError(f"no context-menu item {label!r}")
+
+
 def test_listing_shows_exact_and_depth_limited_directory_sizes(
     gtk_display, tmp_path: Path
 ) -> None:
@@ -155,3 +176,166 @@ def test_a_size_tooltip_is_answered_only_on_query(gtk_display) -> None:
 
     set_tooltip(label, None)
     assert not label.emit("query-tooltip", 0, 0, False, Gtk.Tooltip())
+
+
+def test_a_second_tab_reuses_the_session_cache(
+    gtk_display, tmp_path: Path, monkeypatch
+) -> None:
+    from volna import folder_size_service
+    from volna.core import ScanState
+    from volna.display import Grouping, SortKey, ViewMode, ViewSettings
+    from volna.folder_size_cache import FolderSizeCache
+    from volna.tab import DirectoryTab
+
+    _write(tmp_path / "dir" / "one.bin", 10)
+    settings = ViewSettings(
+        view_mode=ViewMode.DETAILS,
+        grouping=Grouping.NONE,
+        sort_key=SortKey.NAME,
+        reverse=False,
+        show_thumbnails=False,
+    )
+    cache = FolderSizeCache()
+    first = DirectoryTab(
+        tmp_path,
+        on_change=lambda _tab: None,
+        on_navigate=lambda _tab: None,
+        view_settings=settings,
+        folder_size_cache=cache,
+    )
+    try:
+        first.ensure_loaded()
+        assert _pump_until(lambda: first.model.state is ScanState.READY)
+        assert _pump_until(
+            lambda: (
+                (item := _item(first, "dir")) is not None and item.size_text == "10 Б"
+            )
+        )
+    finally:
+        first.close()
+
+    def must_not_measure(*_args, **_kwargs):
+        raise AssertionError("a cached size was measured again")
+
+    monkeypatch.setattr(folder_size_service, "measure_folder", must_not_measure)
+    second = DirectoryTab(
+        tmp_path,
+        on_change=lambda _tab: None,
+        on_navigate=lambda _tab: None,
+        view_settings=settings,
+        folder_size_cache=cache,
+    )
+    try:
+        second.ensure_loaded()
+        assert _pump_until(lambda: second.model.state is ScanState.READY)
+        assert _pump_until(
+            lambda: (
+                (item := _item(second, "dir")) is not None and item.size_text == "10 Б"
+            )
+        )
+    finally:
+        second.close()
+
+
+def test_the_row_menu_recalculates_a_directory_size(
+    gtk_display, tmp_path: Path
+) -> None:
+    from gi.repository import Gtk
+
+    from volna.core import ScanState
+    from volna.display import Grouping, SortKey, ViewMode, ViewSettings
+    from volna.tab import DirectoryTab
+
+    _write(tmp_path / "dir" / "one.bin", 10)
+    tab = DirectoryTab(
+        tmp_path,
+        on_change=lambda _tab: None,
+        on_navigate=lambda _tab: None,
+        view_settings=ViewSettings(
+            view_mode=ViewMode.DETAILS,
+            grouping=Grouping.NONE,
+            sort_key=SortKey.NAME,
+            reverse=False,
+            show_thumbnails=False,
+        ),
+    )
+    window = Gtk.Window()
+    window.set_default_size(800, 600)
+    window.set_child(tab.widget)
+    window.present()
+    try:
+        tab.ensure_loaded()
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+        assert _pump_until(
+            lambda: (item := _item(tab, "dir")) is not None and item.size_text == "10 Б"
+        )
+
+        # A write to an existing file does not change the directory mtime.
+        _write(tmp_path / "dir" / "one.bin", 20)
+        item = _item(tab, "dir")
+        assert item is not None
+        assert tab._on_item_context(item, 10.0, 10.0)
+        _item_menu_button(tab, "Пересчитать размер").emit("clicked")
+
+        assert _pump_until(
+            lambda: (item := _item(tab, "dir")) is not None and item.size_text == "20 Б"
+        )
+    finally:
+        window.destroy()
+        tab.close()
+
+
+def test_a_changed_directory_mtime_invalidates_the_session_cache(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.core import ScanState
+    from volna.display import Grouping, SortKey, ViewMode, ViewSettings
+    from volna.folder_size_cache import FolderSizeCache
+    from volna.tab import DirectoryTab
+
+    _write(tmp_path / "dir" / "one.bin", 10)
+    settings = ViewSettings(
+        view_mode=ViewMode.DETAILS,
+        grouping=Grouping.NONE,
+        sort_key=SortKey.NAME,
+        reverse=False,
+        show_thumbnails=False,
+    )
+    cache = FolderSizeCache()
+    first = DirectoryTab(
+        tmp_path,
+        on_change=lambda _tab: None,
+        on_navigate=lambda _tab: None,
+        view_settings=settings,
+        folder_size_cache=cache,
+    )
+    try:
+        first.ensure_loaded()
+        assert _pump_until(lambda: first.model.state is ScanState.READY)
+        assert _pump_until(
+            lambda: (
+                (item := _item(first, "dir")) is not None and item.size_text == "10 Б"
+            )
+        )
+    finally:
+        first.close()
+
+    # A new child changes the directory's mtime, so the cached value is stale.
+    _write(tmp_path / "dir" / "two.bin", 20)
+    second = DirectoryTab(
+        tmp_path,
+        on_change=lambda _tab: None,
+        on_navigate=lambda _tab: None,
+        view_settings=settings,
+        folder_size_cache=cache,
+    )
+    try:
+        second.ensure_loaded()
+        assert _pump_until(lambda: second.model.state is ScanState.READY)
+        assert _pump_until(
+            lambda: (
+                (item := _item(second, "dir")) is not None and item.size_text == "30 Б"
+            )
+        )
+    finally:
+        second.close()

@@ -41,6 +41,7 @@ from .files.transfer import TransferTarget
 from .filetypes import DIRECTORY_MIME, mime_for
 from .filtering import FilterMode, FilterQuery
 from .folder_size import MAX_DEPTH, FolderSize
+from .folder_size_cache import FolderSizeCache
 from .folder_size_service import FolderSizeService
 from .history import NavigationHistory
 from .naming import location_label, tab_icon, tab_title
@@ -165,6 +166,7 @@ class DirectoryTab:
         thumbnails: Thumbnailer | None = None,
         file_icons: FileIcons = FileIcons.OWN,
         folder_icons: FolderIcons = FolderIcons.OWN,
+        folder_size_cache: FolderSizeCache | None = None,
         watcher_factory: WatchFactory | None = None,
         on_watch_error: Callable[[DirectoryTab, str, str], None] | None = None,
     ) -> None:
@@ -269,12 +271,16 @@ class DirectoryTab:
             self.model, dispatch=GLib.idle_add, trash_uri=trash_uri
         )
         # Folder sizes are a separate optional layer: their own background
-        # workers, their own result cache, cancelled by every scan/close.
+        # workers and their own per-tab result map. The session cache is shared
+        # by the window's tabs and survives a tab, but not the process.
         self._folder_size_service = FolderSizeService(dispatch=GLib.idle_add)
+        self._folder_size_cache = (
+            folder_size_cache if folder_size_cache is not None else FolderSizeCache()
+        )
         self._folder_sizes: dict[str, FolderSize] = {}
-        # Every directory row of the current listing: membership is checked per
-        # delivered batch, so a batch must not scan all entries again.
-        self._folder_candidates: set[str] = set()
+        # Every directory row of the current listing and its mtime: membership
+        # is checked per delivered batch, and the mtime validates a cache hit.
+        self._folder_candidates: dict[str, float | None] = {}
         self._folder_size_timer: int | None = None
         self._restart_folder_sizes_after_refresh = False
 
@@ -857,7 +863,8 @@ class DirectoryTab:
         for entry in removed:
             self._items.pop(entry.path, None)
             self._folder_sizes.pop(entry.path, None)
-            self._folder_candidates.discard(entry.path)
+            self._folder_candidates.pop(entry.path, None)
+            self._folder_size_cache.discard(entry.path)
 
     def note_created(self, path: Path) -> None:
         """Add a just-created entry to the listing without rescanning.
@@ -905,7 +912,7 @@ class DirectoryTab:
 
         self._items.pop(entry.path, None)
         if entry.is_dir:
-            self._folder_candidates.add(entry.path)
+            self._folder_candidates[entry.path] = entry.mtime
             self._queue_folder_size(entry.path)
         visible = any(item.path == entry.path for item in self._filtered_entries())
         if self._active and visible:
@@ -955,8 +962,10 @@ class DirectoryTab:
         if entry.is_dir:
             self._folder_sizes.pop(old_path, None)
             self._folder_sizes.pop(new_path, None)
-            self._folder_candidates.discard(old_path)
-            self._folder_candidates.add(new_path)
+            self._folder_candidates.pop(old_path, None)
+            self._folder_candidates[new_path] = entry.mtime
+            self._folder_size_cache.discard(old_path)
+            self._folder_size_cache.discard(new_path)
             self._queue_folder_size(new_path)
         self.model.apply_refresh(
             self.model.generation,
@@ -1238,7 +1247,7 @@ class DirectoryTab:
         y: float,
         shift: bool = False,
     ) -> bool:
-        """The row menu: restore in the trash, open/run, bookmark and delete.
+        """The row menu: restore, open/run, bookmark, recalculate and delete.
 
         Shift on the right click turns the recoverable delete into the
         irreversible one, so the menu names the consequence before it is
@@ -1279,6 +1288,7 @@ class DirectoryTab:
                     popover,
                 ),
                 self._bookmark_button(targets, popover),
+                self._recalculate_sizes_button(targets, popover),
                 self._rename_button(targets, popover),
                 self._delete_button(targets, shift, popover),
             )
@@ -1410,6 +1420,52 @@ class DirectoryTab:
             "clicked", lambda _button: self._toggle_bookmarks(paths, popover)
         )
         return button
+
+    def _recalculate_sizes_button(
+        self,
+        targets: Sequence[ListingItem],
+        popover: Gtk.Popover,
+    ) -> Gtk.Button | None:
+        """«Пересчитать размер», only for a set made of directories.
+
+        The click bypasses the session cache: it exists precisely for the case
+        where the user knows the cached value is stale. A mixed set has no
+        single meaning (files have no recursive size), so the item is hidden.
+        """
+        if not targets or any(not target.is_dir for target in targets):
+            return None
+
+        label = "Пересчитать размер" if len(targets) == 1 else "Пересчитать размеры"
+        button = self._menu_button(label)
+        button.connect(
+            "clicked",
+            lambda _button: self._run_menu_action(
+                popover,
+                partial(self._recalculate_sizes, targets),
+            ),
+        )
+        return button
+
+    def _recalculate_sizes(self, targets: Sequence[ListingItem]) -> None:
+        if (
+            self._closed
+            or self.model.state is not ScanState.READY
+            or is_trash_location(self.path)
+        ):
+            return
+
+        paths: list[str] = []
+        for target in targets:
+            path = Path(target.path)
+            if path.parent != self.path:
+                continue
+            if target.path not in self._folder_candidates:
+                continue
+            self._folder_size_cache.discard(target.path)
+            paths.append(target.path)
+
+        if paths:
+            self._folder_size_service.add(self.model.generation, paths)
 
     def _transfer_button(
         self,
@@ -1830,31 +1886,44 @@ class DirectoryTab:
 
     # -- folder sizes ------------------------------------------------------
 
-    def _start_folder_sizes(self) -> None:
-        """Begin measuring the current listing's immediate folders."""
+    def _start_folder_sizes(self, *, force: bool = False) -> None:
+        """Use valid cached sizes and measure the rest; ``force`` ignores cache."""
         if is_trash_location(self.path):
             return
-        paths = [entry.path for entry in self.model.all_entries() if entry.is_dir]
-        self._folder_candidates = set(paths)
+        directories = [entry for entry in self.model.all_entries() if entry.is_dir]
+        self._folder_candidates = {entry.path: entry.mtime for entry in directories}
+        pending: list[str] = []
+        changed = False
+        for entry in directories:
+            cached = (
+                None
+                if force
+                else self._folder_size_cache.get(
+                    entry.path,
+                    mtime=entry.mtime,
+                    depth=MAX_DEPTH,
+                )
+            )
+            if cached is None:
+                pending.append(entry.path)
+                continue
+            if self._folder_sizes.get(entry.path) != cached:
+                self._folder_sizes[entry.path] = cached
+                changed = True
+
         self._folder_size_service.start(
             self.model.generation,
-            paths,
+            pending,
             self._on_folder_sizes,
         )
+        if changed:
+            self._schedule_folder_size_refresh()
 
     def _restart_folder_sizes(self) -> None:
         """Re-measure the current folders, keeping their old values meanwhile."""
         if self._closed or self.model.state is not ScanState.READY:
             return
-        if is_trash_location(self.path):
-            return
-        paths = [entry.path for entry in self.model.all_entries() if entry.is_dir]
-        self._folder_candidates = set(paths)
-        self._folder_size_service.start(
-            self.model.generation,
-            paths,
-            self._on_folder_sizes,
-        )
+        self._start_folder_sizes(force=True)
 
     def _queue_folder_size(self, path: str) -> None:
         """Measure one new/changed folder without restarting the whole listing."""
@@ -1887,6 +1956,11 @@ class DirectoryTab:
         for result in results:
             if result.path not in self._folder_candidates:
                 continue
+            self._folder_size_cache.put(
+                result,
+                mtime=self._folder_candidates[result.path],
+                depth=MAX_DEPTH,
+            )
             if self._folder_sizes.get(result.path) == result:
                 continue
             self._folder_sizes[result.path] = result
@@ -1932,23 +2006,37 @@ class DirectoryTab:
         """Keep measured sizes consistent with a live or manual refresh."""
         changed = False
         for path in removed:
-            self._folder_candidates.discard(path)
+            self._folder_candidates.pop(path, None)
+            self._folder_size_cache.discard(path)
             if self._folder_sizes.pop(path, None) is not None:
                 changed = True
 
         queue: list[str] = []
         for entry in updated:
-            if entry.is_dir:
-                self._folder_candidates.add(entry.path)
-                old = previous.get(entry.path)
-                if old is None or not old.is_dir or old.mtime != entry.mtime:
-                    if self._folder_sizes.pop(entry.path, None) is not None:
-                        changed = True
-                    queue.append(entry.path)
-            else:
-                self._folder_candidates.discard(entry.path)
+            if not entry.is_dir:
+                self._folder_candidates.pop(entry.path, None)
+                self._folder_size_cache.discard(entry.path)
                 if self._folder_sizes.pop(entry.path, None) is not None:
                     changed = True
+                continue
+
+            self._folder_candidates[entry.path] = entry.mtime
+            old = previous.get(entry.path)
+            if old is not None and old.is_dir and old.mtime == entry.mtime:
+                continue
+
+            if self._folder_sizes.pop(entry.path, None) is not None:
+                changed = True
+            cached = self._folder_size_cache.get(
+                entry.path,
+                mtime=entry.mtime,
+                depth=MAX_DEPTH,
+            )
+            if cached is not None:
+                self._folder_sizes[entry.path] = cached
+                changed = True
+                continue
+            queue.append(entry.path)
 
         if queue:
             self._folder_size_service.add(self.model.generation, queue)

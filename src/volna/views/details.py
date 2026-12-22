@@ -30,6 +30,7 @@ from .base import ItemPress, ListingView, Section  # noqa: E402
 from .group_header import GroupHeader  # noqa: E402
 from .item import ListingItem  # noqa: E402
 from .name_label import NameLabel  # noqa: E402
+from .tooltip import install_tooltip, set_tooltip  # noqa: E402
 
 # One cell of a group strip; every column cell carries it so the 28 px row
 # reads as a single full-width band (theme.css, design/grouping.md D9).
@@ -296,6 +297,7 @@ class DetailsView(ListingView):
             lambda row: row.size_text,
             base_width=DEFAULT_SIZE_WIDTH,
             key="size",
+            tooltip=lambda row: row.size_tooltip,
         )
         self._add_numeric_column(
             "Дата",
@@ -406,10 +408,11 @@ class DetailsView(ListingView):
         *,
         base_width: int,
         key: str,
+        tooltip: Callable[[ListingItem], str | None] | None = None,
     ) -> None:
         factory = Gtk.SignalListItemFactory()
         factory.connect("setup", _setup_numeric, key == "date")
-        factory.connect("bind", self._bind_numeric_row, getter)
+        factory.connect("bind", self._bind_numeric_row, getter, tooltip)
         column = Gtk.ColumnViewColumn.new(title, factory)
         # Fixed widths from the design table: the automatic measure would clip
         # the date column as soon as the UI font grows.
@@ -604,9 +607,10 @@ class DetailsView(ListingView):
         _factory: Gtk.SignalListItemFactory,
         item: Gtk.ListItem,
         getter: Callable[[ListingItem], str],
+        tooltip: Callable[[ListingItem], str | None] | None,
     ) -> None:
         cell = item.get_child()
-        cell.bind(item.get_item(), getter)
+        cell.bind(item.get_item(), getter, tooltip)
         self.mark_selection(cell)
 
     def _remember_header(self, key: str, header: GroupHeader) -> None:
@@ -644,9 +648,13 @@ class _NumericCell(Gtk.Label):
         self.set_ellipsize(Pango.EllipsizeMode.END)
         self.add_css_class("volna-dt-num")
         self.group_key: str | None = None
+        install_tooltip(self)
 
     def bind(
-        self, row: ListingItem | GroupRow, getter: Callable[[ListingItem], str]
+        self,
+        row: ListingItem | GroupRow,
+        getter: Callable[[ListingItem], str],
+        tooltip: Callable[[ListingItem], str | None] | None = None,
     ) -> None:
         self.volna_item = row if isinstance(row, ListingItem) else None
         if isinstance(row, GroupRow):
@@ -655,6 +663,7 @@ class _NumericCell(Gtk.Label):
             if not self.has_css_class(_GROUP_CELL):
                 self.add_css_class(_GROUP_CELL)
             self.group_key = row.key
+            set_tooltip(self, None)
             if self.get_text():
                 self.set_text("")
             return
@@ -665,6 +674,7 @@ class _NumericCell(Gtk.Label):
         text = getter(row)
         if self.get_text() != text:
             self.set_text(text)
+        set_tooltip(self, tooltip(row) if tooltip is not None else None)
 
 
 def _setup_numeric(

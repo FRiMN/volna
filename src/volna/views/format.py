@@ -25,6 +25,20 @@ def format_size(size: int | None) -> str:
     return f"{size} Б"
 
 
+def format_folder_size(size: int, *, approximate: bool) -> str:
+    """A directory's measured content size; ``~`` means the walk was cut short."""
+    text = format_size(size)
+    return f"~{text}" if approximate else text
+
+
+def folder_size_tooltip(max_depth: int) -> str:
+    """Why an approximate directory size is not its complete content."""
+    return (
+        "Примерно: учтены доступные файлы до глубины "
+        f"{max_depth} и без перехода на другие тома"
+    )
+
+
 def format_counters(counters: Counters) -> str:
     """The listing summary: the editor header and every group caption share it."""
     return (

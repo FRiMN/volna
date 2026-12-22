@@ -37,12 +37,16 @@ class ListingItem(GObject.Object):
         media: MediaKind | None = None,
         mime: str | None = None,
         generic_icons: bool = False,
+        size_tooltip: str | None = None,
     ) -> None:
         super().__init__()
         self.name = name
         self.path = path
         self.size_text = size_text
         self.date_text = date_text
+        # Set for an approximate directory size: the tilde in the text says
+        # "not exact", and this says why (R-LIMIT-REASON).
+        self.size_tooltip = size_tooltip
         self.is_dir = is_dir
         self.is_executable = is_executable
         self.origin = origin

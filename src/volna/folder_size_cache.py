@@ -19,7 +19,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Final
 
-from .folder_size import MAX_DEPTH, FolderSize
+from .folder_size import DEFAULT_DEPTH, FolderSize
 
 # Enough for many visited directories without turning an optional display
 # layer into a second listing of the disk. Each entry holds one result and its
@@ -50,7 +50,7 @@ class FolderSizeCache:
         path: str,
         *,
         mtime: float | None,
-        depth: int = MAX_DEPTH,
+        depth: int = DEFAULT_DEPTH,
     ) -> FolderSize | None:
         """Return the result only while path, directory mtime and depth match."""
         entry = self._entries.get(path)
@@ -71,7 +71,7 @@ class FolderSizeCache:
         result: FolderSize,
         *,
         mtime: float | None,
-        depth: int = MAX_DEPTH,
+        depth: int = DEFAULT_DEPTH,
     ) -> None:
         """Store a fresh result, evicting the least recently used when full."""
         self._entries[result.path] = _CachedSize(result, mtime, depth)

@@ -6,7 +6,7 @@ status: "accepted"
 area: "core"
 aliases: []
 amends: []
-amended_by: ["core/folder-size-cache"]
+amended_by: ["core/folder-size-cache", "core/folder-size-settings"]
 supersedes: []
 superseded_by: []
 related: ["design/spec/09-core-architecture.md", "design/decisions/core/no-metadata-cache.md"]
@@ -14,7 +14,7 @@ related: ["design/spec/09-core-architecture.md", "design/decisions/core/no-metad
 
 # Размер папки считается ограниченно и в фоне
 
-_Статус: дополнено в части — на сессию введён кэш уже посчитанных размеров и ручной пересчёт из меню папки ([folder-size-cache](folder-size-cache.md), 2026-12-22)._
+_Статус: дополнено в части — на сессию введён кэш уже посчитанных размеров и ручной пересчёт из меню папки ([folder-size-cache](folder-size-cache.md), 2026-12-22), затем слой стало можно включить/выключить, глубина стала настройкой, а размер участвует в сортировке и группировке ([folder-size-settings](folder-size-settings.md), 2026-12-22)._
 
 - **Контекст:** строка папки показывала `—`, хотя размер — один из основных признаков объекта и по нему работает сортировка/группировка. Спека [09-core-architecture](../../spec/09-core-architecture.md#12-кэш-метаданных) отводит размеру папки отдельный необязательный слой: рекурсивный обход, приблизительное значение и пересчёт фоном. Полный обход домашнего каталога — это потенциально диск целиком, поэтому без границы такой слой недопустим.
 

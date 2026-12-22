@@ -28,13 +28,16 @@ from gi.repository import Gtk  # noqa: E402
 from .display import (  # noqa: E402
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
+    DEFAULT_FOLDER_SIZE_DEPTH,
     DEFAULT_LOW_SPACE_THRESHOLD,
     DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
+    FOLDER_SIZE_DEPTHS,
     LOW_SPACE_THRESHOLDS,
     THEMES,
     FileIcons,
     FolderIcons,
+    FolderSizeDepth,
     LowSpaceThreshold,
     PlacesState,
     StartupDirectory,
@@ -83,6 +86,7 @@ class _LabeledSelect(Generic[_ChoiceT]):
         self._items = tuple(items)
         self._on_change = on_change
         self.current = current
+        self._disabled_reason: str | None = None
 
         self.value = Gtk.Label()
         self.value.add_css_class("volna-select-value")
@@ -134,7 +138,7 @@ class _LabeledSelect(Generic[_ChoiceT]):
         """Show ``mode`` in the field, the hint, the list and accessibility."""
         self.current = mode
         self.value.set_text(mode.label)
-        self.hint.set_text(mode.hint)
+        self._sync_hint()
         label = f"{self._title}: {mode.label}"
         self.menu.set_tooltip_text(label)
         # The visible hint is the field's description for AT too: the field
@@ -147,6 +151,20 @@ class _LabeledSelect(Generic[_ChoiceT]):
             [label, mode.hint],
         )
         self._rebuild_rows()
+
+    def set_available(self, available: bool, *, reason: str | None = None) -> None:
+        """Enable the field, or keep its value visible and explain the block."""
+        self.menu.set_sensitive(available)
+        self._disabled_reason = None if available or reason is None else reason
+        self._sync_hint()
+
+    def _sync_hint(self) -> None:
+        hint = (
+            self.current.hint
+            if self._disabled_reason is None
+            else self._disabled_reason
+        )
+        self.hint.set_text(hint)
 
     def _rebuild_rows(self) -> None:
         child = self.list.get_first_child()
@@ -208,6 +226,10 @@ class SettingsWindow(Gtk.Window):
         on_folder_icons_change: Callable[[FolderIcons], None] | None = None,
         low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value,
         on_low_space_change: Callable[[int], None] | None = None,
+        folder_size_enabled: bool = False,
+        on_folder_size_enabled_change: Callable[[bool], None] | None = None,
+        folder_size_depth: FolderSizeDepth = DEFAULT_FOLDER_SIZE_DEPTH,
+        on_folder_size_depth_change: Callable[[FolderSizeDepth], None] | None = None,
         startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
         on_startup_directory_change: Callable[[StartupDirectory], None] | None = None,
         places: Sequence[Place] = (),
@@ -241,6 +263,11 @@ class SettingsWindow(Gtk.Window):
         self._on_folder_icons_change = on_folder_icons_change
         self._low_space = LowSpaceThreshold.from_value(low_space_gib)
         self._on_low_space_change = on_low_space_change
+        self._folder_size_enabled = folder_size_enabled
+        self._on_folder_size_enabled_change = on_folder_size_enabled_change
+        self._folder_size_depth = folder_size_depth
+        self._on_folder_size_depth_change = on_folder_size_depth_change
+        self._syncing_folder_size = False
         self._startup_directory = startup_directory
         self._on_startup_directory_change = on_startup_directory_change
         self._places = tuple(places)
@@ -280,7 +307,10 @@ class SettingsWindow(Gtk.Window):
             "Оформление",
         )
         self._settings_tabs.add_titled(
-            self._page(self._startup_directory_section()),
+            self._page(
+                self._folder_size_section(),
+                self._startup_directory_section(),
+            ),
             "behavior",
             "Поведение",
         )
@@ -398,6 +428,58 @@ class SettingsWindow(Gtk.Window):
         )
         section.append(self._low_space_select.widget)
         return section
+
+    def _folder_size_section(self) -> Gtk.Widget:
+        """«Размеры папок»: opt-in background calculation and its depth."""
+        section = self._section("Размеры папок")
+
+        self._folder_size_check = Gtk.CheckButton.new_with_label(
+            "Считать размеры папок"
+        )
+        self._folder_size_check.add_css_class("volna-settings-check")
+        self._folder_size_check.set_active(self._folder_size_enabled)
+        self._folder_size_check.connect("toggled", self._folder_size_toggled)
+        section.append(self._folder_size_check)
+
+        hint = Gtk.Label(
+            label="Сумма файлов считается в фоне; значение приблизительное "
+            "(«~») и участвует в сортировке и группировке по размеру."
+        )
+        hint.set_halign(Gtk.Align.START)
+        hint.set_wrap(True)
+        hint.add_css_class("volna-settings-hint")
+        section.append(hint)
+
+        self._folder_size_depth_select = _LabeledSelect(
+            title="Максимальная глубина",
+            items=FOLDER_SIZE_DEPTHS,
+            current=self._folder_size_depth,
+            marker="volna-folder-size-depth-select",
+            on_change=self._folder_size_depth_chosen,
+        )
+        section.append(self._folder_size_depth_select.widget)
+        self._sync_folder_size_controls()
+        return section
+
+    def _folder_size_toggled(self, check: Gtk.CheckButton) -> None:
+        if self._syncing_folder_size:
+            return
+        enabled = check.get_active()
+        self._folder_size_enabled = enabled
+        self._sync_folder_size_controls()
+        if self._on_folder_size_enabled_change is not None:
+            self._on_folder_size_enabled_change(enabled)
+
+    def _folder_size_depth_chosen(self, depth: FolderSizeDepth) -> None:
+        self._folder_size_depth = depth
+        if self._on_folder_size_depth_change is not None:
+            self._on_folder_size_depth_change(depth)
+
+    def _sync_folder_size_controls(self) -> None:
+        self._folder_size_depth_select.set_available(
+            self._folder_size_enabled,
+            reason="Доступно только при включённом расчёте размеров папок.",
+        )
 
     def _startup_directory_section(self) -> Gtk.Widget:
         """«Папка при запуске»: home or the directory from the last session."""
@@ -815,9 +897,11 @@ class SettingsWindow(Gtk.Window):
         folder_icons: FolderIcons | None = None,
         places: PlacesState | None = None,
         low_space_gib: int | None = None,
+        folder_size_enabled: bool | None = None,
+        folder_size_depth: FolderSizeDepth | None = None,
         startup_directory: StartupDirectory | None = None,
     ) -> None:
-        """Show an outside change: palette, modes, threshold, places, startup."""
+        """Show an outside change: palette, modes, folder sizes, startup."""
         if theme is not self._theme:
             self._theme = theme
             self._sync_theme()
@@ -833,6 +917,30 @@ class SettingsWindow(Gtk.Window):
         if low_space_gib is not None and low_space_gib != int(self._low_space.value):
             self._low_space = LowSpaceThreshold.from_value(low_space_gib)
             self._low_space_select.sync(self._low_space)
+
+        folder_size_changed = False
+        if (
+            folder_size_enabled is not None
+            and folder_size_enabled != self._folder_size_enabled
+        ):
+            self._folder_size_enabled = folder_size_enabled
+            self._syncing_folder_size = True
+            try:
+                self._folder_size_check.set_active(folder_size_enabled)
+            finally:
+                self._syncing_folder_size = False
+            folder_size_changed = True
+
+        if (
+            folder_size_depth is not None
+            and folder_size_depth != self._folder_size_depth
+        ):
+            self._folder_size_depth = folder_size_depth
+            self._folder_size_depth_select.sync(folder_size_depth)
+            folder_size_changed = True
+
+        if folder_size_changed:
+            self._sync_folder_size_controls()
 
         if (
             startup_directory is not None

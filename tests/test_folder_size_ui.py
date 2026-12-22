@@ -99,6 +99,7 @@ def test_listing_shows_exact_and_depth_limited_directory_sizes(
             reverse=False,
             show_thumbnails=False,
         ),
+        folder_size_enabled=True,
     )
     try:
         tab.ensure_loaded()
@@ -143,6 +144,7 @@ def test_manual_refresh_remeasures_a_changed_folder(
             reverse=False,
             show_thumbnails=False,
         ),
+        folder_size_enabled=True,
     )
     try:
         tab.ensure_loaded()
@@ -202,6 +204,7 @@ def test_a_second_tab_reuses_the_session_cache(
         on_navigate=lambda _tab: None,
         view_settings=settings,
         folder_size_cache=cache,
+        folder_size_enabled=True,
     )
     try:
         first.ensure_loaded()
@@ -224,6 +227,7 @@ def test_a_second_tab_reuses_the_session_cache(
         on_navigate=lambda _tab: None,
         view_settings=settings,
         folder_size_cache=cache,
+        folder_size_enabled=True,
     )
     try:
         second.ensure_loaded()
@@ -258,6 +262,7 @@ def test_the_row_menu_recalculates_a_directory_size(
             reverse=False,
             show_thumbnails=False,
         ),
+        folder_size_enabled=True,
     )
     window = Gtk.Window()
     window.set_default_size(800, 600)
@@ -308,6 +313,7 @@ def test_a_changed_directory_mtime_invalidates_the_session_cache(
         on_navigate=lambda _tab: None,
         view_settings=settings,
         folder_size_cache=cache,
+        folder_size_enabled=True,
     )
     try:
         first.ensure_loaded()
@@ -328,6 +334,7 @@ def test_a_changed_directory_mtime_invalidates_the_session_cache(
         on_navigate=lambda _tab: None,
         view_settings=settings,
         folder_size_cache=cache,
+        folder_size_enabled=True,
     )
     try:
         second.ensure_loaded()
@@ -339,3 +346,162 @@ def test_a_changed_directory_mtime_invalidates_the_session_cache(
         )
     finally:
         second.close()
+
+
+def _names(tab: object) -> list[str]:
+    from volna.display import ViewMode
+
+    view = tab._views[ViewMode.DETAILS]
+    names: list[str] = []
+    for position in range(view.store.get_n_items()):
+        name = getattr(view.store.get_item(position), "name", None)
+        if name is not None:
+            names.append(name)
+    return names
+
+
+def test_folder_sizes_are_off_by_default(gtk_display, tmp_path: Path) -> None:
+    from volna.core import ScanState
+    from volna.display import Grouping, SortKey, ViewMode, ViewSettings
+    from volna.tab import DirectoryTab
+
+    _write(tmp_path / "dir" / "one.bin", 10)
+    _write(tmp_path / "dir" / "two.bin", 20)
+    tab = DirectoryTab(
+        tmp_path,
+        on_change=lambda _tab: None,
+        on_navigate=lambda _tab: None,
+        view_settings=ViewSettings(
+            view_mode=ViewMode.DETAILS,
+            grouping=Grouping.NONE,
+            sort_key=SortKey.NAME,
+            reverse=False,
+            show_thumbnails=False,
+        ),
+    )
+    try:
+        tab.ensure_loaded()
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+        _pump(0.2)
+
+        item = _item(tab, "dir")
+        assert item is not None
+        assert item.size_text == "—"
+    finally:
+        tab.close()
+
+
+def test_size_sort_uses_calculated_folder_sizes(gtk_display, tmp_path: Path) -> None:
+    from volna.core import ScanState
+    from volna.display import Grouping, SortKey, ViewMode, ViewSettings
+    from volna.tab import DirectoryTab
+
+    _write(tmp_path / "small" / "inside.bin", 100)
+    _write(tmp_path / "big" / "inside.bin", 500)
+    _write(tmp_path / "file.bin", 300)
+    tab = DirectoryTab(
+        tmp_path,
+        on_change=lambda _tab: None,
+        on_navigate=lambda _tab: None,
+        view_settings=ViewSettings(
+            view_mode=ViewMode.DETAILS,
+            grouping=Grouping.NONE,
+            sort_key=SortKey.SIZE,
+            reverse=False,
+            folders_first=False,
+            show_thumbnails=False,
+        ),
+        folder_size_enabled=True,
+    )
+    try:
+        tab.ensure_loaded()
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+        assert _pump_until(lambda: _names(tab) == ["small", "file.bin", "big"])
+    finally:
+        tab.close()
+
+
+def test_tab_applies_enabled_depth_and_off_at_runtime(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.core import ScanState
+    from volna.display import Grouping, SortKey, ViewMode, ViewSettings
+    from volna.tab import DirectoryTab
+
+    _write(tmp_path / "deep" / "keep.bin", 10)
+    _write(tmp_path / "deep" / "sub" / "deeper" / "lost.bin", 100)
+    tab = DirectoryTab(
+        tmp_path,
+        on_change=lambda _tab: None,
+        on_navigate=lambda _tab: None,
+        view_settings=ViewSettings(
+            view_mode=ViewMode.DETAILS,
+            grouping=Grouping.NONE,
+            sort_key=SortKey.NAME,
+            reverse=False,
+            show_thumbnails=False,
+        ),
+    )
+    try:
+        tab.ensure_loaded()
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+        _pump(0.2)
+        assert _item(tab, "deep").size_text == "—"
+
+        tab.apply_folder_size_settings(enabled=True, depth=1)
+        assert _pump_until(
+            lambda: (
+                (item := _item(tab, "deep")) is not None and item.size_text == "~10 Б"
+            )
+        )
+        assert _item(tab, "deep").size_tooltip is not None
+        assert "1" in (_item(tab, "deep").size_tooltip or "")
+
+        tab.apply_folder_size_settings(enabled=True, depth=3)
+        assert _pump_until(
+            lambda: (
+                (item := _item(tab, "deep")) is not None and item.size_text == "110 Б"
+            )
+        )
+
+        tab.apply_folder_size_settings(enabled=False, depth=3)
+        assert _pump_until(
+            lambda: (item := _item(tab, "deep")) is not None and item.size_text == "—"
+        )
+    finally:
+        tab.close()
+
+
+def test_enabling_sizes_reorders_a_size_sorted_listing(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.core import ScanState
+    from volna.display import Grouping, SortKey, ViewMode, ViewSettings
+    from volna.tab import DirectoryTab
+
+    _write(tmp_path / "small" / "inside.bin", 100)
+    _write(tmp_path / "big" / "inside.bin", 500)
+    _write(tmp_path / "file.bin", 300)
+    tab = DirectoryTab(
+        tmp_path,
+        on_change=lambda _tab: None,
+        on_navigate=lambda _tab: None,
+        view_settings=ViewSettings(
+            view_mode=ViewMode.DETAILS,
+            grouping=Grouping.NONE,
+            sort_key=SortKey.SIZE,
+            reverse=False,
+            folders_first=False,
+            show_thumbnails=False,
+        ),
+    )
+    try:
+        tab.ensure_loaded()
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+        _pump(0.2)
+
+        tab.apply_folder_size_settings(enabled=True, depth=3)
+
+        assert _pump_until(lambda: _names(tab) == ["small", "file.bin", "big"])
+    finally:
+        tab.close()

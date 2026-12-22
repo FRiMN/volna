@@ -41,6 +41,10 @@ class Entry:
     mode: int | None = None
     # Set only for virtual trash entries: the path the item came from.
     origin: str | None = None
+    # The optional folder-size layer's content size for a directory. ``size``
+    # stays the filesystem metadata; this field is cleared when the layer is
+    # off, so sort and grouping fall back to the ordinary metadata.
+    folder_size: int | None = None
     name_key: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -54,6 +58,13 @@ class Entry:
     def is_hidden(self) -> bool:
         """Whether the name follows the hidden-entry (dotfile) convention."""
         return self.name.startswith(".")
+
+    @property
+    def measured_size(self) -> int | None:
+        """The size sort/grouping use: measured folder content when present."""
+        if self.is_dir and self.folder_size is not None:
+            return self.folder_size
+        return self.size
 
     @property
     def is_executable(self) -> bool:

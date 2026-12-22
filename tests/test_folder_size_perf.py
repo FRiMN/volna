@@ -79,6 +79,7 @@ def test_many_folder_sizes_do_not_stall_the_main_loop(
             reverse=False,
             show_thumbnails=False,
         ),
+        folder_size_enabled=True,
     )
     try:
         tab.ensure_loaded()

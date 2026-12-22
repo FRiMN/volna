@@ -224,6 +224,8 @@ def _main_window(
     theme=None,
     file_icons=DEFAULT_FILE_ICONS,
     folder_icons=DEFAULT_FOLDER_ICONS,
+    folder_size_enabled=False,
+    folder_size_depth=None,
     theme_manager=None,
     bookmark_store=None,
     places=None,
@@ -231,7 +233,12 @@ def _main_window(
     watch_factory=None,
     settings=None,
 ):
-    from volna.display import MemoryViewSettingsStore, PanelState, ViewSettings
+    from volna.display import (
+        DEFAULT_FOLDER_SIZE_DEPTH,
+        MemoryViewSettingsStore,
+        PanelState,
+        ViewSettings,
+    )
     from volna.launch import LaunchKind, LaunchResult
     from volna.trash import TRASH_URI
     from volna.window import MainWindow, WindowServices, WindowSnapshot
@@ -247,6 +254,12 @@ def _main_window(
             theme=DEFAULT_THEME if theme is None else theme,
             file_icons=file_icons,
             folder_icons=folder_icons,
+            folder_size_enabled=folder_size_enabled,
+            folder_size_depth=(
+                folder_size_depth
+                if folder_size_depth is not None
+                else DEFAULT_FOLDER_SIZE_DEPTH
+            ),
             issues=tuple(startup_issues),
             places=places,
             places_state=places_state or PlacesState(),
@@ -6094,6 +6107,90 @@ def test_settings_window_offers_startup_directory_choice(
         assert reopened is not None
         assert reopened._startup_directory is StartupDirectory.LAST
         assert reopened._startup_directory_select.current is StartupDirectory.LAST
+    finally:
+        _close(window)
+
+
+def test_settings_window_controls_folder_size_calculation(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.display import (
+        DEFAULT_FOLDER_SIZE_DEPTH,
+        FolderSizeDepth,
+        MemoryViewSettingsStore,
+    )
+
+    store = MemoryViewSettingsStore()
+    window = _main_window(tmp_path, settings_store=store)
+    try:
+        window.present()
+        _pump_seconds(0.1)
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+
+        settings = window._settings_window
+        assert settings is not None
+        settings._settings_tabs.set_visible_child_name("behavior")
+        _pump_seconds(0.05)
+
+        check = settings._folder_size_check
+        select = settings._folder_size_depth_select
+        assert not check.get_active()
+        assert not select.menu.get_sensitive()
+        assert "включ" in select.hint.get_text()
+
+        check.set_active(True)
+        _pump_seconds(0.05)
+        assert window._folder_size_enabled is True
+        assert window._folder_size_depth is DEFAULT_FOLDER_SIZE_DEPTH
+        assert select.menu.get_sensitive()
+        assert store.load().folder_size_enabled is True
+
+        _choose_mode(select, FolderSizeDepth.FIVE)
+        _pump_seconds(0.05)
+        assert window._folder_size_depth is FolderSizeDepth.FIVE
+        assert store.load().folder_size_depth is FolderSizeDepth.FIVE
+        tab = _ready_tab(window)
+        assert tab._folder_size_enabled is True
+        assert tab._folder_size_depth == 5
+
+        check.set_active(False)
+        _pump_seconds(0.05)
+        assert not window._folder_size_enabled
+        assert not select.menu.get_sensitive()
+        _pump_seconds(0.05)
+        assert store.load().folder_size_enabled is False
+
+        settings.close()
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.05)
+        reopened = window._settings_window
+        assert reopened is not None
+        assert not reopened._folder_size_check.get_active()
+        assert reopened._folder_size_depth_select.current is FolderSizeDepth.FIVE
+    finally:
+        _close(window)
+
+
+def test_folder_size_settings_reach_existing_and_new_tabs(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.display import FolderSizeDepth
+
+    window = _main_window(
+        tmp_path,
+        folder_size_enabled=True,
+        folder_size_depth=FolderSizeDepth.FIVE,
+    )
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        assert tab._folder_size_enabled is True
+        assert tab._folder_size_depth == 5
+
+        second = window._open_tab(tmp_path)
+        assert second._folder_size_enabled is True
+        assert second._folder_size_depth == 5
     finally:
         _close(window)
 

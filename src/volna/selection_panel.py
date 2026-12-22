@@ -378,7 +378,7 @@ class SelectionPanel:
         # st_size of its inode must not decide its place among the files: it
         # sorts with the valueless rows, last in either direction.
         ordered = [
-            replace(entry, size=None) if entry.is_dir else entry
+            replace(entry, size=None, folder_size=None) if entry.is_dir else entry
             for entry in self._entries
         ]
         sort_entries(ordered, key=self._key, reverse=self._reverse, folders_first=False)

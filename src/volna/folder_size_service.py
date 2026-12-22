@@ -16,7 +16,7 @@ from collections import deque
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from .folder_size import MAX_DEPTH, FolderSize, measure_folder
+from .folder_size import DEFAULT_DEPTH, FolderSize, measure_folder
 
 _LOG = logging.getLogger("volna.folder-size")
 _WORKERS = 2
@@ -32,7 +32,7 @@ class FolderSizeService:
         self,
         *,
         dispatch: Dispatch,
-        max_depth: int = MAX_DEPTH,
+        max_depth: int = DEFAULT_DEPTH,
         workers: int = _WORKERS,
     ) -> None:
         if workers < 1:
@@ -94,6 +94,13 @@ class FolderSizeService:
             self._enqueue(paths)
             self._ensure_workers(self._epoch)
             self._condition.notify_all()
+
+    def set_depth(self, max_depth: int) -> None:
+        """Change the depth used by later walks; the caller restarts work."""
+        if max_depth < 0:
+            raise ValueError("max_depth must not be negative")
+        with self._condition:
+            self._max_depth = max_depth
 
     def cancel(self) -> None:
         """Stop the walk and drop queued and in-flight results."""

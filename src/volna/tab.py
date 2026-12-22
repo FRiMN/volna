@@ -22,7 +22,7 @@ from pathlib import Path
 from gi.repository import Gdk, GLib, Gtk
 
 from .controller import DirectoryController
-from .core import DirModel, Entry, Event, Kind, ScanState, counters_of
+from .core import DirModel, Entry, Event, Kind, ScanState, SortKey, counters_of
 from .core.refresh import RefreshResult
 from .display import (
     COLLAPSE_MODES,
@@ -40,7 +40,7 @@ from .display import (
 from .files.transfer import TransferTarget
 from .filetypes import DIRECTORY_MIME, mime_for
 from .filtering import FilterMode, FilterQuery
-from .folder_size import MAX_DEPTH, FolderSize
+from .folder_size import DEFAULT_DEPTH, FolderSize
 from .folder_size_cache import FolderSizeCache
 from .folder_size_service import FolderSizeService
 from .history import NavigationHistory
@@ -167,6 +167,8 @@ class DirectoryTab:
         file_icons: FileIcons = FileIcons.OWN,
         folder_icons: FolderIcons = FolderIcons.OWN,
         folder_size_cache: FolderSizeCache | None = None,
+        folder_size_enabled: bool = False,
+        folder_size_depth: int = DEFAULT_DEPTH,
         watcher_factory: WatchFactory | None = None,
         on_watch_error: Callable[[DirectoryTab, str, str], None] | None = None,
     ) -> None:
@@ -272,16 +274,24 @@ class DirectoryTab:
         )
         # Folder sizes are a separate optional layer: their own background
         # workers and their own per-tab result map. The session cache is shared
-        # by the window's tabs and survives a tab, but not the process.
-        self._folder_size_service = FolderSizeService(dispatch=GLib.idle_add)
+        # by the window's tabs and survives a tab, but not the process. Off by
+        # default; the window applies its choice and depth to every tab.
+        self._folder_size_enabled = folder_size_enabled
+        self._folder_size_depth = folder_size_depth
+        self._folder_size_service = FolderSizeService(
+            dispatch=GLib.idle_add,
+            max_depth=folder_size_depth,
+        )
         self._folder_size_cache = (
             folder_size_cache if folder_size_cache is not None else FolderSizeCache()
         )
         self._folder_sizes: dict[str, FolderSize] = {}
-        # Every directory row of the current listing and its mtime: membership
-        # is checked per delivered batch, and the mtime validates a cache hit.
-        self._folder_candidates: dict[str, float | None] = {}
+        # Every directory row of the current listing: membership is checked per
+        # delivered batch, and the entry carries the mtime that validates a
+        # cache hit and the measured size used by sort/grouping.
+        self._folder_candidates: dict[str, Entry] = {}
         self._folder_size_timer: int | None = None
+        self._folder_size_order_dirty = False
         self._restart_folder_sizes_after_refresh = False
 
         # One view per available mode; the stack shows exactly one of them.
@@ -841,6 +851,10 @@ class DirectoryTab:
             # tab comes back; the journal already has the first failure.
             self._ensure_watcher()
         if self._render_pending:
+            if self._folder_size_order_dirty:
+                self._folder_size_order_dirty = False
+                if self.model.sort_key is SortKey.SIZE:
+                    self.model.reorder()
             self._schedule_refresh()
         if self._loaded and self.model.state is ScanState.READY:
             # The cheap name-level check catches events missed while the tab
@@ -912,7 +926,7 @@ class DirectoryTab:
 
         self._items.pop(entry.path, None)
         if entry.is_dir:
-            self._folder_candidates[entry.path] = entry.mtime
+            self._folder_candidates[entry.path] = entry
             self._queue_folder_size(entry.path)
         visible = any(item.path == entry.path for item in self._filtered_entries())
         if self._active and visible:
@@ -963,7 +977,7 @@ class DirectoryTab:
             self._folder_sizes.pop(old_path, None)
             self._folder_sizes.pop(new_path, None)
             self._folder_candidates.pop(old_path, None)
-            self._folder_candidates[new_path] = entry.mtime
+            self._folder_candidates[new_path] = renamed
             self._folder_size_cache.discard(old_path)
             self._folder_size_cache.discard(new_path)
             self._queue_folder_size(new_path)
@@ -1652,7 +1666,8 @@ class DirectoryTab:
             # The refresh is an idle scheduled by the last batch, so this runs
             # after the view has painted the listing and can find its rows.
             GLib.idle_add(self._apply_pending_scroll)
-            self._start_folder_sizes()
+            if self._folder_size_enabled:
+                self._start_folder_sizes()
             # Events that arrived during the scan are still queued; the scan
             # already read the directory, but the patch resolves what changed
             # between the scan and now and is cheap when it is a no-op.
@@ -1886,12 +1901,26 @@ class DirectoryTab:
 
     # -- folder sizes ------------------------------------------------------
 
+    def apply_folder_size_settings(self, *, enabled: bool, depth: int) -> None:
+        """Apply the window's enable/depth choice to this tab immediately."""
+        if enabled == self._folder_size_enabled and depth == self._folder_size_depth:
+            return
+
+        self._folder_size_enabled = enabled
+        self._folder_size_depth = depth
+        self._folder_size_service.set_depth(depth)
+        self._reset_folder_sizes()
+        self._folder_size_order_dirty = True
+        if enabled and self.model.state is ScanState.READY:
+            self._start_folder_sizes()
+        self._schedule_folder_size_refresh()
+
     def _start_folder_sizes(self, *, force: bool = False) -> None:
         """Use valid cached sizes and measure the rest; ``force`` ignores cache."""
-        if is_trash_location(self.path):
+        if not self._folder_size_enabled or is_trash_location(self.path):
             return
         directories = [entry for entry in self.model.all_entries() if entry.is_dir]
-        self._folder_candidates = {entry.path: entry.mtime for entry in directories}
+        self._folder_candidates = {entry.path: entry for entry in directories}
         pending: list[str] = []
         changed = False
         for entry in directories:
@@ -1901,14 +1930,19 @@ class DirectoryTab:
                 else self._folder_size_cache.get(
                     entry.path,
                     mtime=entry.mtime,
-                    depth=MAX_DEPTH,
+                    depth=self._folder_size_depth,
                 )
             )
             if cached is None:
+                entry.folder_size = None
                 pending.append(entry.path)
                 continue
             if self._folder_sizes.get(entry.path) != cached:
                 self._folder_sizes[entry.path] = cached
+                changed = True
+            if entry.folder_size != cached.size:
+                entry.folder_size = cached.size
+                self._folder_size_order_dirty = True
                 changed = True
 
         self._folder_size_service.start(
@@ -1927,7 +1961,11 @@ class DirectoryTab:
 
     def _queue_folder_size(self, path: str) -> None:
         """Measure one new/changed folder without restarting the whole listing."""
-        if self._closed or self.model.state is not ScanState.READY:
+        if (
+            not self._folder_size_enabled
+            or self._closed
+            or self.model.state is not ScanState.READY
+        ):
             return
         if is_trash_location(self.path):
             return
@@ -1938,6 +1976,10 @@ class DirectoryTab:
         self._folder_size_service.cancel()
         self._folder_sizes.clear()
         self._folder_candidates.clear()
+        for entry in self.model.all_entries():
+            if entry.is_dir:
+                entry.folder_size = None
+        self._folder_size_order_dirty = False
         self._restart_folder_sizes_after_refresh = False
 
     def _on_folder_sizes(
@@ -1946,7 +1988,8 @@ class DirectoryTab:
         results: tuple[FolderSize, ...],
     ) -> None:
         if (
-            self._closed
+            not self._folder_size_enabled
+            or self._closed
             or generation != self.model.generation
             or self.model.state is not ScanState.READY
         ):
@@ -1954,13 +1997,18 @@ class DirectoryTab:
 
         changed = False
         for result in results:
-            if result.path not in self._folder_candidates:
+            entry = self._folder_candidates.get(result.path)
+            if entry is None:
                 continue
             self._folder_size_cache.put(
                 result,
-                mtime=self._folder_candidates[result.path],
-                depth=MAX_DEPTH,
+                mtime=entry.mtime,
+                depth=self._folder_size_depth,
             )
+            if entry.folder_size != result.size:
+                entry.folder_size = result.size
+                self._folder_size_order_dirty = True
+                changed = True
             if self._folder_sizes.get(result.path) == result:
                 continue
             self._folder_sizes[result.path] = result
@@ -1988,6 +2036,10 @@ class DirectoryTab:
             return False
         if self._refresh_anchor is None:
             self._refresh_anchor = self._capture_anchor()
+        if self._folder_size_order_dirty:
+            self._folder_size_order_dirty = False
+            if self.model.sort_key is SortKey.SIZE:
+                self.model.reorder()
         self._schedule_refresh()
         return False
 
@@ -2004,6 +2056,9 @@ class DirectoryTab:
         previous: dict[str, Entry],
     ) -> None:
         """Keep measured sizes consistent with a live or manual refresh."""
+        if not self._folder_size_enabled:
+            return
+
         changed = False
         for path in removed:
             self._folder_candidates.pop(path, None)
@@ -2020,9 +2075,19 @@ class DirectoryTab:
                     changed = True
                 continue
 
-            self._folder_candidates[entry.path] = entry.mtime
+            self._folder_candidates[entry.path] = entry
             old = previous.get(entry.path)
             if old is not None and old.is_dir and old.mtime == entry.mtime:
+                # The model keeps the previous object when its metadata is
+                # equal; the candidate must point at that object, not at the
+                # refreshed copy that was not inserted into the listing.
+                self._folder_candidates[entry.path] = old
+                if old.folder_size is None:
+                    measured = self._folder_sizes.get(entry.path)
+                    if measured is not None:
+                        old.folder_size = measured.size
+                        self._folder_size_order_dirty = True
+                        changed = True
                 continue
 
             if self._folder_sizes.pop(entry.path, None) is not None:
@@ -2030,12 +2095,15 @@ class DirectoryTab:
             cached = self._folder_size_cache.get(
                 entry.path,
                 mtime=entry.mtime,
-                depth=MAX_DEPTH,
+                depth=self._folder_size_depth,
             )
             if cached is not None:
                 self._folder_sizes[entry.path] = cached
+                entry.folder_size = cached.size
+                self._folder_size_order_dirty = True
                 changed = True
                 continue
+            entry.folder_size = None
             queue.append(entry.path)
 
         if queue:
@@ -2334,7 +2402,9 @@ class DirectoryTab:
                     approximate=measured.approximate,
                 )
                 size_tooltip = (
-                    folder_size_tooltip(MAX_DEPTH) if measured.approximate else None
+                    folder_size_tooltip(self._folder_size_depth)
+                    if measured.approximate
+                    else None
                 )
         else:
             size_text = format_size(entry.size)

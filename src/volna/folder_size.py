@@ -19,7 +19,7 @@ from typing import Final
 # Three directory levels below the measured folder: deep enough for the usual
 # project tree, small enough that a background walk does not become a second
 # full-disk scan. The value is a policy constant, not a per-render choice.
-MAX_DEPTH: Final = 3
+DEFAULT_DEPTH: Final = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,7 +34,7 @@ class FolderSize:
 def measure_folder(
     path: str,
     *,
-    max_depth: int = MAX_DEPTH,
+    max_depth: int = DEFAULT_DEPTH,
     cancel: threading.Event | None = None,
 ) -> FolderSize | None:
     """Sum regular-file sizes under ``path``, entering at most ``max_depth`` levels.

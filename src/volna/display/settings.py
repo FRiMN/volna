@@ -17,6 +17,7 @@ from importlib import resources
 from typing import Any, TypeVar, cast
 
 from ..core import SortKey
+from ..folder_size import DEFAULT_DEPTH
 from .grouping import Grouping
 from .zoom import (
     DEFAULT_ZOOM,
@@ -269,6 +270,63 @@ def startup_directory_from_value(raw: object) -> StartupDirectory:
             return DEFAULT_STARTUP_DIRECTORY
 
     return DEFAULT_STARTUP_DIRECTORY
+
+
+class FolderSizeDepth(IntEnum):
+    """How many directory levels below the measured folder the walk enters.
+
+    Stored in ``settings.json`` as an integer, so the file stays readable and
+    old builds ignore the additive key. The choices are a bounded policy, not
+    an open number: every extra level multiplies the background work, and the
+    value is a display/performance trade-off with a visible hint.
+    """
+
+    ONE = 1
+    TWO = 2
+    THREE = 3
+    FOUR = 4
+    FIVE = 5
+
+    @property
+    def label(self) -> str:
+        """Display name of the choice, e.g. «3 уровня»."""
+        return _FOLDER_SIZE_DEPTH_LABELS[self]
+
+    @property
+    def hint(self) -> str:
+        """What the depth means for a directory row."""
+        return (
+            f"Глубина вложенности: {self.label}. Файлы на этом уровне ещё "
+            "считаются, более глубокие подпапки — нет; неполная сумма "
+            "помечается «~»."
+        )
+
+    @classmethod
+    def from_value(cls, raw: object) -> FolderSizeDepth:
+        """Decode a stored depth; junk falls back to the default."""
+        if isinstance(raw, bool) or not isinstance(raw, int):
+            return cls(DEFAULT_DEPTH)
+        try:
+            return cls(raw)
+        except ValueError:
+            return cls(DEFAULT_DEPTH)
+
+
+_FOLDER_SIZE_DEPTH_LABELS: dict[FolderSizeDepth, str] = {
+    FolderSizeDepth.ONE: "1 уровень",
+    FolderSizeDepth.TWO: "2 уровня",
+    FolderSizeDepth.THREE: "3 уровня",
+    FolderSizeDepth.FOUR: "4 уровня",
+    FolderSizeDepth.FIVE: "5 уровней",
+}
+
+DEFAULT_FOLDER_SIZE_DEPTH = FolderSizeDepth(DEFAULT_DEPTH)
+FOLDER_SIZE_DEPTHS = tuple(FolderSizeDepth)
+
+
+def folder_size_depth_from_value(raw: object) -> FolderSizeDepth:
+    """Decode the stored depth, keeping the settings module's naming."""
+    return FolderSizeDepth.from_value(raw)
 
 
 class FolderIcons(StrEnum):

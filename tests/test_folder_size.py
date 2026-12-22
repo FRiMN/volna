@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from volna import folder_size
-from volna.folder_size import MAX_DEPTH, FolderSize, measure_folder
+from volna.folder_size import DEFAULT_DEPTH, FolderSize, measure_folder
 
 
 def _write(path: Path, size: int) -> None:
@@ -23,7 +23,7 @@ def _write(path: Path, size: int) -> None:
 
 
 def test_default_depth_is_a_small_bounded_walk() -> None:
-    assert MAX_DEPTH == 3
+    assert DEFAULT_DEPTH == 3
 
 
 def test_measures_files_up_to_the_configured_depth(tmp_path: Path) -> None:

@@ -8,8 +8,16 @@ def make(
     kind: Kind = Kind.FILE,
     size: int | None = None,
     mtime: float | None = None,
+    folder_size: int | None = None,
 ) -> Entry:
-    return Entry(name=name, path=f"/d/{name}", kind=kind, size=size, mtime=mtime)
+    return Entry(
+        name=name,
+        path=f"/d/{name}",
+        kind=kind,
+        size=size,
+        mtime=mtime,
+        folder_size=folder_size,
+    )
 
 
 def test_name_key_is_casefolded() -> None:
@@ -95,3 +103,15 @@ def test_sort_by_mtime_without_folders_first_mixes_kinds() -> None:
     sort_entries(entries, key=SortKey.MTIME, folders_first=False)
 
     assert [entry.name for entry in entries] == ["a", "dir", "c"]
+
+
+def test_sort_by_size_uses_the_measured_folder_size() -> None:
+    entries = [
+        make("small", size=100),
+        make("docs", kind=Kind.DIR, size=4096, folder_size=300),
+        make("big", size=500),
+    ]
+
+    sort_entries(entries, key=SortKey.SIZE, folders_first=False)
+
+    assert [entry.name for entry in entries] == ["small", "docs", "big"]

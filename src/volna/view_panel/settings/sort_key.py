@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import gi
 
+from ...i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk  # noqa: E402
@@ -13,9 +15,9 @@ from ..controls import radio_row  # noqa: E402
 from .base import ChangeCallback, SettingFeature, SettingsSection  # noqa: E402
 
 _ROWS: tuple[tuple[SortKey, str], ...] = (
-    (SortKey.MTIME, "Дата изменения"),
-    (SortKey.SIZE, "Размер"),
-    (SortKey.NAME, "Имя"),
+    (SortKey.MTIME, _("Дата изменения")),
+    (SortKey.SIZE, _("Размер")),
+    (SortKey.NAME, _("Имя")),
 )
 
 

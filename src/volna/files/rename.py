@@ -32,6 +32,7 @@ from enum import Enum
 from functools import lru_cache
 from pathlib import Path
 
+from ..i18n import _
 from ..text import one_line
 from .listing import listed_child
 
@@ -101,12 +102,12 @@ def rename_target(
             one_line(directory),
         )
         return _failed(
-            target, "Объект не из этого каталога", "путь вне каталога листинга"
+            target, _("Объект не из этого каталога"), _("путь вне каталога листинга")
         )
 
     problem = validate_name(new_name, directory)
     if problem is not None:
-        return _failed(target, problem, "имя не один компонент пути")
+        return _failed(target, problem, _("имя не один компонент пути"))
 
     destination = path.parent / new_name
     if destination == path:
@@ -121,7 +122,7 @@ def rename_target(
             _LOG.info(
                 "cannot rename %s: %s is taken", one_line(path), one_line(destination)
             )
-            return _failed(target, "Имя уже занято", "цель существует")
+            return _failed(target, _("Имя уже занято"), _("цель существует"))
         # A case-only change on a case-insensitive filesystem is the object
         # colliding with itself, not with another one: the plain call lets the
         # filesystem apply the new spelling.
@@ -139,17 +140,17 @@ def rename_target(
 def validate_name(name: str, directory: Path) -> str | None:
     """The reason ``name`` cannot be one path component, or ``None``."""
     if not name:
-        return "Имя не может быть пустым"
+        return _("Имя не может быть пустым")
     if name in (".", ".."):
-        return "Служебное имя «.» или «..» не подходит"
+        return _("Служебное имя «.» или «..» не подходит")
     if "/" in name:
-        return "Имя не может содержать «/»"
+        return _("Имя не может содержать «/»")
     if "\x00" in name:
-        return "В имени есть недопустимый символ"
+        return _("В имени есть недопустимый символ")
 
     limit = name_max(directory)
     if len(os.fsencode(name)) > limit:
-        return f"Имя длиннее {limit} байт"
+        return _("Имя длиннее %(limit)d байт") % {"limit": limit}
 
     return None
 
@@ -181,7 +182,7 @@ def base_name_length(name: str, is_dir: bool) -> int:
 
 def rename_report(old_name: str, new_name: str, done: bool) -> str:
     """The journal's one line: what happened to which name."""
-    verb = "Переименовано" if done else "Не удалось переименовать"
+    verb = _("Переименовано") if done else _("Не удалось переименовать")
     return f"{verb}: {one_line(old_name)} → {one_line(new_name)}"
 
 
@@ -203,23 +204,23 @@ def _failed_from_os(target: RenameTarget, path: Path, exc: OSError) -> RenameRes
 
 def _reason(code: int, exc: OSError) -> str:
     if code in _UNSUPPORTED:
-        return "Файловая система не поддерживает переименование без замены"
+        return _("Файловая система не поддерживает переименование без замены")
     if code == errno.EEXIST:
-        return "Имя уже занято"
+        return _("Имя уже занято")
     if code == errno.ENOENT:
-        return "Объект исчез"
+        return _("Объект исчез")
     if code in (errno.EACCES, errno.EROFS):
-        return "Каталог доступен только для чтения"
+        return _("Каталог доступен только для чтения")
     if code == errno.EPERM:
-        return "Нет прав на переименование"
+        return _("Нет прав на переименование")
     if code == errno.EBUSY:
-        return "Объект занят"
+        return _("Объект занят")
     if code == errno.EXDEV:
-        return "Объект на другой файловой системе"
+        return _("Объект на другой файловой системе")
     if code == errno.ENAMETOOLONG:
-        return "Имя длиннее предела файловой системы"
+        return _("Имя длиннее предела файловой системы")
 
-    return exc.strerror or "Не удалось переименовать"
+    return exc.strerror or _("Не удалось переименовать")
 
 
 def _is_same_object(left: Path, right: Path) -> bool:

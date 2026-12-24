@@ -15,22 +15,23 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
+from ..i18n import _
 from ..text import one_line
 
 _LOG = logging.getLogger("volna.create")
 
 NAME_MAX = 255
 
-_INVALID_NAME = "Недопустимое имя"
-_EMPTY_NAME = "Введите имя"
-_LONG_NAME = "Имя слишком длинное"
-_EXISTS = "Объект с таким именем уже существует"
-_NO_ACCESS = "Нет прав на создание в этом каталоге"
-_READ_ONLY = "Каталог доступен только для чтения"
-_NO_SPACE = "Недостаточно места на диске"
-_NO_DIRECTORY = "Каталог больше не существует"
-_NOT_DIRECTORY = "Указанный путь не является каталогом"
-_BAD_DIRECTORY = "Недопустимый путь к каталогу"
+_INVALID_NAME = _("Недопустимое имя")
+_EMPTY_NAME = _("Введите имя")
+_LONG_NAME = _("Имя слишком длинное")
+_EXISTS = _("Объект с таким именем уже существует")
+_NO_ACCESS = _("Нет прав на создание в этом каталоге")
+_READ_ONLY = _("Каталог доступен только для чтения")
+_NO_SPACE = _("Недостаточно места на диске")
+_NO_DIRECTORY = _("Каталог больше не существует")
+_NOT_DIRECTORY = _("Указанный путь не является каталогом")
+_BAD_DIRECTORY = _("Недопустимый путь к каталогу")
 
 
 class CreateKind(Enum):
@@ -143,4 +144,4 @@ def _error_message(exc: OSError) -> str:
         return _NOT_DIRECTORY
 
     reason = exc.strerror or str(exc)
-    return f"Не удалось создать: {one_line(reason)}"
+    return _("Не удалось создать: %(reason)s") % {"reason": one_line(reason)}

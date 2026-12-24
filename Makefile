@@ -41,8 +41,9 @@ install:
 	install -d -m 0755 "$(DESTDIR)$(BINDIR)"
 	printf '%s\n' \
 		'#!$(PYTHON)' \
-		'import sys' \
-		"sys.path.insert(0, '$(PYLIBDIR)')" \
+		'import os, sys' \
+		"if '$(PYLIBDIR)' not in sys.path: sys.path.insert(0, '$(PYLIBDIR)')" \
+		"os.environ.setdefault('VOLNA_LOCALEDIR', '$(DATADIR)/locale')" \
 		'from volna.main import main' \
 		'raise SystemExit(main())' > "$(DESTDIR)$(BINDIR)/volna"
 	chmod 0755 "$(DESTDIR)$(BINDIR)/volna"
@@ -52,3 +53,8 @@ install:
 	cp -R "src/volna/icons/hicolor/." "$(DESTDIR)$(DATADIR)/icons/hicolor/"
 	find "$(DESTDIR)$(DATADIR)/icons/hicolor" -type d -exec chmod 0755 {} +
 	find "$(DESTDIR)$(DATADIR)/icons/hicolor" -type f -exec chmod 0644 {} +
+	for mo in locale/*/LC_MESSAGES/*.mo; do \
+		[ -f "$$mo" ] || continue; \
+		rel=$${mo#locale/}; \
+		install -Dm0644 "$$mo" "$(DESTDIR)$(DATADIR)/locale/$$rel"; \
+	done

@@ -13,6 +13,8 @@ from collections.abc import Callable, Sequence
 
 import gi
 
+from .i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk, Pango  # noqa: E402
@@ -82,8 +84,8 @@ class GroupOutline:
         button.add_css_class("volna-menu-button")
         button.set_size_request(px(24), px(24))
         button.set_valign(Gtk.Align.CENTER)
-        button.set_tooltip_text("Оглавление групп")
-        button.update_property([Gtk.AccessibleProperty.LABEL], ["Оглавление групп"])
+        button.set_tooltip_text(_("Оглавление групп"))
+        button.update_property([Gtk.AccessibleProperty.LABEL], [_("Оглавление групп")])
         # Icon-only: the glyph carries the meaning, the label lives in the
         # tooltip and the accessible name.
         button.set_child(icon("outline", px(16)))

@@ -44,6 +44,8 @@ from pathlib import Path
 
 import gi
 
+from ..i18n import _
+
 gi.require_version("Gdk", "4.0")
 gi.require_version("GdkPixbuf", "2.0")
 
@@ -114,15 +116,15 @@ class FailureReason(StrEnum):
 
 
 _REASON_TEXT: dict[FailureReason, str] = {
-    FailureReason.UNRECOGNIZED: "формат не распознан или для него нет декодера",
-    FailureReason.UNREADABLE: "файл повреждён или не читается",
-    FailureReason.TOO_LARGE: "изображение слишком большое для превью",
-    FailureReason.NOT_MEDIA: "тип файла не считается медиа",
-    FailureReason.VIDEO_GENERATOR_MISSING: "не установлен ffmpegthumbnailer",
-    FailureReason.VIDEO_FAILED: "ffmpegthumbnailer не смог открыть файл",
-    FailureReason.VIDEO_TIMEOUT: "ffmpegthumbnailer не уложился в таймаут",
-    FailureReason.CACHE_UNWRITABLE: "не удалось записать превью в общий кэш",
-    FailureReason.DIRECTORY_UNREADABLE: "папка не читается или недоступна",
+    FailureReason.UNRECOGNIZED: _("формат не распознан или для него нет декодера"),
+    FailureReason.UNREADABLE: _("файл повреждён или не читается"),
+    FailureReason.TOO_LARGE: _("изображение слишком большое для превью"),
+    FailureReason.NOT_MEDIA: _("тип файла не считается медиа"),
+    FailureReason.VIDEO_GENERATOR_MISSING: _("не установлен ffmpegthumbnailer"),
+    FailureReason.VIDEO_FAILED: _("ffmpegthumbnailer не смог открыть файл"),
+    FailureReason.VIDEO_TIMEOUT: _("ffmpegthumbnailer не уложился в таймаут"),
+    FailureReason.CACHE_UNWRITABLE: _("не удалось записать превью в общий кэш"),
+    FailureReason.DIRECTORY_UNREADABLE: _("папка не читается или недоступна"),
 }
 
 
@@ -1094,15 +1096,16 @@ class Thumbnailer:
             journal.record(
                 Level.WARNING,
                 _JOURNAL_SOURCE,
-                "Ошибок превью больше предела",
-                f"больше {_REPORT_LIMIT} за сессию, дальше только в лог",
+                _("Ошибок превью больше предела"),
+                _("больше %(limit)d за сессию, дальше только в лог")
+                % {"limit": _REPORT_LIMIT},
             )
             return
 
         journal.record(
             Level.WARNING,
             _JOURNAL_SOURCE,
-            f"Не удалось создать превью: {Path(job.path).name}",
+            _("Не удалось создать превью: %(name)s") % {"name": Path(job.path).name},
             f"{_REASON_TEXT[reason]}\n{job.path}",
         )
 
@@ -1120,8 +1123,8 @@ class Thumbnailer:
         journal.record(
             Level.WARNING,
             _JOURNAL_SOURCE,
-            "Слишком много запросов превью",
-            "часть плиток осталась без превью; они появятся при следующей прокрутке",
+            _("Слишком много запросов превью"),
+            _("часть плиток осталась без превью; они появятся при следующей прокрутке"),
         )
 
     def _report_cache(self) -> None:
@@ -1139,9 +1142,11 @@ class Thumbnailer:
         journal.record(
             Level.WARNING,
             _JOURNAL_SOURCE,
-            "Превью не сохраняются в кэш",
-            "каталог общего кэша недоступен для записи: превью будут "
-            "создаваться заново",
+            _("Превью не сохраняются в кэш"),
+            _(
+                "каталог общего кэша недоступен для записи: превью будут "
+                "создаваться заново"
+            ),
         )
 
     def _remember_failure(self, job: _Job) -> None:

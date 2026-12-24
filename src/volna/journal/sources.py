@@ -7,17 +7,19 @@ shown as is: an unknown source is better than a blank line.
 
 from __future__ import annotations
 
+from ..i18n import _
+
 SOURCE_LABELS: dict[str, str] = {
-    "app": "Волна",
-    "devices": "Устройства",
-    "files": "Файлы",
-    "journal": "Журнал",
-    "launch": "Запуск",
-    "network": "Сеть",
-    "preview": "Превью",
-    "scan": "Каталог",
-    "settings": "Настройки",
-    "trash": "Корзина",
+    "app": _("Волна"),
+    "devices": _("Устройства"),
+    "files": _("Файлы"),
+    "journal": _("Журнал"),
+    "launch": _("Запуск"),
+    "network": _("Сеть"),
+    "preview": _("Превью"),
+    "scan": _("Каталог"),
+    "settings": _("Настройки"),
+    "trash": _("Корзина"),
 }
 
 

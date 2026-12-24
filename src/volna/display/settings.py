@@ -18,6 +18,7 @@ from typing import Any, TypeVar, cast
 
 from ..core import SortKey
 from ..folder_size import DEFAULT_DEPTH
+from ..i18n import _
 from .grouping import Grouping
 from .zoom import (
     DEFAULT_ZOOM,
@@ -160,8 +161,8 @@ def _manifest_text() -> str:
 
 # A missing or broken manifest must not leave the settings window empty.
 _FALLBACK_THEMES = (
-    Theme("dark", "Тёмная", True),
-    Theme("light", "Светлая", False),
+    Theme("dark", _("Тёмная"), True),
+    Theme("light", _("Светлая"), False),
 )
 
 THEMES: tuple[Theme, ...] = load_themes()
@@ -204,24 +205,30 @@ class FileIcons(StrEnum):
 
 
 _FILE_ICONS_LABELS: dict[FileIcons, str] = {
-    FileIcons.OWN: "Свои иконки",
-    FileIcons.TYPES: "Иконки типов из системной темы",
-    FileIcons.ALL: "Все иконки из системной темы",
+    FileIcons.OWN: _("Свои иконки"),
+    FileIcons.TYPES: _("Иконки типов из системной темы"),
+    FileIcons.ALL: _("Все иконки из системной темы"),
 }
 
 _FILE_ICONS_HINTS: dict[FileIcons, str] = {
     FileIcons.OWN: (
-        "Все файлы выглядят одинаково: тип на иконку не влияет. Папка и "
-        "исполняемый файл сохраняют свои пометки."
+        _(
+            "Все файлы выглядят одинаково: тип на иконку не влияет. Папка и "
+            "исполняемый файл сохраняют свои пометки."
+        )
     ),
     FileIcons.TYPES: (
-        "Файл получает иконку своего типа из системной темы иконок. Её "
-        "выбирают в настройках рабочего стола, тема приложения на неё не "
-        "влияет. Если для типа есть только общая иконка, остаётся наша."
+        _(
+            "Файл получает иконку своего типа из системной темы иконок. Её "
+            "выбирают в настройках рабочего стола, тема приложения на неё не "
+            "влияет. Если для типа есть только общая иконка, остаётся наша."
+        )
     ),
     FileIcons.ALL: (
-        "Иконка типа, а если системная тема иконок его не различает — её "
-        "общая иконка. Незнакомые файлы тоже получают иконку из системной темы."
+        _(
+            "Иконка типа, а если системная тема иконок его не различает — её "
+            "общая иконка. Незнакомые файлы тоже получают иконку из системной темы."
+        )
     ),
 }
 
@@ -246,15 +253,17 @@ class StartupDirectory(StrEnum):
 
 
 _STARTUP_DIRECTORY_LABELS: dict[StartupDirectory, str] = {
-    StartupDirectory.HOME: "Домашняя папка",
-    StartupDirectory.LAST: "Последняя папка",
+    StartupDirectory.HOME: _("Домашняя папка"),
+    StartupDirectory.LAST: _("Последняя папка"),
 }
 
 _STARTUP_DIRECTORY_HINTS: dict[StartupDirectory, str] = {
-    StartupDirectory.HOME: "Каждый запуск открывает домашнюю папку.",
+    StartupDirectory.HOME: _("Каждый запуск открывает домашнюю папку."),
     StartupDirectory.LAST: (
-        "Запуск открывает папку, в которой закрылось окно. Если её больше "
-        "нет, открывается домашняя папка."
+        _(
+            "Запуск открывает папку, в которой закрылось окно. Если её больше "
+            "нет, открывается домашняя папка."
+        )
     ),
 }
 
@@ -330,16 +339,18 @@ class FolderIcons(StrEnum):
 
 
 _FOLDER_ICONS_LABELS: dict[FolderIcons, str] = {
-    FolderIcons.OWN: "Свои иконки",
-    FolderIcons.THEME: "Иконки из системной темы",
+    FolderIcons.OWN: _("Свои иконки"),
+    FolderIcons.THEME: _("Иконки из системной темы"),
 }
 
 _FOLDER_ICONS_HINTS: dict[FolderIcons, str] = {
-    FolderIcons.OWN: "Все папки рисуются синей иконкой приложения.",
+    FolderIcons.OWN: _("Все папки рисуются синей иконкой приложения."),
     FolderIcons.THEME: (
-        "Папка получает иконку из системной темы иконок (её выбирают в "
-        "настройках рабочего стола), превью папки рисуется поверх неё. Если в "
-        "ней нет иконки папки, остаётся наша."
+        _(
+            "Папка получает иконку из системной темы иконок (её выбирают в "
+            "настройках рабочего стола), превью папки рисуется поверх неё. Если в "
+            "ней нет иконки папки, остаётся наша."
+        )
     ),
 }
 
@@ -366,16 +377,16 @@ class LowSpaceThreshold(IntEnum):
     @property
     def label(self) -> str:
         """Display name of the choice, e.g. «10 ГиБ»."""
-        return f"{self.value} ГиБ"
+        return _("%(value)d ГиБ") % {"value": self.value}
 
     @property
     def hint(self) -> str:
         """Explanation of what the choice means for the device list."""
-        return (
+        return _(
             "Число свободного места в списке «Устройства» краснеет, когда "
-            f"свободно не больше {self.value} ГиБ. Том ёмкостью не больше "
-            "порога сравнивается с 10 % своей ёмкости."
-        )
+            "свободно не больше %(value)d ГиБ. Том ёмкостью не больше "
+            "порога сравнивается с 10 %% своей ёмкости."
+        ) % {"value": self.value}
 
     @classmethod
     def from_value(cls, raw: object) -> LowSpaceThreshold:
@@ -458,9 +469,9 @@ class ViewMode(StrEnum):
 
 
 _MODE_LABELS: dict[ViewMode, str] = {
-    ViewMode.DETAILS: "Подробности",
-    ViewMode.COLUMNS: "Столбцы",
-    ViewMode.ICONS: "Значки",
+    ViewMode.DETAILS: _("Подробности"),
+    ViewMode.COLUMNS: _("Столбцы"),
+    ViewMode.ICONS: _("Значки"),
 }
 
 # Presentation order for controls: the mockup lists modes «Значки / Столбцы /

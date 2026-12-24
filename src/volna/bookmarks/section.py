@@ -15,6 +15,8 @@ from pathlib import Path
 
 import gi
 
+from ..i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk  # noqa: E402
@@ -67,7 +69,7 @@ class BookmarksSection(LeftSection):
             self._on_note(str(exc))
             return
 
-        self._changed(f"Закладка добавлена: {bookmark.label}")
+        self._changed(_("Закладка добавлена: %(label)s") % {"label": bookmark.label})
 
     def toggle(self, path: Path) -> None:
         """Keep ``path`` or drop it when it is already kept."""
@@ -86,7 +88,7 @@ class BookmarksSection(LeftSection):
             return
 
         if not self._store.save(self._book.items):
-            self._on_error("Не удалось сохранить закладки")
+            self._on_error(_("Не удалось сохранить закладки"))
         self._current = self._current_path()
         self.panel.show(self._book.items, self._current)
         self._on_change()
@@ -99,7 +101,7 @@ class BookmarksSection(LeftSection):
         if removed is None:
             return
 
-        self._changed(f"Закладка удалена: {removed.label}")
+        self._changed(_("Закладка удалена: %(label)s") % {"label": removed.label})
 
     def _rename(self, path: Path, label: str) -> str | None:
         try:
@@ -107,7 +109,7 @@ class BookmarksSection(LeftSection):
         except BookmarkError as exc:
             return str(exc)
 
-        self._changed(f"Закладка переименована: {renamed.label}")
+        self._changed(_("Закладка переименована: %(label)s") % {"label": renamed.label})
         return None
 
     def _changed(self, note: str) -> None:
@@ -115,7 +117,7 @@ class BookmarksSection(LeftSection):
         if self._store.save(self._book.items):
             self._on_note(note)
         else:
-            self._on_error("Не удалось сохранить закладки")
+            self._on_error(_("Не удалось сохранить закладки"))
 
         self._current = self._current_path()
         self.panel.show(self._book.items, self._current)

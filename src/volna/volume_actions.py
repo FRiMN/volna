@@ -19,6 +19,8 @@ from typing import Protocol
 
 import gi
 
+from .i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gio, Gtk  # noqa: E402
@@ -109,12 +111,14 @@ class VolumeActions:
 
         volume = find_volume(volume_id)
         if volume is None:
-            self._host.note("Том больше не подключён")
+            self._host.note(_("Том больше не подключён"))
             return
 
         detail = " · ".join(part for part in (volume.drive, volume.device) if part)
         self._start(
-            f"Подключение: {volume.label}", detail, reply_status="Монтирование…"
+            _("Подключение: %(label)s") % {"label": volume.label},
+            detail,
+            reply_status=_("Монтирование…"),
         )
         mount_volume(
             volume_id,
@@ -131,15 +135,15 @@ class VolumeActions:
 
         volume = find_mounted_volume(path)
         if volume is None:
-            self._host.note("Том уже отключён")
+            self._host.note(_("Том уже отключён"))
             return
 
         detail = " · ".join(part for part in (volume.drive, volume.device) if part)
         self._unmount_path = volume.path
         self._start(
-            f"Отмонтирование: {volume.label}",
+            _("Отмонтирование: %(label)s") % {"label": volume.label},
             detail,
-            reply_status="Отмонтирование…",
+            reply_status=_("Отмонтирование…"),
         )
         unmount_volume(
             volume.id,
@@ -160,14 +164,14 @@ class VolumeActions:
 
         target = stoppable_drive_mounts(path)
         if target is None:
-            self._host.note("Диск не поддерживает безопасное извлечение")
+            self._host.note(_("Диск не поддерживает безопасное извлечение"))
             return
 
         drive_name, mount_paths = target
         self._start(
-            f"Извлечение: {drive_name or Path(path).name}",
-            "Все тома привода",
-            reply_status="Извлечение…",
+            _("Извлечение: %(name)s") % {"name": drive_name or Path(path).name},
+            _("Все тома привода"),
+            reply_status=_("Извлечение…"),
         )
         self._stop_paths = mount_paths
         stop_drive(
@@ -193,7 +197,7 @@ class VolumeActions:
         if self._job is None:
             return False
 
-        self._host.note("Дождитесь завершения операции с томом")
+        self._host.note(_("Дождитесь завершения операции с томом"))
         return True
 
     def _start(self, title: str, detail: str, *, reply_status: str) -> None:
@@ -205,7 +209,7 @@ class VolumeActions:
             cancel=self._cancel,
         )
         self._operations.start(operation.id)
-        self._operations.status(operation.id, "Ожидание ответа")
+        self._operations.status(operation.id, _("Ожидание ответа"))
         self._job = operation
         self._reply_status = reply_status
         self._stop_paths = ()
@@ -228,7 +232,7 @@ class VolumeActions:
         if self._job is None:
             return
 
-        self._operations.status(self._job.id, "Отмена…")
+        self._operations.status(self._job.id, _("Отмена…"))
         if self._cancellable is not None:
             self._cancellable.cancel()
         self._host.update_status()
@@ -248,8 +252,10 @@ class VolumeActions:
             return
 
         if path is None or not path.is_dir():
-            self._journal.record(Level.ERROR, "devices", "Подключённый том недоступен")
-            self._host.note("Подключённый том недоступен")
+            self._journal.record(
+                Level.ERROR, "devices", _("Подключённый том недоступен")
+            )
+            self._host.note(_("Подключённый том недоступен"))
             return
 
         self._host.navigate(path)
@@ -265,20 +271,20 @@ class VolumeActions:
         if operation is not None:
             if error == STOP_CANCELLED:
                 self._operations.finish(
-                    operation.id, OperationState.CANCELLED, status="Отменено"
+                    operation.id, OperationState.CANCELLED, status=_("Отменено")
                 )
             elif error:
                 self._operations.finish(
                     operation.id,
                     OperationState.FAILED,
-                    status="Не удалось",
+                    status=_("Не удалось"),
                     detail=error,
                 )
             else:
                 self._operations.finish(
                     operation.id,
                     OperationState.DONE,
-                    status="Извлечено",
+                    status=_("Извлечено"),
                     detail=", ".join(str(path) for path in mount_paths),
                 )
 
@@ -318,24 +324,27 @@ class VolumeActions:
     ) -> None:
         if error == MOUNT_CANCELLED:
             self._operations.finish(
-                operation.id, OperationState.CANCELLED, status="Отменено"
+                operation.id, OperationState.CANCELLED, status=_("Отменено")
             )
         elif error:
             self._operations.finish(
-                operation.id, OperationState.FAILED, status="Не удалось", detail=error
+                operation.id,
+                OperationState.FAILED,
+                status=_("Не удалось"),
+                detail=error,
             )
         elif path is None or not path.is_dir():
             self._operations.finish(
                 operation.id,
                 OperationState.FAILED,
-                status="Не удалось",
-                detail="Том подключён, но локального пути нет",
+                status=_("Не удалось"),
+                detail=_("Том подключён, но локального пути нет"),
             )
         else:
             self._operations.finish(
                 operation.id,
                 OperationState.DONE,
-                status="Подключено",
+                status=_("Подключено"),
                 detail=str(path),
             )
 
@@ -344,17 +353,20 @@ class VolumeActions:
     ) -> None:
         if error == UNMOUNT_CANCELLED:
             self._operations.finish(
-                operation.id, OperationState.CANCELLED, status="Отменено"
+                operation.id, OperationState.CANCELLED, status=_("Отменено")
             )
         elif error:
             self._operations.finish(
-                operation.id, OperationState.FAILED, status="Не удалось", detail=error
+                operation.id,
+                OperationState.FAILED,
+                status=_("Не удалось"),
+                detail=error,
             )
         else:
             self._operations.finish(
                 operation.id,
                 OperationState.DONE,
-                status="Отмонтировано",
+                status=_("Отмонтировано"),
                 detail=str(mount_path) if mount_path is not None else "",
             )
 

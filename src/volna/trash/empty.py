@@ -21,6 +21,8 @@ from enum import Enum
 
 import gi
 
+from ..i18n import _
+
 gi.require_version("Gio", "2.0")
 
 from gi.repository import Gio, GLib  # noqa: E402
@@ -134,11 +136,14 @@ def _is_not_found(exc: GLib.Error) -> bool:
 def empty_summary(results: Sequence[EmptyResult]) -> str:
     """One-line result for the status bar after emptying the trash."""
     if not results:
-        return "Корзина уже пуста"
+        return _("Корзина уже пуста")
 
     removed = sum(1 for result in results if result.removed)
     if removed == len(results):
-        return f"Корзина очищена: {removed}"
+        return _("Корзина очищена: %(count)d") % {"count": removed}
     if removed:
-        return f"Удалено: {removed} из {len(results)}"
-    return f"Не удалось очистить корзину: {len(results)}"
+        return _("Удалено: %(done)d из %(total)d") % {
+            "done": removed,
+            "total": len(results),
+        }
+    return _("Не удалось очистить корзину: %(count)d") % {"count": len(results)}

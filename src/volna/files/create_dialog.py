@@ -11,6 +11,8 @@ from collections.abc import Callable
 
 import gi
 
+from ..i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import GLib, Gtk  # noqa: E402
@@ -55,9 +57,9 @@ class CreateDialog:
 
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
         buttons.set_halign(Gtk.Align.END)
-        cancel = dialog_button("Отмена", "is-cancel")
+        cancel = dialog_button(_("Отмена"), "is-cancel")
         cancel.connect("clicked", lambda _button: self.cancel())
-        self._submit_button = dialog_button("Создать", "is-primary")
+        self._submit_button = dialog_button(_("Создать"), "is-primary")
         self._submit_button.connect("clicked", lambda _button: self._confirm())
         buttons.append(cancel)
         buttons.append(self._submit_button)
@@ -78,9 +80,13 @@ class CreateDialog:
     def open(self, kind: CreateKind, on_submit: Callable[[str], str | None]) -> None:
         self._on_submit = on_submit
         if kind is CreateKind.FILE:
-            title, caption, default = "Создать файл", "Имя файла", "Новый файл"
+            title, caption, default = _("Создать файл"), _("Имя файла"), _("Новый файл")
         else:
-            title, caption, default = "Создать папку", "Имя папки", "Новая папка"
+            title, caption, default = (
+                _("Создать папку"),
+                _("Имя папки"),
+                _("Новая папка"),
+            )
 
         self._title.set_text(title)
         self._caption.set_text(caption)

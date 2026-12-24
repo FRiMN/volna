@@ -24,6 +24,13 @@ from typing import NoReturn
 
 import pytest
 
+# The UI source language is Russian and the existing widget tests assert its
+# texts; keep the test process deterministic regardless of the host locale.
+os.environ["LC_ALL"] = "ru_RU.UTF-8"
+os.environ["LC_MESSAGES"] = "ru_RU.UTF-8"
+os.environ["LANG"] = "ru_RU.UTF-8"
+os.environ["LANGUAGE"] = "ru_RU"
+
 
 def _unavailable(reason: str) -> NoReturn:
     """Skip without a usable display locally; fail in CI, where a skip is a lie.

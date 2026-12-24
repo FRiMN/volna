@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import gi
 
+from ...i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk  # noqa: E402
@@ -22,7 +24,7 @@ class ShowHiddenSetting(SettingFeature):
         self._button: Gtk.CheckButton | None = None
 
     def widget(self) -> Gtk.Widget:
-        self._button = checkbox_row("Показывать скрытые файлы")
+        self._button = checkbox_row(_("Показывать скрытые файлы"))
         self._button.connect("toggled", self._on_toggled)
 
         return self._button

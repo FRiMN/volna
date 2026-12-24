@@ -9,10 +9,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from .app_info import APP_NAME
+from .i18n import _
 from .trash import TRASH_URI, is_trash_location
 
-_HOME_TITLE = "Домашняя папка"
-_TRASH_TITLE = "Корзина"
+_HOME_TITLE = _("Домашняя папка")
+_TRASH_TITLE = _("Корзина")
 _DOWNLOAD_NAMES = ("Загрузки", "Downloads")
 
 _FOLDER_GLYPH = "folder-filled"
@@ -81,6 +82,6 @@ def content_icon(is_dir: bool, executable: bool = False) -> str:
 def content_icon_label(is_dir: bool, executable: bool = False) -> str:
     """Accessible name for the row glyph (the table has no «Тип» column yet)."""
     if is_dir:
-        return "Папка"
+        return _("Папка")
 
-    return "Исполняемый файл" if executable else "Файл"
+    return _("Исполняемый файл") if executable else _("Файл")

@@ -13,6 +13,8 @@ from pathlib import Path
 
 import gi
 
+from ..i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
@@ -25,7 +27,7 @@ from ..transfer_dnd import DragSession, install_fixed_zone  # noqa: E402
 from ..widgets import dismiss_on_outside_click  # noqa: E402
 from .model import MAX_LABEL_LENGTH, Bookmark  # noqa: E402
 
-_MENU_HINT = "Правый клик — переименовать или удалить"
+_MENU_HINT = _("Правый клик — переименовать или удалить")
 
 
 class BookmarksPanel:
@@ -104,9 +106,12 @@ class BookmarksPanel:
         row.set_tooltip_text(f"{shown_path}\n{_MENU_HINT}")
         if current:
             row.add_css_class("is-current")
-        accessible = f"Открыть закладку: {bookmark.label}, {shown_path}"
+        accessible = _("Открыть закладку: %(label)s, %(path)s") % {
+            "label": bookmark.label,
+            "path": shown_path,
+        }
         if current:
-            accessible += " (текущий каталог)"
+            accessible += _(" (текущий каталог)")
         row.update_property([Gtk.AccessibleProperty.LABEL], [accessible])
 
         content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
@@ -146,15 +151,17 @@ class BookmarksPanel:
         box.set_valign(Gtk.Align.CENTER)
         box.set_vexpand(True)
 
-        heading = Gtk.Label(label="Закладок нет")
+        heading = Gtk.Label(label=_("Закладок нет"))
         heading.add_css_class("volna-bookmark-empty-title")
         heading.set_halign(Gtk.Align.CENTER)
         box.append(heading)
 
         hint = Gtk.Label(
             label=(
-                "Звезда в тулбаре редактора добавляет каталог в закладки "
-                "и убирает его. Добавить можно и по Ctrl+B."
+                _(
+                    "Звезда в тулбаре редактора добавляет каталог в закладки "
+                    "и убирает его. Добавить можно и по Ctrl+B."
+                )
             )
         )
         hint.add_css_class("volna-bookmark-empty-hint")
@@ -200,11 +207,13 @@ class BookmarksPanel:
 
         items = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
         items.add_css_class("volna-menu-box")
-        items.append(self._menu_item("Открыть", lambda: self._on_open(bookmark.path)))
         items.append(
-            self._menu_item("Переименовать…", lambda: self._open_rename(bookmark))
+            self._menu_item(_("Открыть"), lambda: self._on_open(bookmark.path))
         )
-        items.append(self._menu_item("Удалить", lambda: self._remove(bookmark)))
+        items.append(
+            self._menu_item(_("Переименовать…"), lambda: self._open_rename(bookmark))
+        )
+        items.append(self._menu_item(_("Удалить"), lambda: self._remove(bookmark)))
         popover.set_child(items)
         popover.connect("closed", self._on_menu_closed)
 
@@ -274,12 +283,12 @@ class _RenameDialog:
         self._destroyed = False
         self._root, card = dialog_card(parent)
 
-        heading = Gtk.Label(label="Переименовать закладку")
+        heading = Gtk.Label(label=_("Переименовать закладку"))
         heading.set_halign(Gtk.Align.START)
         heading.add_css_class("volna-preset-dialog-title")
         card.append(heading)
 
-        caption = Gtk.Label(label="Название закладки")
+        caption = Gtk.Label(label=_("Название закладки"))
         caption.set_halign(Gtk.Align.START)
         caption.add_css_class("volna-preset-dialog-label")
         card.append(caption)
@@ -288,7 +297,7 @@ class _RenameDialog:
         self._entry.add_css_class("volna-preset-dialog-entry")
         self._entry.set_max_length(MAX_LABEL_LENGTH)
         self._entry.update_property(
-            [Gtk.AccessibleProperty.LABEL], ["Название закладки"]
+            [Gtk.AccessibleProperty.LABEL], [_("Название закладки")]
         )
         self._entry.connect("activate", lambda _entry: self._confirm())
         escape_cancels(self._entry, self.cancel)
@@ -304,9 +313,9 @@ class _RenameDialog:
 
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
         buttons.set_halign(Gtk.Align.END)
-        cancel = dialog_button("Отмена", "is-cancel")
+        cancel = dialog_button(_("Отмена"), "is-cancel")
         cancel.connect("clicked", lambda _button: self.cancel())
-        self._save_button = dialog_button("Сохранить", "is-primary")
+        self._save_button = dialog_button(_("Сохранить"), "is-primary")
         self._save_button.connect("clicked", lambda _button: self._confirm())
         buttons.append(cancel)
         buttons.append(self._save_button)

@@ -14,6 +14,8 @@ from xml.sax.saxutils import escape
 
 import gi
 
+from ..i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk, Pango  # noqa: E402
@@ -44,8 +46,8 @@ class NetworkPanel:
     def show_loading(self) -> None:
         """Say that discovery is in flight; the window replaces it when done."""
         self.show_message(
-            "Поиск в сети…",
-            "GVfs опрашивает DNS-SD (Avahi) и WS-Discovery.",
+            _("Поиск в сети…"),
+            _("GVfs опрашивает DNS-SD (Avahi) и WS-Discovery."),
         )
 
     def show_message(self, title: str, hint: str = "") -> None:
@@ -76,7 +78,7 @@ class NetworkPanel:
         row.set_halign(Gtk.Align.FILL)
         row.set_tooltip_markup(_tooltip(place))
 
-        action = "Открыть" if place.mounted else "Подключить"
+        action = _("Открыть") if place.mounted else _("Подключить")
         row.update_property(
             [Gtk.AccessibleProperty.LABEL],
             [f"{action} «{place.label}»"],
@@ -132,13 +134,15 @@ class NetworkPanel:
 def _empty_state(view: NetworkView) -> tuple[str, str]:
     """Title and hint for an empty view: a failure is not an empty network."""
     if view.error:
-        return "Сеть недоступна", view.error
+        return _("Сеть недоступна"), view.error
 
     return (
-        "Серверы не найдены",
-        "GVfs не обнаружил серверы в локальной сети. "
-        "Ресурсы, смонтированные системой или другими приложениями, "
-        "появятся здесь.",
+        _("Серверы не найдены"),
+        _(
+            "GVfs не обнаружил серверы в локальной сети. "
+            "Ресурсы, смонтированные системой или другими приложениями, "
+            "появятся здесь."
+        ),
     )
 
 
@@ -146,9 +150,11 @@ def _tooltip(place: NetworkPlace) -> str:
     """Rows are compact: the URI, the mount point and the action go here."""
     lines = [f"<b>{escape(place.label)}</b>", escape(place.source or place.uri)]
     if place.path is not None:
-        lines.append(f"Точка подключения: {escape(str(place.path))}")
-        lines.append("Нажмите, чтобы открыть")
+        lines.append(
+            _("Точка подключения: %(path)s") % {"path": escape(str(place.path))}
+        )
+        lines.append(_("Нажмите, чтобы открыть"))
     else:
-        lines.append("Нажмите, чтобы подключить")
+        lines.append(_("Нажмите, чтобы подключить"))
 
     return "\n".join(lines)

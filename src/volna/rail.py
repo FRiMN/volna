@@ -18,6 +18,8 @@ from functools import partial
 
 import gi
 
+from .i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk  # noqa: E402
@@ -72,7 +74,7 @@ class Rail(Gtk.Box):
 
         self.trash_button = icon_button(
             "trash",
-            "Открыть корзину",
+            _("Открыть корзину"),
             on_trash,
             size=px(32),
             icon_size=px(20),
@@ -117,10 +119,13 @@ class Rail(Gtk.Box):
         for button_section, button in self._buttons.items():
             title = LEFT_SECTIONS[button_section]
             if button_section != section:
-                text = f"Открыть панель «{title}»"
+                text = _("Открыть панель «%(title)s»") % {"title": title}
             else:
-                action = "Скрыть" if open_ else "Показать"
-                text = f"{action} панель «{title}»"
+                action = _("Скрыть") if open_ else _("Показать")
+                text = _("%(action)s панель «%(title)s»") % {
+                    "action": action,
+                    "title": title,
+                }
 
             button.set_tooltip_text(text)
             button.update_property([Gtk.AccessibleProperty.LABEL], [text])

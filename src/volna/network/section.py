@@ -9,6 +9,8 @@ from pathlib import Path
 
 import gi
 
+from ..i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import GLib, Gtk  # noqa: E402
@@ -96,7 +98,7 @@ class NetworkSection(LeftSection):
             view = read_network(volume)
         except Exception:  # the worker must not die with the exception unseen
             _LOG.exception("network discovery failed")
-            view = NetworkView(error="Не удалось прочитать список сети")
+            view = NetworkView(error=_("Не удалось прочитать список сети"))
 
         GLib.idle_add(self._ready, request, view)
 
@@ -118,10 +120,12 @@ class NetworkSection(LeftSection):
             return False
 
         self._loading = False
-        self._on_error("Сеть не отвечает")
+        self._on_error(_("Сеть не отвечает"))
         self.panel.show_message(
-            "Сеть не отвечает",
-            "GVfs не ответил за 20 секунд. Откройте раздел ещё раз, чтобы повторить.",
+            _("Сеть не отвечает"),
+            _(
+                "GVfs не ответил за 20 секунд. Откройте раздел ещё раз, чтобы повторить."
+            ),
         )
         return False
 
@@ -136,7 +140,7 @@ class NetworkSection(LeftSection):
             self._on_open_path(place.path)
             return
 
-        self._on_note(f"Подключение: {place.label}")
+        self._on_note(_("Подключение: %(label)s") % {"label": place.label})
         self._operation = Gtk.MountOperation(parent=self._parent)
         mount_place(place, self._operation, self._on_mounted)
 
@@ -150,7 +154,7 @@ class NetworkSection(LeftSection):
             return
 
         if path is None or not path.is_dir():
-            self._on_error("Подключённая папка недоступна")
+            self._on_error(_("Подключённая папка недоступна"))
             return
 
         self._on_open_path(path)

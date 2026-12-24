@@ -17,6 +17,8 @@ from collections.abc import Callable
 
 import gi
 
+from ..i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import GLib, Gtk  # noqa: E402
@@ -24,7 +26,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 from ..dialogs import dialog_button, dialog_card, escape_cancels  # noqa: E402
 from .rename import base_name_length  # noqa: E402
 
-BUSY_TEXT = "Переименование…"
+BUSY_TEXT = _("Переименование…")
 
 
 class RenameWindow:
@@ -37,13 +39,13 @@ class RenameWindow:
         # movable, and the title bar is what the desktop uses as its handle.
         self._root, card = dialog_card(parent, modal=False, decorated=True)
         self._root.add_css_class("volna-rename-window")
-        self._root.set_title("Переименовать")
+        self._root.set_title(_("Переименовать"))
         # The title bar's close button hides the window: a destroyed one would
         # paint black when presented again, and the renamed object may still be
         # waiting for an answer (R-RECOVER, like the settings window).
         self._root.set_hide_on_close(True)
 
-        caption = Gtk.Label(label="Новое имя")
+        caption = Gtk.Label(label=_("Новое имя"))
         caption.set_halign(Gtk.Align.START)
         caption.add_css_class("volna-preset-dialog-label")
         card.append(caption)
@@ -64,9 +66,9 @@ class RenameWindow:
 
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         buttons.set_halign(Gtk.Align.END)
-        self._cancel_button = dialog_button("Отмена", "is-cancel")
+        self._cancel_button = dialog_button(_("Отмена"), "is-cancel")
         self._cancel_button.connect("clicked", lambda _button: self.cancel())
-        self._confirm_button = dialog_button("Переименовать", "is-primary")
+        self._confirm_button = dialog_button(_("Переименовать"), "is-primary")
         self._confirm_button.connect("clicked", lambda _button: self._confirm())
         buttons.append(self._cancel_button)
         buttons.append(self._confirm_button)

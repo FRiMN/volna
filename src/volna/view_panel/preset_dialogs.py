@@ -15,6 +15,8 @@ from collections.abc import Callable, Sequence
 
 import gi
 
+from ..i18n import _, ngettext
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import GLib, Gtk  # noqa: E402
@@ -57,7 +59,7 @@ class _NameDialog:
         heading.add_css_class("volna-preset-dialog-title")
         card.append(heading)
 
-        caption = Gtk.Label(label="Название пресета")
+        caption = Gtk.Label(label=_("Название пресета"))
         caption.set_halign(Gtk.Align.START)
         caption.add_css_class("volna-preset-dialog-label")
         card.append(caption)
@@ -73,7 +75,7 @@ class _NameDialog:
         self._existing: Gtk.Box | None = None
         self._existing_name_list: list[str] = []
         if with_existing:
-            existing_caption = Gtk.Label(label="Или выберите существующий")
+            existing_caption = Gtk.Label(label=_("Или выберите существующий"))
             existing_caption.set_halign(Gtk.Align.START)
             existing_caption.add_css_class("volna-preset-dialog-label")
             card.append(existing_caption)
@@ -104,7 +106,7 @@ class _NameDialog:
 
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         buttons.set_halign(Gtk.Align.END)
-        self._cancel_button = dialog_button("Отмена", "is-cancel")
+        self._cancel_button = dialog_button(_("Отмена"), "is-cancel")
         self._cancel_button.connect("clicked", lambda _b: self.cancel())
         self._confirm_button = dialog_button(confirm_label, "is-primary")
         self._confirm_button.connect("clicked", lambda _b: self._confirm())
@@ -252,10 +254,10 @@ class SaveDialog(_NameDialog):
     def __init__(self, parent: Gtk.Window) -> None:
         super().__init__(
             parent,
-            title="Сохранить пресет",
-            confirm_label="Сохранить",
+            title=_("Сохранить пресет"),
+            confirm_label=_("Сохранить"),
             with_existing=True,
-            default_hint="Новый пресет будет добавлен в список",
+            default_hint=_("Новый пресет будет добавлен в список"),
         )
 
     def open(
@@ -275,7 +277,7 @@ class SaveDialog(_NameDialog):
         if typed and any(
             name.casefold() == typed.casefold() for name in self._existing_names()
         ):
-            return "Пресет с таким именем будет перезаписан", True
+            return _("Пресет с таким именем будет перезаписан"), True
 
         return self._default_hint, False
 
@@ -286,8 +288,8 @@ class RenameDialog(_NameDialog):
     def __init__(self, parent: Gtk.Window) -> None:
         super().__init__(
             parent,
-            title="Переименовать пресет",
-            confirm_label="Переименовать",
+            title=_("Переименовать пресет"),
+            confirm_label=_("Переименовать"),
             with_existing=False,
             default_hint=None,
         )
@@ -315,7 +317,7 @@ class DeleteDialog:
         self._on_done: Callable[[], None] | None = None
         self._root, card = dialog_card(parent)
 
-        title = Gtk.Label(label="Удалить пресет?")
+        title = Gtk.Label(label=_("Удалить пресет?"))
         title.set_halign(Gtk.Align.START)
         title.add_css_class("volna-preset-dialog-title")
         card.append(title)
@@ -337,9 +339,9 @@ class DeleteDialog:
 
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         buttons.set_halign(Gtk.Align.END)
-        self._cancel_button = dialog_button("Отмена", "is-cancel")
+        self._cancel_button = dialog_button(_("Отмена"), "is-cancel")
         self._cancel_button.connect("clicked", lambda _b: self.cancel())
-        self._delete_button = dialog_button("Удалить", "is-danger")
+        self._delete_button = dialog_button(_("Удалить"), "is-danger")
         self._delete_button.connect("clicked", lambda _b: self._confirm())
         buttons.append(self._cancel_button)
         buttons.append(self._delete_button)
@@ -373,12 +375,17 @@ class DeleteDialog:
         self._on_confirm = on_confirm
         self._on_done = on_done
         self._text.set_text(
-            f"Пресет «{name}» будет удалён. Это действие нельзя отменить."
+            _("Пресет «%(name)s» будет удалён. Это действие нельзя отменить.")
+            % {"name": name}
         )
         if bound_folders > 0:
-            noun = "папке" if _folders_one(bound_folders) else "папкам"
             self._binding_warning.set_text(
-                f"Пресет привязан к {bound_folders} {noun}. Привязки будут удалены."
+                ngettext(
+                    "Пресет привязан к %(count)d папке. Привязки будут удалены.",
+                    "Пресет привязан к %(count)d папкам. Привязки будут удалены.",
+                    bound_folders,
+                )
+                % {"count": bound_folders}
             )
             self._binding_warning.set_visible(True)
         else:
@@ -412,11 +419,6 @@ class DeleteDialog:
         self.close()
         if callback is not None:
             callback()
-
-
-def _folders_one(count: int) -> bool:
-    """Russian dative: «к 1 папке», «к 2 папкам», «к 21 папке»."""
-    return count % 10 == 1 and count % 100 != 11
 
 
 __all__ = ["DeleteDialog", "RenameDialog", "SaveDialog"]

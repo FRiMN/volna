@@ -26,6 +26,8 @@ from typing import Protocol
 
 import gi
 
+from .i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gio, GLib  # noqa: E402
@@ -190,7 +192,9 @@ class TransferActions:
         if not self._system.copy_names(target.name for target in targets):
             return
         self.clipboard = None
-        self._note = "Имя скопировано" if len(targets) == 1 else "Имена скопированы"
+        self._note = (
+            _("Имя скопировано") if len(targets) == 1 else _("Имена скопированы")
+        )
         self._host.update_status()
 
     def copy_text(self, text: str) -> bool:
@@ -229,10 +233,10 @@ class TransferActions:
             return
         if read.error is not None:
             self._journal.record(
-                Level.WARNING, "files", "Буфер обмена не прочитан", read.error
+                Level.WARNING, "files", _("Буфер обмена не прочитан"), read.error
             )
             return
-        self._note_ignored(read.ignored, "буфер обмена")
+        self._note_ignored(read.ignored, _("буфер обмена"))
         if not read.paths or is_trash_location(destination):
             return
 
@@ -274,7 +278,7 @@ class TransferActions:
         """
         if self._host.closing or not request.paths:
             return
-        self._note_ignored(request.ignored, "перетаскивание")
+        self._note_ignored(request.ignored, _("перетаскивание"))
 
         if request.targets and request.source is not None:
             entries = tuple(
@@ -423,10 +427,10 @@ class TransferActions:
             return
         if read.error is not None:
             self._journal.record(
-                Level.WARNING, "files", "Буфер обмена не прочитан", read.error
+                Level.WARNING, "files", _("Буфер обмена не прочитан"), read.error
             )
             return
-        self._note_ignored(read.ignored, "буфер обмена")
+        self._note_ignored(read.ignored, _("буфер обмена"))
         if not read.paths:
             return
         self.clipboard = Clipboard(
@@ -445,7 +449,7 @@ class TransferActions:
             self._journal.record(
                 Level.WARNING,
                 "files",
-                f"Пропущено путей: {count}",
+                _("Пропущено путей: %(count)d") % {"count": count},
                 where,
             )
 
@@ -560,7 +564,7 @@ class TransferActions:
                 self._journal.record(
                     Level.ERROR,
                     "files",
-                    f"Не удалось: {one_line(result.target.name)}",
+                    _("Не удалось: %(name)s") % {"name": one_line(result.target.name)},
                     result.error or "",
                 )
 
@@ -606,13 +610,13 @@ class TransferActions:
     ) -> None:
         failures = [result for result in results if not result.done]
         if cancelled:
-            state, status = OperationState.CANCELLED, "Отменено"
+            state, status = OperationState.CANCELLED, _("Отменено")
         elif not failures:
-            state, status = OperationState.DONE, "Готово"
+            state, status = OperationState.DONE, _("Готово")
         elif len(failures) < len(results):
-            state, status = OperationState.PARTIAL, "Частично"
+            state, status = OperationState.PARTIAL, _("Частично")
         else:
-            state, status = OperationState.FAILED, "Не удалось"
+            state, status = OperationState.FAILED, _("Не удалось")
 
         detail = "\n".join(
             f"{result.target.name}: {result.error}"

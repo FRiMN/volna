@@ -5,9 +5,33 @@ from __future__ import annotations
 import time
 
 from ..core import Counters
+from ..i18n import _, language, ngettext
 
 _UNITS = ("Б", "КиБ", "МиБ", "ГиБ", "ТиБ")
 _EMPTY = "—"
+_DATE_FORMATS = {
+    "ru": "%d.%m.%Y %H:%M",
+    "en": "%Y-%m-%d %H:%M",
+}
+
+
+def _unit(unit: str) -> str:
+    """The localized unit label; explicit calls keep them extractable."""
+    if unit == "Б":
+        return _("Б")
+    if unit == "КиБ":
+        return _("КиБ")
+    if unit == "МиБ":
+        return _("МиБ")
+    if unit == "ГиБ":
+        return _("ГиБ")
+    return _("ТиБ")
+
+
+def _decimal(value: float) -> str:
+    """One decimal place with the separator of the active language."""
+    text = f"{value:.1f}"
+    return text.replace(".", ",") if language() == "ru" else text
 
 
 def format_size(size: int | None) -> str:
@@ -18,11 +42,11 @@ def format_size(size: int | None) -> str:
     for unit in _UNITS:
         if value < 1024 or unit == _UNITS[-1]:
             if unit == "Б":
-                return f"{int(value)} Б"
-            return f"{value:.1f} {unit}".replace(".", ",")
+                return f"{int(value)} {_unit(unit)}"
+            return f"{_decimal(value)} {_unit(unit)}"
         value /= 1024
 
-    return f"{size} Б"
+    return f"{size} {_unit(_UNITS[0])}"
 
 
 def format_folder_size(size: int, *, approximate: bool) -> str:
@@ -33,10 +57,10 @@ def format_folder_size(size: int, *, approximate: bool) -> str:
 
 def folder_size_tooltip(max_depth: int) -> str:
     """Why an approximate directory size is not its complete content."""
-    return (
-        "Примерно: учтены доступные файлы до глубины "
-        f"{max_depth} и без перехода на другие тома"
-    )
+    return _(
+        "Примерно: учтены доступные файлы до глубины %(depth)d "
+        "и без перехода на другие тома"
+    ) % {"depth": max_depth}
 
 
 def format_counters(counters: Counters, *, approximate: bool = False) -> str:
@@ -44,10 +68,27 @@ def format_counters(counters: Counters, *, approximate: bool = False) -> str:
     size = format_size(counters.total_size)
     if approximate:
         size = f"~{size}"
-    return f"{counters.folders} папок · {counters.files} файлов ({size})"
+    folders = ngettext(
+        "%(count)d папка",
+        "%(count)d папки",
+        counters.folders,
+    ) % {"count": counters.folders}
+    files = ngettext(
+        "%(count)d файл",
+        "%(count)d файлы",
+        counters.files,
+    ) % {"count": counters.files}
+    return _("%(folders)s · %(files)s (%(size)s)") % {
+        "folders": folders,
+        "files": files,
+        "size": size,
+    }
 
 
 def format_date(mtime: float | None) -> str:
     if mtime is None:
         return _EMPTY
-    return time.strftime("%d.%m.%Y %H:%M", time.localtime(mtime))
+    return time.strftime(
+        _DATE_FORMATS.get(language(), _DATE_FORMATS["en"]),
+        time.localtime(mtime),
+    )

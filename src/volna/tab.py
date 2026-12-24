@@ -44,6 +44,7 @@ from .folder_size import DEFAULT_DEPTH, FolderSize
 from .folder_size_cache import FolderSizeCache
 from .folder_size_service import FolderSizeService
 from .history import NavigationHistory
+from .i18n import _
 from .naming import location_label, tab_icon, tab_title
 from .rebasing import rebase_path
 from .scroll_memory import ReadingPosition, ScrollMemory, child_on_path
@@ -1093,11 +1094,11 @@ class DirectoryTab:
         box.set_halign(Gtk.Align.CENTER)
         box.set_valign(Gtk.Align.CENTER)
 
-        title = Gtk.Label(label="Нет совпадений")
+        title = Gtk.Label(label=_("Нет совпадений"))
         title.add_css_class("volna-filter-empty-title")
         box.append(title)
 
-        hint = Gtk.Label(label="Попробуйте изменить запрос или режим фильтра")
+        hint = Gtk.Label(label=_("Попробуйте изменить запрос или режим фильтра"))
         hint.add_css_class("volna-filter-empty-hint")
         box.append(hint)
 
@@ -1297,7 +1298,7 @@ class DirectoryTab:
 
         if trash:
             popover = self._item_menu(x, y)
-            restore = self._menu_button("Восстановить")
+            restore = self._menu_button(_("Восстановить"))
             restore.connect(
                 "clicked", lambda _button: self._restore_items(targets, popover)
             )
@@ -1313,10 +1314,10 @@ class DirectoryTab:
             button
             for button in (
                 self._open_button(targets, popover),
-                self._transfer_button("Копировать", self._on_copy, targets, popover),
-                self._transfer_button("Вырезать", self._on_cut, targets, popover),
+                self._transfer_button(_("Копировать"), self._on_copy, targets, popover),
+                self._transfer_button(_("Вырезать"), self._on_cut, targets, popover),
                 self._transfer_button(
-                    "Копировать имя" if len(targets) == 1 else "Копировать имена",
+                    _("Копировать имя") if len(targets) == 1 else _("Копировать имена"),
                     self._on_copy_name,
                     targets,
                     popover,
@@ -1346,8 +1347,8 @@ class DirectoryTab:
 
         popover = self._item_menu(x, y)
         buttons = (
-            self._create_button("Создать файл", False, popover),
-            self._create_button("Создать папку", True, popover),
+            self._create_button(_("Создать файл"), False, popover),
+            self._create_button(_("Создать папку"), True, popover),
             self._paste_button(popover),
         )
         self._fill_item_menu(popover, *(b for b in buttons if b is not None))
@@ -1363,7 +1364,7 @@ class DirectoryTab:
             popover.popdown()
             callback()
 
-        button = self._menu_button("Вставить")
+        button = self._menu_button(_("Вставить"))
         button.connect("clicked", paste)
         return button
 
@@ -1405,14 +1406,16 @@ class DirectoryTab:
         if len(targets) == 1:
             target = targets[0]
             label = (
-                "Запустить" if target.is_executable and not target.is_dir else "Открыть"
+                _("Запустить")
+                if target.is_executable and not target.is_dir
+                else _("Открыть")
             )
             action = partial(self._on_item_activated, target)
         elif all(not target.is_dir for target in targets):
             label = (
-                "Запустить"
+                _("Запустить")
                 if all(target.is_executable for target in targets)
-                else "Открыть"
+                else _("Открыть")
             )
             action = partial(self._open_files, targets)
         else:
@@ -1440,10 +1443,10 @@ class DirectoryTab:
 
         marked = [self._is_bookmarked(Path(target.path)) for target in targets]
         if all(marked):
-            label = "Удалить из закладок"
+            label = _("Удалить из закладок")
             paths = [Path(target.path) for target in targets]
         else:
-            label = "Добавить в закладки"
+            label = _("Добавить в закладки")
             paths = [
                 Path(target.path)
                 for target, kept in zip(targets, marked, strict=True)
@@ -1470,7 +1473,9 @@ class DirectoryTab:
         if not targets or any(not target.is_dir for target in targets):
             return None
 
-        label = "Пересчитать размер" if len(targets) == 1 else "Пересчитать размеры"
+        label = (
+            _("Пересчитать размер") if len(targets) == 1 else _("Пересчитать размеры")
+        )
         button = self._menu_button(label)
         button.connect(
             "clicked",
@@ -1528,7 +1533,9 @@ class DirectoryTab:
         popover: Gtk.Popover,
     ) -> Gtk.Button:
         """Deleting applies to every object; a set goes as one confirmation."""
-        button = self._menu_button("Удалить безвозвратно" if permanent else "Удалить")
+        button = self._menu_button(
+            _("Удалить безвозвратно") if permanent else _("Удалить")
+        )
         button.connect(
             "clicked",
             lambda _button: self._delete_targets(targets, permanent, popover),
@@ -1550,7 +1557,7 @@ class DirectoryTab:
         if self._on_rename is None or len(targets) != 1:
             return None
 
-        button = self._menu_button("Переименовать…")
+        button = self._menu_button(_("Переименовать…"))
         button.connect(
             "clicked", lambda _button: self._rename_target(targets[0], popover)
         )
@@ -1760,7 +1767,8 @@ class DirectoryTab:
         except Exception as exc:  # noqa: BLE001 — an optional feature degrades
             _LOG.warning("cannot watch %s: %s", self.location_label, exc)
             self._report_watch_error(
-                f"Не удалось следить за каталогом: {self.location_label}",
+                _("Не удалось следить за каталогом: %(path)s")
+                % {"path": self.location_label},
                 str(exc),
             )
             return
@@ -1910,7 +1918,7 @@ class DirectoryTab:
         if self._closed:
             return
         self._report_refresh_error(
-            f"Не удалось обновить каталог: {self.location_label}",
+            _("Не удалось обновить каталог: %(path)s") % {"path": self.location_label},
             str(error),
         )
         if self._watch_lost:

@@ -14,6 +14,7 @@ from pathlib import Path
 from gi.repository import GLib, Gtk, Pango
 
 from ..glyph import icon
+from ..i18n import _
 from ..naming import location_label, tab_icon, tab_title
 from ..size import px
 from .model import RecentVisit
@@ -70,9 +71,9 @@ class HistoryPanel:
         row.set_tooltip_text(location_label(path))
         if current:
             row.add_css_class("is-current")
-        accessible = f"Перейти: {location_label(path)}"
+        accessible = _("Перейти: %(path)s") % {"path": location_label(path)}
         if current:
-            accessible += " (текущий каталог)"
+            accessible += _(" (текущий каталог)")
         row.update_property([Gtk.AccessibleProperty.LABEL], [accessible])
 
         content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))

@@ -25,6 +25,8 @@ from typing import Protocol
 
 import gi
 
+from .i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import GLib, Gtk  # noqa: E402
@@ -163,7 +165,7 @@ class RenameActions:
             result = RenameResult(
                 request.target,
                 RenameKind.FAILED,
-                error="Не удалось переименовать",
+                error=_("Не удалось переименовать"),
                 detail=str(exc),
             )
 
@@ -189,7 +191,7 @@ class RenameActions:
             detail,
         )
         if not result.done:
-            self.window.show_error(result.error or "Не удалось переименовать")
+            self.window.show_error(result.error or _("Не удалось переименовать"))
             return False
 
         self._request = None

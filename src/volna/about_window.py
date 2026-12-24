@@ -11,6 +11,8 @@ from pathlib import Path
 
 import gi
 
+from .i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
@@ -48,7 +50,7 @@ class AboutWindow:
         card.add_css_class("volna-about")
         card.set_spacing(px(8))
 
-        heading = Gtk.Label(label="О программе")
+        heading = Gtk.Label(label=_("О программе"))
         heading.set_halign(Gtk.Align.START)
         heading.add_css_class("volna-about-title")
         card.append(heading)
@@ -68,7 +70,9 @@ class AboutWindow:
 
         version_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
         version_row.set_halign(Gtk.Align.START)
-        version_label = Gtk.Label(label=f"Версия {self._version}")
+        version_label = Gtk.Label(
+            label=_("Версия %(version)s") % {"version": self._version}
+        )
         version_label.set_halign(Gtk.Align.START)
         version_label.add_css_class("volna-about-version")
         version_row.append(version_label)
@@ -77,7 +81,7 @@ class AboutWindow:
         self._copy_button.add_css_class("volna-about-copy")
         self._copy_button.set_valign(Gtk.Align.CENTER)
         self._copy_button.set_child(icon("copy", px(16)))
-        copy_hint = f"Скопировать версию {self._version}"
+        copy_hint = _("Скопировать версию %(version)s") % {"version": self._version}
         self._copy_button.set_tooltip_text(copy_hint)
         self._copy_button.update_property(
             [Gtk.AccessibleProperty.LABEL],
@@ -104,7 +108,10 @@ class AboutWindow:
         link.add_css_class("volna-about-link")
         card.append(link)
 
-        license_label = Gtk.Label(label=f"Лицензия {APP_LICENSE} · {APP_COPYRIGHT}")
+        license_label = Gtk.Label(
+            label=_("Лицензия %(license)s · %(copyright)s")
+            % {"license": APP_LICENSE, "copyright": APP_COPYRIGHT}
+        )
         license_label.set_halign(Gtk.Align.START)
         license_label.add_css_class("volna-about-license")
         card.append(license_label)
@@ -112,7 +119,7 @@ class AboutWindow:
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
         buttons.set_halign(Gtk.Align.END)
         buttons.set_margin_top(px(4))
-        self._close_button = dialog_button("Закрыть", "is-primary")
+        self._close_button = dialog_button(_("Закрыть"), "is-primary")
         self._close_button.add_css_class("volna-about-close")
         self._close_button.connect("clicked", lambda _button: self.close())
         buttons.append(self._close_button)

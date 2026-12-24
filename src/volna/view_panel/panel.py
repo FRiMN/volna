@@ -13,6 +13,8 @@ from collections.abc import Callable, Sequence
 
 import gi
 
+from ..i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk  # noqa: E402
@@ -112,15 +114,15 @@ class ViewPanel:
         button.add_css_class("volna-view-trigger")
         button.add_css_class("volna-menu-button")
         button.set_valign(Gtk.Align.CENTER)
-        button.set_tooltip_text("Вид")
-        button.update_property([Gtk.AccessibleProperty.LABEL], ["Вид"])
+        button.set_tooltip_text(_("Вид"))
+        button.update_property([Gtk.AccessibleProperty.LABEL], [_("Вид")])
 
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
         row.add_css_class("volna-view")
         row.set_size_request(-1, px(28))
         row.append(icon("columns", px(16)))
 
-        name = Gtk.Label(label="Вид")
+        name = Gtk.Label(label=_("Вид"))
         name.set_halign(Gtk.Align.START)
         name.set_valign(Gtk.Align.CENTER)
         name.add_css_class("volna-view-label")
@@ -185,7 +187,7 @@ class ViewPanel:
         self.sync()
 
     def _on_closed(self, *_args: object) -> None:
-        self._button.set_tooltip_text("Вид")
+        self._button.set_tooltip_text(_("Вид"))
         # The panel can dismiss itself (a click outside it) and the trigger
         # keeps its pressed state until the next click — that click then only
         # clears the button instead of opening the panel. The trigger's state

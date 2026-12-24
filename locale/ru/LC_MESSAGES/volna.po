@@ -1,0 +1,2545 @@
+# This file is distributed under the same license as the volna package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: volna\n"
+"Report-Msgid-Bugs-To: https://github.com/FRiMN/volna/issues\n"
+"POT-Creation-Date: 2026-12-24 23:04+0700\n"
+"PO-Revision-Date: 2026-12-24 22:55+0700\n"
+"Last-Translator: Nikolay Volkov <freezemandix@ya.ru>\n"
+"Language-Team: volna (ru)\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\n"
+
+#: src/volna/about_window.py:53 src/volna/toolbar.py:180
+msgid "О программе"
+msgstr "О программе"
+
+#: src/volna/about_window.py:74
+#, python-format
+msgid "Версия %(version)s"
+msgstr "Версия %(version)s"
+
+#: src/volna/about_window.py:84
+#, python-format
+msgid "Скопировать версию %(version)s"
+msgstr "Скопировать версию %(version)s"
+
+#: src/volna/about_window.py:112
+#, python-format
+msgid "Лицензия %(license)s · %(copyright)s"
+msgstr "Лицензия %(license)s · %(copyright)s"
+
+#: src/volna/about_window.py:122 src/volna/toolbar.py:233
+msgid "Закрыть"
+msgstr "Закрыть"
+
+#: src/volna/app_info.py:15 src/volna/journal/sources.py:13
+msgid "Волна"
+msgstr "Волна"
+
+#: src/volna/app_info.py:16
+msgid "Плотный файловый менеджер для Linux-десктопа."
+msgstr "Плотный файловый менеджер для Linux-десктопа."
+
+#: src/volna/bookmarks/actions.py:114 src/volna/bookmarks/actions.py:168
+#: src/volna/tab.py:1446
+msgid "Удалить из закладок"
+msgstr "Удалить из закладок"
+
+#: src/volna/bookmarks/actions.py:114 src/volna/bookmarks/actions.py:168
+#: src/volna/tab.py:1449 src/volna/toolbar.py:170
+msgid "Добавить в закладки"
+msgstr "Добавить в закладки"
+
+#: src/volna/bookmarks/actions.py:215 src/volna/preset_actions.py:345
+#: src/volna/preset_actions.py:356 src/volna/window.py:1792
+msgid "изменения останутся только в памяти"
+msgstr "изменения останутся только в памяти"
+
+#: src/volna/bookmarks/model.py:31
+msgid "Название не может быть пустым"
+msgstr "Название не может быть пустым"
+
+#: src/volna/bookmarks/model.py:34
+#, python-format
+msgid "Название длиннее %(length)d символов"
+msgstr "Название длиннее %(length)d символов"
+
+#: src/volna/bookmarks/model.py:39
+msgid "В названии есть непечатаемый символ"
+msgstr "В названии есть непечатаемый символ"
+
+#: src/volna/bookmarks/model.py:47
+msgid "Корзину нельзя добавить в закладки"
+msgstr "Корзину нельзя добавить в закладки"
+
+#: src/volna/bookmarks/model.py:49 src/volna/display/folder_presets.py:74
+msgid "Нужен абсолютный путь"
+msgstr "Нужен абсолютный путь"
+
+#: src/volna/bookmarks/model.py:51
+msgid "Путь содержит недопустимый символ"
+msgstr "Путь содержит недопустимый символ"
+
+#: src/volna/bookmarks/model.py:67 src/volna/journal/sources.py:20
+msgid "Каталог"
+msgstr "Каталог"
+
+#: src/volna/bookmarks/model.py:160
+#, python-format
+msgid "Уже в закладках: %(label)s"
+msgstr "Уже в закладках: %(label)s"
+
+#: src/volna/bookmarks/model.py:173
+msgid "Закладка не найдена"
+msgstr "Закладка не найдена"
+
+#: src/volna/bookmarks/panel.py:30
+msgid "Правый клик — переименовать или удалить"
+msgstr "Правый клик — переименовать или удалить"
+
+#: src/volna/bookmarks/panel.py:109
+#, python-format
+msgid "Открыть закладку: %(label)s, %(path)s"
+msgstr "Открыть закладку: %(label)s, %(path)s"
+
+#: src/volna/bookmarks/panel.py:114 src/volna/history/panel.py:76
+msgid " (текущий каталог)"
+msgstr " (текущий каталог)"
+
+#: src/volna/bookmarks/panel.py:154
+msgid "Закладок нет"
+msgstr "Закладок нет"
+
+#: src/volna/bookmarks/panel.py:162
+msgid ""
+"Звезда в тулбаре редактора добавляет каталог в закладки и убирает его. "
+"Добавить можно и по Ctrl+B."
+msgstr "Звезда в тулбаре редактора добавляет каталог в закладки и убирает его. Добавить можно и по Ctrl+B."
+
+#: src/volna/bookmarks/panel.py:211 src/volna/network/panel.py:81
+#: src/volna/tab.py:1411 src/volna/tab.py:1418
+msgid "Открыть"
+msgstr "Открыть"
+
+#: src/volna/bookmarks/panel.py:214 src/volna/tab.py:1560
+msgid "Переименовать…"
+msgstr "Переименовать…"
+
+#: src/volna/bookmarks/panel.py:216 src/volna/files/dialog.py:30
+#: src/volna/files/dialog.py:59 src/volna/files/dialog.py:76
+#: src/volna/tab.py:1537 src/volna/view_panel/preset_dialogs.py:344
+#: src/volna/view_panel/presets.py:620 src/volna/view_panel/presets.py:621
+msgid "Удалить"
+msgstr "Удалить"
+
+#: src/volna/bookmarks/panel.py:286
+msgid "Переименовать закладку"
+msgstr "Переименовать закладку"
+
+#: src/volna/bookmarks/panel.py:291 src/volna/bookmarks/panel.py:300
+msgid "Название закладки"
+msgstr "Название закладки"
+
+#: src/volna/bookmarks/panel.py:316 src/volna/dialogs.py:112
+#: src/volna/files/create_dialog.py:60 src/volna/files/rename_window.py:69
+#: src/volna/journal_panel.py:327 src/volna/view_panel/preset_dialogs.py:109
+#: src/volna/view_panel/preset_dialogs.py:342
+msgid "Отмена"
+msgstr "Отмена"
+
+#: src/volna/bookmarks/panel.py:318 src/volna/view_panel/preset_dialogs.py:258
+msgid "Сохранить"
+msgstr "Сохранить"
+
+#: src/volna/bookmarks/section.py:72
+#, python-format
+msgid "Закладка добавлена: %(label)s"
+msgstr "Закладка добавлена: %(label)s"
+
+#: src/volna/bookmarks/section.py:91 src/volna/bookmarks/section.py:120
+msgid "Не удалось сохранить закладки"
+msgstr "Не удалось сохранить закладки"
+
+#: src/volna/bookmarks/section.py:104
+#, python-format
+msgid "Закладка удалена: %(label)s"
+msgstr "Закладка удалена: %(label)s"
+
+#: src/volna/bookmarks/section.py:112
+#, python-format
+msgid "Закладка переименована: %(label)s"
+msgstr "Закладка переименована: %(label)s"
+
+#: src/volna/bookmarks/store.py:34
+msgid "Не удалось прочитать закладки, список пуст"
+msgstr "Не удалось прочитать закладки, список пуст"
+
+#: src/volna/bookmarks/store.py:35
+msgid "Файл закладок повреждён, список пуст"
+msgstr "Файл закладок повреждён, список пуст"
+
+#: src/volna/bookmarks/store.py:36
+msgid "Часть закладок повреждена и пропущена"
+msgstr "Часть закладок повреждена и пропущена"
+
+#: src/volna/bookmarks/store.py:37
+msgid "Закладки созданы более новой версией, изменения не сохраняются"
+msgstr "Закладки созданы более новой версией, изменения не сохраняются"
+
+#: src/volna/bookmarks/store.py:38
+msgid "Каталог настроек недоступен, закладки не сохранятся"
+msgstr "Каталог настроек недоступен, закладки не сохранятся"
+
+#: src/volna/bookmarks/store.py:39
+msgid "Закладки не прочитаны: это не обычный файл"
+msgstr "Закладки не прочитаны: это не обычный файл"
+
+#: src/volna/bookmarks/store.py:40
+msgid "Файл закладок слишком большой и не прочитан"
+msgstr "Файл закладок слишком большой и не прочитан"
+
+#: src/volna/bottom_panel.py:69
+msgid "Изменить высоту нижней панели"
+msgstr "Изменить высоту нижней панели"
+
+#: src/volna/bottom_panel.py:108 src/volna/bottom_panel.py:240
+msgid "Операции"
+msgstr "Операции"
+
+#: src/volna/bottom_panel.py:110 src/volna/journal/sources.py:16
+msgid "Журнал"
+msgstr "Журнал"
+
+#: src/volna/bottom_panel.py:111 src/volna/bottom_panel.py:195
+msgid "Выделение"
+msgstr "Выделение"
+
+#: src/volna/bottom_panel.py:126
+msgid "Очистить завершённые"
+msgstr "Очистить завершённые"
+
+#: src/volna/bottom_panel.py:193
+#, python-format
+msgid "Выделение (%(count)d)"
+msgstr "Выделение (%(count)d)"
+
+#: src/volna/bottom_panel.py:220
+msgid "Свернуть панель"
+msgstr "Свернуть панель"
+
+#: src/volna/bottom_panel.py:222
+msgid "Развернуть панель"
+msgstr "Развернуть панель"
+
+#: src/volna/bottom_panel.py:240
+#, python-format
+msgid "Операции (%(count)d)"
+msgstr "Операции (%(count)d)"
+
+#: src/volna/create_actions.py:87
+msgid "Окно закрывается"
+msgstr "Окно закрывается"
+
+#: src/volna/create_actions.py:93
+msgid "Каталог больше недоступен"
+msgstr "Каталог больше недоступен"
+
+#: src/volna/create_actions.py:97
+msgid "Не удалось создать"
+msgstr "Не удалось создать"
+
+#: src/volna/create_actions.py:101
+#, python-format
+msgid "Не удалось создать: %(name)s"
+msgstr "Не удалось создать: %(name)s"
+
+#: src/volna/create_actions.py:107
+#, python-format
+msgid "Создан файл: %(name)s"
+msgstr "Создан файл: %(name)s"
+
+#: src/volna/create_actions.py:109
+#, python-format
+msgid "Создана папка: %(name)s"
+msgstr "Создана папка: %(name)s"
+
+#: src/volna/delete_actions.py:252 src/volna/files/delete.py:178
+#: src/volna/trash_actions.py:696
+#, python-format
+msgid "Не удалось удалить: %(name)s"
+msgstr "Не удалось удалить: %(name)s"
+
+#: src/volna/delete_actions.py:273 src/volna/delete_actions.py:282
+#: src/volna/transfer_actions.py:619 src/volna/trash_actions.py:605
+#: src/volna/trash_actions.py:614 src/volna/trash_actions.py:719
+#: src/volna/trash_actions.py:733 src/volna/volume_actions.py:280
+#: src/volna/volume_actions.py:333 src/volna/volume_actions.py:340
+#: src/volna/volume_actions.py:362
+msgid "Не удалось"
+msgstr "Не удалось"
+
+#: src/volna/delete_actions.py:276 src/volna/files/delete.py:180
+msgid "Удалено"
+msgstr "Удалено"
+
+#: src/volna/delete_actions.py:276 src/volna/files/delete.py:180
+msgid "В корзину"
+msgstr "В корзину"
+
+#: src/volna/delete_actions.py:279 src/volna/transfer_actions.py:617
+#: src/volna/trash_actions.py:611 src/volna/trash_actions.py:730
+msgid "Частично"
+msgstr "Частично"
+
+#: src/volna/devices/model.py:149
+msgid "Не удалось прочитать список томов"
+msgstr "Не удалось прочитать список томов"
+
+#: src/volna/devices/panel.py:35
+msgid "Не смонтирован"
+msgstr "Не смонтирован"
+
+#: src/volna/devices/panel.py:37
+#, python-format
+msgid "Диск %(drive)s"
+msgstr "Диск %(drive)s"
+
+#: src/volna/devices/panel.py:39
+#, python-format
+msgid "Устройство %(device)s"
+msgstr "Устройство %(device)s"
+
+#: src/volna/devices/panel.py:52
+#, python-format
+msgid "Мало места: свободно %(free)s из %(total)s"
+msgstr "Мало места: свободно %(free)s из %(total)s"
+
+#: src/volna/devices/panel.py:54
+#, python-format
+msgid "Свободно %(free)s из %(total)s"
+msgstr "Свободно %(free)s из %(total)s"
+
+#: src/volna/devices/panel.py:55
+#, python-format
+msgid "Занято %(used)s (%(usage).0f %%)"
+msgstr "Занято %(used)s (%(usage).0f %%)"
+
+#: src/volna/devices/panel.py:60
+#, python-format
+msgid "Порог — не больше %(threshold)d ГиБ"
+msgstr "Порог — не больше %(threshold)d ГиБ"
+
+#: src/volna/devices/panel.py:63
+msgid "Только чтение"
+msgstr "Только чтение"
+
+#: src/volna/devices/panel.py:67
+#, python-format
+msgid "Устройство %(device)s%(suffix)s"
+msgstr "Устройство %(device)s%(suffix)s"
+
+#: src/volna/devices/panel.py:160
+msgid "отмонтировать"
+msgstr "отмонтировать"
+
+#: src/volna/devices/panel.py:162
+msgid "безопасно извлечь"
+msgstr "безопасно извлечь"
+
+#: src/volna/devices/panel.py:164
+msgid "Правый клик — "
+msgstr "Правый клик — "
+
+#: src/volna/devices/panel.py:164
+msgid " или "
+msgstr " или "
+
+#: src/volna/devices/panel.py:175 src/volna/history/panel.py:74
+#, python-format
+msgid "Перейти: %(path)s"
+msgstr "Перейти: %(path)s"
+
+#: src/volna/devices/panel.py:247
+msgid "Отмонтировать"
+msgstr "Отмонтировать"
+
+#: src/volna/devices/panel.py:248
+msgid "Освободить том. Диск останется подключённым."
+msgstr "Освободить том. Диск останется подключённым."
+
+#: src/volna/devices/panel.py:255
+msgid "Безопасно извлечь"
+msgstr "Безопасно извлечь"
+
+#: src/volna/devices/panel.py:257
+msgid ""
+"Отмонтировать все тома привода и снять питание. После этого диск можно "
+"отключить."
+msgstr "Отмонтировать все тома привода и снять питание. После этого диск можно отключить."
+
+#: src/volna/devices/panel.py:320
+#, python-format
+msgid "Смонтировать: %(label)s"
+msgstr "Смонтировать: %(label)s"
+
+#: src/volna/devices/watch.py:83
+msgid "Gio.UnixMountMonitor недоступен"
+msgstr "Gio.UnixMountMonitor недоступен"
+
+#: src/volna/devices/watch.py:93
+msgid "Gio.VolumeMonitor недоступен"
+msgstr "Gio.VolumeMonitor недоступен"
+
+#: src/volna/display/folder_presets.py:48
+msgid "Нужна строка"
+msgstr "Нужна строка"
+
+#: src/volna/display/folder_presets.py:52
+msgid "Строка не в UTF-8"
+msgstr "Строка не в UTF-8"
+
+#: src/volna/display/folder_presets.py:67
+msgid "Нужен путь"
+msgstr "Нужен путь"
+
+#: src/volna/display/folder_presets.py:70
+msgid "Путь пустой или содержит NUL"
+msgstr "Путь пустой или содержит NUL"
+
+#: src/volna/display/folder_presets.py:72
+#: src/volna/display/folder_presets.py:81
+msgid "Корзину нельзя привязать к пресету"
+msgstr "Корзину нельзя привязать к пресету"
+
+#: src/volna/display/folder_presets.py:107
+msgid "Нужен id пресета"
+msgstr "Нужен id пресета"
+
+#: src/volna/display/folder_presets_store.py:29
+msgid "Не удалось прочитать привязки папок"
+msgstr "Не удалось прочитать привязки папок"
+
+#: src/volna/display/folder_presets_store.py:30
+msgid "Файл привязок папок повреждён, привязки не загружены"
+msgstr "Файл привязок папок повреждён, привязки не загружены"
+
+#: src/volna/display/folder_presets_store.py:31
+msgid "Часть привязок папок повреждена и пропущена"
+msgstr "Часть привязок папок повреждена и пропущена"
+
+#: src/volna/display/folder_presets_store.py:32
+msgid "Привязки папок созданы более новой версией, изменения не сохраняются"
+msgstr "Привязки папок созданы более новой версией, изменения не сохраняются"
+
+#: src/volna/display/folder_presets_store.py:33
+msgid "Каталог настроек недоступен, привязки папок не сохранятся"
+msgstr "Каталог настроек недоступен, привязки папок не сохранятся"
+
+#: src/volna/display/folder_presets_store.py:34
+msgid "Привязки папок не прочитаны: это не обычный файл"
+msgstr "Привязки папок не прочитаны: это не обычный файл"
+
+#: src/volna/display/folder_presets_store.py:35
+msgid "Файл привязок папок слишком большой и не прочитан"
+msgstr "Файл привязок папок слишком большой и не прочитан"
+
+#: src/volna/display/grouping.py:84 src/volna/settings_window.py:312
+#: src/volna/settings_window.py:565
+msgid "Папки"
+msgstr "Папки"
+
+#: src/volna/display/grouping.py:143
+msgid "По дате изменения"
+msgstr "По дате изменения"
+
+#: src/volna/display/grouping.py:146
+msgid "Сегодня"
+msgstr "Сегодня"
+
+#: src/volna/display/grouping.py:147
+msgid "Вчера"
+msgstr "Вчера"
+
+#: src/volna/display/grouping.py:148
+msgid "Неделю назад"
+msgstr "Неделю назад"
+
+#: src/volna/display/grouping.py:149
+msgid "Без даты"
+msgstr "Без даты"
+
+#: src/volna/display/grouping.py:153
+msgid "Понедельник"
+msgstr "Понедельник"
+
+#: src/volna/display/grouping.py:154
+msgid "Вторник"
+msgstr "Вторник"
+
+#: src/volna/display/grouping.py:155
+msgid "Среда"
+msgstr "Среда"
+
+#: src/volna/display/grouping.py:156
+msgid "Четверг"
+msgstr "Четверг"
+
+#: src/volna/display/grouping.py:157
+msgid "Пятница"
+msgstr "Пятница"
+
+#: src/volna/display/grouping.py:158
+msgid "Суббота"
+msgstr "Суббота"
+
+#: src/volna/display/grouping.py:159
+msgid "Воскресенье"
+msgstr "Воскресенье"
+
+#: src/volna/display/grouping.py:215
+msgid "По размеру"
+msgstr "По размеру"
+
+#: src/volna/display/grouping.py:231
+msgid "0 Б"
+msgstr "0 Б"
+
+#: src/volna/display/grouping.py:232
+msgid "до 10 КиБ"
+msgstr "до 10 КиБ"
+
+#: src/volna/display/grouping.py:233
+msgid "10–100 КиБ"
+msgstr "10–100 КиБ"
+
+#: src/volna/display/grouping.py:234
+msgid "100 КиБ–1 МиБ"
+msgstr "100 КиБ–1 МиБ"
+
+#: src/volna/display/grouping.py:235
+msgid "1–10 МиБ"
+msgstr "1–10 МиБ"
+
+#: src/volna/display/grouping.py:236
+msgid "10–100 МиБ"
+msgstr "10–100 МиБ"
+
+#: src/volna/display/grouping.py:239
+msgid "100 МиБ–1 ГиБ"
+msgstr "100 МиБ–1 ГиБ"
+
+#: src/volna/display/grouping.py:244
+msgid "больше 1 ГиБ"
+msgstr "больше 1 ГиБ"
+
+#: src/volna/display/grouping.py:247
+msgid "Без размера"
+msgstr "Без размера"
+
+#: src/volna/display/grouping.py:277
+msgid "Без группировки"
+msgstr "Без группировки"
+
+#: src/volna/display/panels.py:28 src/volna/settings_window.py:307
+msgid "Места"
+msgstr "Места"
+
+#: src/volna/display/panels.py:29 src/volna/journal/sources.py:15
+msgid "Файлы"
+msgstr "Файлы"
+
+#: src/volna/display/panels.py:30 src/volna/places.py:46
+msgid "Закладки"
+msgstr "Закладки"
+
+#: src/volna/display/panels.py:31
+msgid "История"
+msgstr "История"
+
+#: src/volna/display/panels.py:32 src/volna/journal/sources.py:14
+#: src/volna/places.py:47
+msgid "Устройства"
+msgstr "Устройства"
+
+#: src/volna/display/panels.py:33 src/volna/journal/sources.py:18
+#: src/volna/network/model.py:67 src/volna/places.py:48
+msgid "Сеть"
+msgstr "Сеть"
+
+#: src/volna/display/presets.py:24
+msgid "Имя пресета не может быть пустым"
+msgstr "Имя пресета не может быть пустым"
+
+#: src/volna/display/presets.py:25
+msgid "Пресет с таким именем уже существует"
+msgstr "Пресет с таким именем уже существует"
+
+#: src/volna/display/presets.py:26
+msgid "Встроенный пресет нельзя изменить"
+msgstr "Встроенный пресет нельзя изменить"
+
+#: src/volna/display/presets_store.py:29
+msgid "Не удалось прочитать пресеты, используются встроенные"
+msgstr "Не удалось прочитать пресеты, используются встроенные"
+
+#: src/volna/display/presets_store.py:30
+msgid "Файл пресетов повреждён, пользовательские пресеты не загружены"
+msgstr "Файл пресетов повреждён, пользовательские пресеты не загружены"
+
+#: src/volna/display/presets_store.py:31
+msgid "Часть пресетов повреждена и пропущена"
+msgstr "Часть пресетов повреждена и пропущена"
+
+#: src/volna/display/presets_store.py:32
+msgid "Пресеты созданы более новой версией, изменения не сохраняются"
+msgstr "Пресеты созданы более новой версией, изменения не сохраняются"
+
+#: src/volna/display/presets_store.py:33
+msgid "Пресеты не прочитаны: это не обычный файл"
+msgstr "Пресеты не прочитаны: это не обычный файл"
+
+#: src/volna/display/presets_store.py:34
+msgid "Файл пресетов слишком большой и не прочитан"
+msgstr "Файл пресетов слишком большой и не прочитан"
+
+#: src/volna/display/settings.py:164
+msgid "Тёмная"
+msgstr "Тёмная"
+
+#: src/volna/display/settings.py:165
+msgid "Светлая"
+msgstr "Светлая"
+
+#: src/volna/display/settings.py:208 src/volna/display/settings.py:342
+msgid "Свои иконки"
+msgstr "Свои иконки"
+
+#: src/volna/display/settings.py:209
+msgid "Иконки типов из системной темы"
+msgstr "Иконки типов из системной темы"
+
+#: src/volna/display/settings.py:210
+msgid "Все иконки из системной темы"
+msgstr "Все иконки из системной темы"
+
+#: src/volna/display/settings.py:216
+msgid ""
+"Все файлы выглядят одинаково: тип на иконку не влияет. Папка и исполняемый "
+"файл сохраняют свои пометки."
+msgstr "Все файлы выглядят одинаково: тип на иконку не влияет. Папка и исполняемый файл сохраняют свои пометки."
+
+#: src/volna/display/settings.py:222
+msgid ""
+"Файл получает иконку своего типа из системной темы иконок. Её выбирают в "
+"настройках рабочего стола, тема приложения на неё не влияет. Если для типа "
+"есть только общая иконка, остаётся наша."
+msgstr "Файл получает иконку своего типа из системной темы иконок. Её выбирают в настройках рабочего стола, тема приложения на неё не влияет. Если для типа есть только общая иконка, остаётся наша."
+
+#: src/volna/display/settings.py:229
+msgid ""
+"Иконка типа, а если системная тема иконок его не различает — её общая "
+"иконка. Незнакомые файлы тоже получают иконку из системной темы."
+msgstr "Иконка типа, а если системная тема иконок его не различает — её общая иконка. Незнакомые файлы тоже получают иконку из системной темы."
+
+#: src/volna/display/settings.py:256 src/volna/naming.py:15
+#: src/volna/places.py:29
+msgid "Домашняя папка"
+msgstr "Домашняя папка"
+
+#: src/volna/display/settings.py:257
+msgid "Последняя папка"
+msgstr "Последняя папка"
+
+#: src/volna/display/settings.py:261
+msgid "Каждый запуск открывает домашнюю папку."
+msgstr "Каждый запуск открывает домашнюю папку."
+
+#: src/volna/display/settings.py:264
+msgid ""
+"Запуск открывает папку, в которой закрылось окно. Если её больше нет, "
+"открывается домашняя папка."
+msgstr "Запуск открывает папку, в которой закрылось окно. Если её больше нет, открывается домашняя папка."
+
+#: src/volna/display/settings.py:343
+msgid "Иконки из системной темы"
+msgstr "Иконки из системной темы"
+
+#: src/volna/display/settings.py:347
+msgid "Все папки рисуются синей иконкой приложения."
+msgstr "Все папки рисуются синей иконкой приложения."
+
+#: src/volna/display/settings.py:350
+msgid ""
+"Папка получает иконку из системной темы иконок (её выбирают в настройках "
+"рабочего стола), превью папки рисуется поверх неё. Если в ней нет иконки "
+"папки, остаётся наша."
+msgstr "Папка получает иконку из системной темы иконок (её выбирают в настройках рабочего стола), превью папки рисуется поверх неё. Если в ней нет иконки папки, остаётся наша."
+
+#: src/volna/display/settings.py:380
+#, python-format
+msgid "%(value)d ГиБ"
+msgstr "%(value)d ГиБ"
+
+#: src/volna/display/settings.py:386
+#, python-format
+msgid ""
+"Число свободного места в списке «Устройства» краснеет, когда свободно не "
+"больше %(value)d ГиБ. Том ёмкостью не больше порога сравнивается с 10 %% "
+"своей ёмкости."
+msgstr "Число свободного места в списке «Устройства» краснеет, когда свободно не больше %(value)d ГиБ. Том ёмкостью не больше порога сравнивается с 10 %% своей ёмкости."
+
+#: src/volna/display/settings.py:472
+msgid "Подробности"
+msgstr "Подробности"
+
+#: src/volna/display/settings.py:473
+msgid "Столбцы"
+msgstr "Столбцы"
+
+#: src/volna/display/settings.py:474
+msgid "Значки"
+msgstr "Значки"
+
+#: src/volna/display/store.py:52
+msgid "Не удалось прочитать настройки, используются значения по умолчанию"
+msgstr "Не удалось прочитать настройки, используются значения по умолчанию"
+
+#: src/volna/display/store.py:53
+msgid "Файл настроек повреждён, используются значения по умолчанию"
+msgstr "Файл настроек повреждён, используются значения по умолчанию"
+
+#: src/volna/display/store.py:54
+msgid ""
+"Настройки созданы более новой версией, используются значения по умолчанию"
+msgstr "Настройки созданы более новой версией, используются значения по умолчанию"
+
+#: src/volna/display/store.py:55
+msgid "Настройки не прочитаны: это не обычный файл"
+msgstr "Настройки не прочитаны: это не обычный файл"
+
+#: src/volna/display/store.py:56
+msgid "Файл настроек слишком большой и не прочитан"
+msgstr "Файл настроек слишком большой и не прочитан"
+
+#: src/volna/display/store.py:418
+msgid "Каталог настроек недоступен, изменения не сохраняются"
+msgstr "Каталог настроек недоступен, изменения не сохраняются"
+
+#: src/volna/files/create_dialog.py:62
+msgid "Создать"
+msgstr "Создать"
+
+#: src/volna/files/create_dialog.py:83 src/volna/tab.py:1350
+#: src/volna/toolbar.py:165
+msgid "Создать файл"
+msgstr "Создать файл"
+
+#: src/volna/files/create_dialog.py:83
+msgid "Имя файла"
+msgstr "Имя файла"
+
+#: src/volna/files/create_dialog.py:83
+msgid "Новый файл"
+msgstr "Новый файл"
+
+#: src/volna/files/create_dialog.py:86 src/volna/tab.py:1351
+#: src/volna/toolbar.py:166
+msgid "Создать папку"
+msgstr "Создать папку"
+
+#: src/volna/files/create_dialog.py:87
+msgid "Имя папки"
+msgstr "Имя папки"
+
+#: src/volna/files/create_dialog.py:88
+msgid "Новая папка"
+msgstr "Новая папка"
+
+#: src/volna/files/create.py:25
+msgid "Недопустимое имя"
+msgstr "Недопустимое имя"
+
+#: src/volna/files/create.py:26
+msgid "Введите имя"
+msgstr "Введите имя"
+
+#: src/volna/files/create.py:27
+msgid "Имя слишком длинное"
+msgstr "Имя слишком длинное"
+
+#: src/volna/files/create.py:28
+msgid "Объект с таким именем уже существует"
+msgstr "Объект с таким именем уже существует"
+
+#: src/volna/files/create.py:29
+msgid "Нет прав на создание в этом каталоге"
+msgstr "Нет прав на создание в этом каталоге"
+
+#: src/volna/files/create.py:30 src/volna/files/rename.py:213
+msgid "Каталог доступен только для чтения"
+msgstr "Каталог доступен только для чтения"
+
+#: src/volna/files/create.py:31
+msgid "Недостаточно места на диске"
+msgstr "Недостаточно места на диске"
+
+#: src/volna/files/create.py:32
+msgid "Каталог больше не существует"
+msgstr "Каталог больше не существует"
+
+#: src/volna/files/create.py:33
+msgid "Указанный путь не является каталогом"
+msgstr "Указанный путь не является каталогом"
+
+#: src/volna/files/create.py:34
+msgid "Недопустимый путь к каталогу"
+msgstr "Недопустимый путь к каталогу"
+
+#: src/volna/files/create.py:147
+#, python-format
+msgid "Не удалось создать: %(reason)s"
+msgstr "Не удалось создать: %(reason)s"
+
+#: src/volna/files/delete.py:154
+#, python-format
+msgid "Удаление %(name)s"
+msgstr "Удаление %(name)s"
+
+#: src/volna/files/delete.py:156
+#, python-format
+msgid "Удаление: %(count)d объект"
+msgid_plural "Удаление: %(count)d объекта"
+msgstr[0] "Удаление: %(count)d объект"
+msgstr[1] "Удаление: %(count)d объекта"
+msgstr[2] "Удаление: %(count)d объектов"
+
+#: src/volna/files/delete.py:168
+msgid "Нечего удалять"
+msgstr "Нечего удалять"
+
+#: src/volna/files/delete.py:175
+#, python-format
+msgid "В корзину: %(name)s"
+msgstr "В корзину: %(name)s"
+
+#: src/volna/files/delete.py:177
+#, python-format
+msgid "Удалено: %(name)s"
+msgstr "Удалено: %(name)s"
+
+#: src/volna/files/delete.py:182 src/volna/files/transfer.py:236
+#, python-format
+msgid "%(verb)s: %(done)d"
+msgstr "%(verb)s: %(done)d"
+
+#: src/volna/files/delete.py:184 src/volna/files/transfer.py:238
+#, python-format
+msgid "%(verb)s: %(done)d из %(total)d"
+msgstr "%(verb)s: %(done)d из %(total)d"
+
+#: src/volna/files/delete.py:189
+#, python-format
+msgid "Не удалось удалить: %(count)d"
+msgstr "Не удалось удалить: %(count)d"
+
+#: src/volna/files/dialog.py:44
+msgid "Удалить папку?"
+msgstr "Удалить папку?"
+
+#: src/volna/files/dialog.py:46
+#, python-format
+msgid ""
+"Папка «%(name)s» и всё её содержимое будут удалены безвозвратно.\n"
+"Это действие нельзя отменить."
+msgstr "Папка «%(name)s» и всё её содержимое будут удалены безвозвратно.\nЭто действие нельзя отменить."
+
+#: src/volna/files/dialog.py:50
+msgid "Удалить файл?"
+msgstr "Удалить файл?"
+
+#: src/volna/files/dialog.py:52
+#, python-format
+msgid ""
+"Файл «%(name)s» будет удалён безвозвратно.\n"
+"Это действие нельзя отменить."
+msgstr "Файл «%(name)s» будет удалён безвозвратно.\nЭто действие нельзя отменить."
+
+#: src/volna/files/dialog.py:69
+#, python-format
+msgid ""
+"Будет удалено объектов: %(count)d.\n"
+"Папки будут удалены вместе с содержимым.\n"
+"Это действие нельзя отменить."
+msgstr "Будет удалено объектов: %(count)d.\nПапки будут удалены вместе с содержимым.\nЭто действие нельзя отменить."
+
+#: src/volna/files/dialog.py:74
+msgid "Удалить объекты?"
+msgstr "Удалить объекты?"
+
+#: src/volna/files_panel.py:218
+msgid "Дерево каталогов"
+msgstr "Дерево каталогов"
+
+#: src/volna/files_panel.py:547
+#, python-format
+msgid "%(name)s (активный каталог)"
+msgstr "%(name)s (активный каталог)"
+
+#: src/volna/files_panel.py:628 src/volna/views/group_header.py:173
+msgid "Развернуть"
+msgstr "Развернуть"
+
+#: src/volna/files_panel.py:628 src/volna/toolbar.py:215
+#: src/volna/views/group_header.py:173
+msgid "Свернуть"
+msgstr "Свернуть"
+
+#: src/volna/files/rename.py:105
+msgid "Объект не из этого каталога"
+msgstr "Объект не из этого каталога"
+
+#: src/volna/files/rename.py:105
+msgid "путь вне каталога листинга"
+msgstr "путь вне каталога листинга"
+
+#: src/volna/files/rename.py:110
+msgid "имя не один компонент пути"
+msgstr "имя не один компонент пути"
+
+#: src/volna/files/rename.py:125 src/volna/files/rename.py:209
+msgid "Имя уже занято"
+msgstr "Имя уже занято"
+
+#: src/volna/files/rename.py:125
+msgid "цель существует"
+msgstr "цель существует"
+
+#: src/volna/files/rename.py:143
+msgid "Имя не может быть пустым"
+msgstr "Имя не может быть пустым"
+
+#: src/volna/files/rename.py:145
+msgid "Служебное имя «.» или «..» не подходит"
+msgstr "Служебное имя «.» или «..» не подходит"
+
+#: src/volna/files/rename.py:147
+msgid "Имя не может содержать «/»"
+msgstr "Имя не может содержать «/»"
+
+#: src/volna/files/rename.py:149
+msgid "В имени есть недопустимый символ"
+msgstr "В имени есть недопустимый символ"
+
+#: src/volna/files/rename.py:153
+#, python-format
+msgid "Имя длиннее %(limit)d байт"
+msgstr "Имя длиннее %(limit)d байт"
+
+#: src/volna/files/rename.py:185
+msgid "Переименовано"
+msgstr "Переименовано"
+
+#: src/volna/files/rename.py:185 src/volna/files/rename.py:223
+#: src/volna/rename_actions.py:168 src/volna/rename_actions.py:194
+msgid "Не удалось переименовать"
+msgstr "Не удалось переименовать"
+
+#: src/volna/files/rename.py:207
+msgid "Файловая система не поддерживает переименование без замены"
+msgstr "Файловая система не поддерживает переименование без замены"
+
+#: src/volna/files/rename.py:211
+msgid "Объект исчез"
+msgstr "Объект исчез"
+
+#: src/volna/files/rename.py:215
+msgid "Нет прав на переименование"
+msgstr "Нет прав на переименование"
+
+#: src/volna/files/rename.py:217
+msgid "Объект занят"
+msgstr "Объект занят"
+
+#: src/volna/files/rename.py:219
+msgid "Объект на другой файловой системе"
+msgstr "Объект на другой файловой системе"
+
+#: src/volna/files/rename.py:221
+msgid "Имя длиннее предела файловой системы"
+msgstr "Имя длиннее предела файловой системы"
+
+#: src/volna/files/rename_window.py:29
+msgid "Переименование…"
+msgstr "Переименование…"
+
+#: src/volna/files/rename_window.py:42 src/volna/files/rename_window.py:71
+#: src/volna/view_panel/preset_dialogs.py:292
+#: src/volna/view_panel/presets.py:609 src/volna/view_panel/presets.py:610
+msgid "Переименовать"
+msgstr "Переименовать"
+
+#: src/volna/files/rename_window.py:48
+msgid "Новое имя"
+msgstr "Новое имя"
+
+#: src/volna/files/transfer.py:176
+msgid " (копия)"
+msgstr " (копия)"
+
+#: src/volna/files/transfer.py:178
+#, python-format
+msgid " (копия %(attempt)d)"
+msgstr " (копия %(attempt)d)"
+
+#: src/volna/files/transfer.py:190
+msgid "Копирование"
+msgstr "Копирование"
+
+#: src/volna/files/transfer.py:190
+msgid "Перенос"
+msgstr "Перенос"
+
+#: src/volna/files/transfer.py:192
+#, python-format
+msgid "%(verb)s %(name)s"
+msgstr "%(verb)s %(name)s"
+
+#: src/volna/files/transfer.py:197
+#, python-format
+msgid "%(verb)s: %(count)d объект"
+msgid_plural "%(verb)s: %(count)d объекта"
+msgstr[0] "%(verb)s: %(count)d объект"
+msgstr[1] "%(verb)s: %(count)d объекта"
+msgstr[2] "%(verb)s: %(count)d объектов"
+
+#: src/volna/files/transfer.py:210
+msgid "Нечего копировать"
+msgstr "Нечего копировать"
+
+#: src/volna/files/transfer.py:212
+msgid "Нечего переносить"
+msgstr "Нечего переносить"
+
+#: src/volna/files/transfer.py:222
+#, python-format
+msgid "Скопировано: %(name)s"
+msgstr "Скопировано: %(name)s"
+
+#: src/volna/files/transfer.py:224
+#, python-format
+msgid "Перенесено: %(name)s"
+msgstr "Перенесено: %(name)s"
+
+#: src/volna/files/transfer.py:227
+#, python-format
+msgid "Отменено: %(name)s"
+msgstr "Отменено: %(name)s"
+
+#: src/volna/files/transfer.py:229
+#, python-format
+msgid "Не удалось скопировать: %(name)s"
+msgstr "Не удалось скопировать: %(name)s"
+
+#: src/volna/files/transfer.py:231
+#, python-format
+msgid "Не удалось перенести: %(name)s"
+msgstr "Не удалось перенести: %(name)s"
+
+#: src/volna/files/transfer.py:234
+msgid "Скопировано"
+msgstr "Скопировано"
+
+#: src/volna/files/transfer.py:234
+msgid "Перенесено"
+msgstr "Перенесено"
+
+#: src/volna/files/transfer.py:244 src/volna/transfer_actions.py:613
+#: src/volna/volume_actions.py:274 src/volna/volume_actions.py:327
+#: src/volna/volume_actions.py:356
+msgid "Отменено"
+msgstr "Отменено"
+
+#: src/volna/files/transfer.py:246
+#, python-format
+msgid "Не удалось скопировать: %(count)d"
+msgstr "Не удалось скопировать: %(count)d"
+
+#: src/volna/files/transfer.py:248
+#, python-format
+msgid "Не удалось перенести: %(count)d"
+msgstr "Не удалось перенести: %(count)d"
+
+#: src/volna/filter_bar.py:26
+msgid "Нечёткое совпадение: символы запроса по порядку, как в fzf"
+msgstr "Нечёткое совпадение: символы запроса по порядку, как в fzf"
+
+#: src/volna/filter_bar.py:51
+msgid "Фильтр…"
+msgstr "Фильтр…"
+
+#: src/volna/filter_bar.py:62
+msgid "Фильтр по имени в текущем каталоге (Ctrl+F)"
+msgstr "Фильтр по имени в текущем каталоге (Ctrl+F)"
+
+#: src/volna/filter_bar.py:64
+msgid "Фильтр по имени в текущем каталоге"
+msgstr "Фильтр по имени в текущем каталоге"
+
+#: src/volna/filter_bar.py:73 src/volna/filter_bar.py:75
+msgid "Учитывать регистр"
+msgstr "Учитывать регистр"
+
+#: src/volna/filter_bar.py:135
+#, python-format
+msgid "… из %(total)d"
+msgstr "… из %(total)d"
+
+#: src/volna/filter_bar.py:137 src/volna/journal_panel.py:667
+#, python-format
+msgid "%(shown)d из %(total)d"
+msgstr "%(shown)d из %(total)d"
+
+#: src/volna/filter_bar.py:145
+#, python-format
+msgid "Показано: %(text)s"
+msgstr "Показано: %(text)s"
+
+#: src/volna/group_outline.py:87 src/volna/group_outline.py:88
+msgid "Оглавление групп"
+msgstr "Оглавление групп"
+
+#: src/volna/journal/model.py:132
+msgid "Журнал очищен"
+msgstr "Журнал очищен"
+
+#: src/volna/journal/model.py:152
+msgid "Журнал не сохраняется на диск"
+msgstr "Журнал не сохраняется на диск"
+
+#: src/volna/journal_panel.py:34 src/volna/journal_panel.py:42
+msgid "Внимание"
+msgstr "Внимание"
+
+#: src/volna/journal_panel.py:35
+msgid "Ошибка"
+msgstr "Ошибка"
+
+#: src/volna/journal_panel.py:41
+msgid "Информация"
+msgstr "Информация"
+
+#: src/volna/journal_panel.py:43
+msgid "Ошибки"
+msgstr "Ошибки"
+
+#: src/volna/journal_panel.py:46
+msgid "Хотя бы один уровень должен оставаться включённым"
+msgstr "Хотя бы один уровень должен оставаться включённым"
+
+#: src/volna/journal_panel.py:53
+msgid "Все уровни"
+msgstr "Все уровни"
+
+#: src/volna/journal_panel.py:56
+msgid "Только ошибки"
+msgstr "Только ошибки"
+
+#: src/volna/journal_panel.py:58
+msgid "Только внимание"
+msgstr "Только внимание"
+
+#: src/volna/journal_panel.py:60
+msgid "Только информация"
+msgstr "Только информация"
+
+#: src/volna/journal_panel.py:62
+msgid "Внимание и ошибки"
+msgstr "Внимание и ошибки"
+
+#: src/volna/journal_panel.py:64
+msgid "Без внимания"
+msgstr "Без внимания"
+
+#: src/volna/journal_panel.py:66
+msgid "Без ошибок"
+msgstr "Без ошибок"
+
+#: src/volna/journal_panel.py:68
+msgid "Ничего"
+msgstr "Ничего"
+
+#: src/volna/journal_panel.py:169
+#, python-format
+msgid "Уровни: %(caption)s"
+msgstr "Уровни: %(caption)s"
+
+#: src/volna/journal_panel.py:172
+#, python-format
+msgid "Уровни событий: %(caption)s"
+msgstr "Уровни событий: %(caption)s"
+
+#: src/volna/journal_panel.py:190
+#, python-format
+msgid "%(count)d событие"
+msgid_plural "%(count)d события"
+msgstr[0] "%(count)d событие"
+msgstr[1] "%(count)d события"
+msgstr[2] "%(count)d событий"
+
+#: src/volna/journal_panel.py:194
+#, python-format
+msgid "%(count)d ошибка"
+msgid_plural "%(count)d ошибки"
+msgstr[0] "%(count)d ошибка"
+msgstr[1] "%(count)d ошибки"
+msgstr[2] "%(count)d ошибок"
+
+#: src/volna/journal_panel.py:254 src/volna/journal_panel.py:257
+msgid "Поиск по журналу"
+msgstr "Поиск по журналу"
+
+#: src/volna/journal_panel.py:311
+msgid "Очистить журнал?"
+msgstr "Очистить журнал?"
+
+#: src/volna/journal_panel.py:329
+msgid "Очистить"
+msgstr "Очистить"
+
+#: src/volna/journal_panel.py:345
+#, python-format
+msgid "Будет удалено %(events)s. Это действие нельзя отменить."
+msgstr "Будет удалено %(events)s. Это действие нельзя отменить."
+
+#: src/volna/journal_panel.py:457 src/volna/tab.py:1317
+msgid "Копировать"
+msgstr "Копировать"
+
+#: src/volna/journal_panel.py:510
+msgid "Журнал событий и ошибок"
+msgstr "Журнал событий и ошибок"
+
+#: src/volna/journal_panel.py:534
+msgid "Возобновить следование за новыми сообщениями"
+msgstr "Возобновить следование за новыми сообщениями"
+
+#: src/volna/journal_panel.py:544 src/volna/journal_panel.py:690
+msgid "Событий пока нет."
+msgstr "Событий пока нет."
+
+#: src/volna/journal_panel.py:546
+msgid "Сбросить фильтр"
+msgstr "Сбросить фильтр"
+
+#: src/volna/journal_panel.py:567
+msgid "Очистить журнал"
+msgstr "Очистить журнал"
+
+#: src/volna/journal_panel.py:606
+msgid "Не удалось очистить журнал"
+msgstr "Не удалось очистить журнал"
+
+#: src/volna/journal_panel.py:676
+#, python-format
+msgid "%(events)s · %(errors)s"
+msgstr "%(events)s · %(errors)s"
+
+#: src/volna/journal_panel.py:693
+msgid "Ничего не найдено"
+msgstr "Ничего не найдено"
+
+#: src/volna/journal_panel.py:727
+#, python-format
+msgid "Новых: %(count)d ↓"
+msgstr "Новых: %(count)d ↓"
+
+#: src/volna/journal_panel.py:729
+msgid "Следовать ↓"
+msgstr "Следовать ↓"
+
+#: src/volna/journal/sources.py:17
+msgid "Запуск"
+msgstr "Запуск"
+
+#: src/volna/journal/sources.py:19
+msgid "Превью"
+msgstr "Превью"
+
+#: src/volna/journal/sources.py:21 src/volna/settings_window.py:234
+#: src/volna/toolbar.py:96
+msgid "Настройки"
+msgstr "Настройки"
+
+#: src/volna/journal/sources.py:22 src/volna/naming.py:16
+msgid "Корзина"
+msgstr "Корзина"
+
+#: src/volna/left_panel.py:103
+msgid "Изменить ширину левой панели"
+msgstr "Изменить ширину левой панели"
+
+#: src/volna/left_panel.py:197
+msgid "Показать активный каталог в дереве"
+msgstr "Показать активный каталог в дереве"
+
+#: src/volna/left_panel.py:201
+msgid "Скрыть панель"
+msgstr "Скрыть панель"
+
+#: src/volna/left_panel.py:277
+msgid "Живое обновление томов недоступно"
+msgstr "Живое обновление томов недоступно"
+
+#: src/volna/left_panel.py:284
+msgid "Список несмонтированных томов недоступен"
+msgstr "Список несмонтированных томов недоступен"
+
+#: src/volna/left_panel.py:561
+msgid "/proc/mounts недоступен для чтения"
+msgstr "/proc/mounts недоступен для чтения"
+
+#: src/volna/main.py:126
+msgid "Внутренняя ошибка"
+msgstr "Внутренняя ошибка"
+
+#: src/volna/naming.py:85 src/volna/trash/dialog.py:57
+msgid "Папка"
+msgstr "Папка"
+
+#: src/volna/naming.py:87
+msgid "Исполняемый файл"
+msgstr "Исполняемый файл"
+
+#: src/volna/naming.py:87 src/volna/trash/dialog.py:57
+msgid "Файл"
+msgstr "Файл"
+
+#: src/volna/network/model.py:179 src/volna/volumes.py:36
+msgid "Подключение отменено"
+msgstr "Подключение отменено"
+
+#: src/volna/network/model.py:183 src/volna/network/model.py:193
+#, python-format
+msgid "Не удалось подключить «%(label)s»: %(reason)s"
+msgstr "Не удалось подключить «%(label)s»: %(reason)s"
+
+#: src/volna/network/model.py:204
+msgid ""
+"Сетевое расположение подключено, но локального пути нет: установите gvfs-fuse"
+msgstr "Сетевое расположение подключено, но локального пути нет: установите gvfs-fuse"
+
+#: src/volna/network/model.py:222 src/volna/network/model.py:285
+#: src/volna/places_rows.py:108 src/volna/volume_actions.py:347
+msgid "Подключено"
+msgstr "Подключено"
+
+#: src/volna/network/panel.py:49
+msgid "Поиск в сети…"
+msgstr "Поиск в сети…"
+
+#: src/volna/network/panel.py:50
+msgid "GVfs опрашивает DNS-SD (Avahi) и WS-Discovery."
+msgstr "GVfs опрашивает DNS-SD (Avahi) и WS-Discovery."
+
+#: src/volna/network/panel.py:81
+msgid "Подключить"
+msgstr "Подключить"
+
+#: src/volna/network/panel.py:137
+msgid "Сеть недоступна"
+msgstr "Сеть недоступна"
+
+#: src/volna/network/panel.py:140
+msgid "Серверы не найдены"
+msgstr "Серверы не найдены"
+
+#: src/volna/network/panel.py:142
+msgid ""
+"GVfs не обнаружил серверы в локальной сети. Ресурсы, смонтированные системой "
+"или другими приложениями, появятся здесь."
+msgstr "GVfs не обнаружил серверы в локальной сети. Ресурсы, смонтированные системой или другими приложениями, появятся здесь."
+
+#: src/volna/network/panel.py:154
+#, python-format
+msgid "Точка подключения: %(path)s"
+msgstr "Точка подключения: %(path)s"
+
+#: src/volna/network/panel.py:156
+msgid "Нажмите, чтобы открыть"
+msgstr "Нажмите, чтобы открыть"
+
+#: src/volna/network/panel.py:158
+msgid "Нажмите, чтобы подключить"
+msgstr "Нажмите, чтобы подключить"
+
+#: src/volna/network/section.py:101
+msgid "Не удалось прочитать список сети"
+msgstr "Не удалось прочитать список сети"
+
+#: src/volna/network/section.py:123 src/volna/network/section.py:125
+msgid "Сеть не отвечает"
+msgstr "Сеть не отвечает"
+
+#: src/volna/network/section.py:127
+msgid "GVfs не ответил за 20 секунд. Откройте раздел ещё раз, чтобы повторить."
+msgstr "GVfs не ответил за 20 секунд. Откройте раздел ещё раз, чтобы повторить."
+
+#: src/volna/network/section.py:143 src/volna/volume_actions.py:119
+#, python-format
+msgid "Подключение: %(label)s"
+msgstr "Подключение: %(label)s"
+
+#: src/volna/network/section.py:157
+msgid "Подключённая папка недоступна"
+msgstr "Подключённая папка недоступна"
+
+#: src/volna/operations/model.py:62
+msgid "В очереди"
+msgstr "В очереди"
+
+#: src/volna/operations/model.py:141
+msgid "В работе"
+msgstr "В работе"
+
+#: src/volna/operations/panel.py:93 src/volna/operations/panel.py:95
+msgid "Отменить операцию"
+msgstr "Отменить операцию"
+
+#: src/volna/operations/panel.py:152
+msgid "Операций пока нет."
+msgstr "Операций пока нет."
+
+#: src/volna/path_bar.py:93
+msgid "Скопировать текущий путь"
+msgstr "Скопировать текущий путь"
+
+#: src/volna/path_bar.py:96
+msgid "Копировать путь"
+msgstr "Копировать путь"
+
+#: src/volna/path_bar.py:143
+msgid "Изменить путь"
+msgstr "Изменить путь"
+
+#: src/volna/path_bar.py:150
+msgid "Введите путь и нажмите Enter"
+msgstr "Введите путь и нажмите Enter"
+
+#: src/volna/path_bar.py:243
+msgid "Путь недоступен"
+msgstr "Путь недоступен"
+
+#: src/volna/places_panel.py:131
+msgid "Смонтировать"
+msgstr "Смонтировать"
+
+#: src/volna/places_panel.py:131
+msgid "Перейти"
+msgstr "Перейти"
+
+#: src/volna/places_panel.py:167
+msgid "Все места скрыты"
+msgstr "Все места скрыты"
+
+#: src/volna/places_panel.py:172
+msgid "Включите их в «Настройках»."
+msgstr "Включите их в «Настройках»."
+
+#: src/volna/places.py:46
+msgid "Закладок пока нет"
+msgstr "Закладок пока нет"
+
+#: src/volna/places.py:47
+msgid "Нет доступных устройств"
+msgstr "Нет доступных устройств"
+
+#: src/volna/places.py:48
+msgid "Нет подключённых сетевых расположений"
+msgstr "Нет подключённых сетевых расположений"
+
+#: src/volna/places_rows.py:48
+#, python-format
+msgid "%(path)s · свободно %(free)s из %(total)s"
+msgstr "%(path)s · свободно %(free)s из %(total)s"
+
+#: src/volna/places_rows.py:69
+#, python-format
+msgid "%(label)s · не смонтирован"
+msgstr "%(label)s · не смонтирован"
+
+#: src/volna/places_rows.py:105
+#, python-format
+msgid "%(point)s · %(fs)s"
+msgstr "%(point)s · %(fs)s"
+
+#: src/volna/preset_actions.py:231
+#, python-format
+msgid "Привязка заменена: «%(name)s»"
+msgstr "Привязка заменена: «%(name)s»"
+
+#: src/volna/preset_actions.py:233
+#, python-format
+msgid "Папка привязана: «%(name)s»"
+msgstr "Папка привязана: «%(name)s»"
+
+#: src/volna/preset_actions.py:246 src/volna/preset_actions.py:254
+msgid "Привязка снята"
+msgstr "Привязка снята"
+
+#: src/volna/preset_actions.py:303
+#, python-format
+msgid "%(name)s (копия)"
+msgstr "%(name)s (копия)"
+
+#: src/volna/preset_actions.py:305
+msgid "Мой вид"
+msgstr "Мой вид"
+
+#: src/volna/preset_actions.py:344
+msgid "Не удалось сохранить пресеты"
+msgstr "Не удалось сохранить пресеты"
+
+#: src/volna/preset_actions.py:355
+msgid "Не удалось сохранить привязки папок"
+msgstr "Не удалось сохранить привязки папок"
+
+#: src/volna/preset_actions.py:368
+#, python-format
+msgid "Пресет переименован: %(name)s"
+msgstr "Пресет переименован: %(name)s"
+
+#: src/volna/preset_actions.py:380
+#, python-format
+msgid "Пресет сохранён: %(name)s"
+msgstr "Пресет сохранён: %(name)s"
+
+#: src/volna/preset_actions.py:405
+#, python-format
+msgid "Пресет удалён: %(name)s"
+msgstr "Пресет удалён: %(name)s"
+
+#: src/volna/preset_actions.py:410
+#, python-format
+msgid "%(done)s (не сохранено: привязки изменены только в памяти)"
+msgstr "%(done)s (не сохранено: привязки изменены только в памяти)"
+
+#: src/volna/preset_actions.py:415 src/volna/preset_actions.py:461
+#: src/volna/preset_actions.py:470
+#, python-format
+msgid "%(done)s (не сохранено: изменения только в памяти)"
+msgstr "%(done)s (не сохранено: изменения только в памяти)"
+
+#: src/volna/rail.py:77 src/volna/trash_actions.py:182
+msgid "Открыть корзину"
+msgstr "Открыть корзину"
+
+#: src/volna/rail.py:122
+#, python-format
+msgid "Открыть панель «%(title)s»"
+msgstr "Открыть панель «%(title)s»"
+
+#: src/volna/rail.py:124
+msgid "Скрыть"
+msgstr "Скрыть"
+
+#: src/volna/rail.py:124
+msgid "Показать"
+msgstr "Показать"
+
+#: src/volna/rail.py:125
+#, python-format
+msgid "%(action)s панель «%(title)s»"
+msgstr "%(action)s панель «%(title)s»"
+
+#: src/volna/sections.py:107 src/volna/sections.py:131
+msgid "Скрыть скрытые каталоги"
+msgstr "Скрыть скрытые каталоги"
+
+#: src/volna/sections.py:114
+msgid "Обновить дерево"
+msgstr "Обновить дерево"
+
+#: src/volna/sections.py:133
+msgid "Показывать скрытые каталоги"
+msgstr "Показывать скрытые каталоги"
+
+#: src/volna/sections.py:154
+#, python-format
+msgid "файлы: скрытые каталоги показаны, чтобы найти %s"
+msgstr "файлы: скрытые каталоги показаны, чтобы найти %s"
+
+#: src/volna/selection_panel.py:46 src/volna/view_panel/settings/sort_key.py:20
+#: src/volna/views/details.py:296
+msgid "Имя"
+msgstr "Имя"
+
+#: src/volna/selection_panel.py:47 src/volna/view_panel/settings/sort_key.py:19
+#: src/volna/views/details.py:298
+msgid "Размер"
+msgstr "Размер"
+
+#: src/volna/selection_panel.py:48
+msgid "Изменён"
+msgstr "Изменён"
+
+#: src/volna/selection_panel.py:51
+#: src/volna/view_panel/settings/sort_direction.py:19
+msgid "По возрастанию"
+msgstr "По возрастанию"
+
+#: src/volna/selection_panel.py:52
+#: src/volna/view_panel/settings/sort_direction.py:18
+msgid "По убыванию"
+msgstr "По убыванию"
+
+#: src/volna/selection_panel.py:153
+#, python-format
+msgid "Сортировка выделенных: %(caption)s"
+msgstr "Сортировка выделенных: %(caption)s"
+
+#: src/volna/selection_panel.py:268
+msgid "Убрать из выделения"
+msgstr "Убрать из выделения"
+
+#: src/volna/selection_panel.py:307
+msgid "Выделенные объекты"
+msgstr "Выделенные объекты"
+
+#: src/volna/selection_panel.py:317
+msgid "Выделите два объекта или больше"
+msgstr "Выделите два объекта или больше"
+
+#: src/volna/settings_window.py:293
+msgid "Оформление"
+msgstr "Оформление"
+
+#: src/volna/settings_window.py:301
+msgid "Поведение"
+msgstr "Поведение"
+
+#: src/volna/settings_window.py:357
+msgid "Тема приложения"
+msgstr "Тема приложения"
+
+#: src/volna/settings_window.py:366
+msgid "Палитра приложения: применяется сразу и запоминается."
+msgstr "Палитра приложения: применяется сразу и запоминается."
+
+#: src/volna/settings_window.py:383 src/volna/settings_window.py:385
+msgid "Иконки файлов"
+msgstr "Иконки файлов"
+
+#: src/volna/settings_window.py:396 src/volna/settings_window.py:398
+msgid "Иконки папок"
+msgstr "Иконки папок"
+
+#: src/volna/settings_window.py:409 src/volna/settings_window.py:411
+msgid "Порог свободного места"
+msgstr "Порог свободного места"
+
+#: src/volna/settings_window.py:422
+msgid "Размеры папок"
+msgstr "Размеры папок"
+
+#: src/volna/settings_window.py:425
+msgid "Считать размеры папок"
+msgstr "Считать размеры папок"
+
+#: src/volna/settings_window.py:434
+msgid ""
+"Сумма файлов считается в фоне и участвует в сортировке и группировке по "
+"размеру."
+msgstr "Сумма файлов считается в фоне и участвует в сортировке и группировке по размеру."
+
+#: src/volna/settings_window.py:447 src/volna/settings_window.py:459
+msgid "Глубина вложенности"
+msgstr "Глубина вложенности"
+
+#: src/volna/settings_window.py:496
+msgid ""
+"Файлы на этом уровне ещё считаются, более глубокие подпапки — нет; неполная "
+"сумма помечается «~»."
+msgstr "Файлы на этом уровне ещё считаются, более глубокие подпапки — нет; неполная сумма помечается «~»."
+
+#: src/volna/settings_window.py:500
+msgid "Доступно только при включённом расчёте размеров папок."
+msgstr "Доступно только при включённом расчёте размеров папок."
+
+#: src/volna/settings_window.py:509 src/volna/settings_window.py:511
+msgid "Папка при запуске"
+msgstr "Папка при запуске"
+
+#: src/volna/settings_window.py:533
+msgid ""
+"Порядок задан приложением: настройка скрывает места, но не переставляет их."
+msgstr "Порядок задан приложением: настройка скрывает места, но не переставляет их."
+
+#: src/volna/settings_window.py:542
+msgid "Точки входа"
+msgstr "Точки входа"
+
+#: src/volna/settings_window.py:569
+msgid ""
+"Правило действует на папку и вложенные; побеждает самое глубокое совпадение."
+msgstr "Правило действует на папку и вложенные; побеждает самое глубокое совпадение."
+
+#: src/volna/settings_window.py:580
+msgid ""
+"Добавить привязку можно в панели «Вид»: выберите пресет и нажмите «Привязать "
+"папку к пресету»."
+msgstr "Добавить привязку можно в панели «Вид»: выберите пресет и нажмите «Привязать папку к пресету»."
+
+#: src/volna/settings_window.py:590
+msgid "Привязок пока нет."
+msgstr "Привязок пока нет."
+
+#: src/volna/settings_window.py:630
+msgid "пресет не найден"
+msgstr "пресет не найден"
+
+#: src/volna/settings_window.py:636
+msgid "Пресет не найден"
+msgstr "Пресет не найден"
+
+#: src/volna/settings_window.py:641
+msgid "Удалить привязку"
+msgstr "Удалить привязку"
+
+#: src/volna/settings_window.py:644
+#, python-format
+msgid "Удалить привязку: %(path)s"
+msgstr "Удалить привязку: %(path)s"
+
+#: src/volna/settings_window.py:675
+msgid "Группы"
+msgstr "Группы"
+
+#: src/volna/settings_window.py:682
+msgid ""
+"Собираются из закладок, смонтированных томов и подключённых сетевых "
+"расположений; порядок задан приложением."
+msgstr "Собираются из закладок, смонтированных томов и подключённых сетевых расположений; порядок задан приложением."
+
+#: src/volna/settings_window.py:819
+msgid "По мотивам:"
+msgstr "По мотивам:"
+
+#: src/volna/settings_window.py:842
+#, python-format
+msgid "Тема приложения: %(theme)s"
+msgstr "Тема приложения: %(theme)s"
+
+#: src/volna/settings_window.py:866
+msgid "Тёмные"
+msgstr "Тёмные"
+
+#: src/volna/settings_window.py:867
+msgid "Светлые"
+msgstr "Светлые"
+
+#: src/volna/tab.py:1097
+msgid "Нет совпадений"
+msgstr "Нет совпадений"
+
+#: src/volna/tab.py:1101
+msgid "Попробуйте изменить запрос или режим фильтра"
+msgstr "Попробуйте изменить запрос или режим фильтра"
+
+#: src/volna/tab.py:1301 src/volna/trash/dialog.py:43
+#: src/volna/trash/dialog.py:75 src/volna/trash/dialog.py:100
+msgid "Восстановить"
+msgstr "Восстановить"
+
+#: src/volna/tab.py:1318
+msgid "Вырезать"
+msgstr "Вырезать"
+
+#: src/volna/tab.py:1320
+msgid "Копировать имя"
+msgstr "Копировать имя"
+
+#: src/volna/tab.py:1320
+msgid "Копировать имена"
+msgstr "Копировать имена"
+
+#: src/volna/tab.py:1367 src/volna/toolbar.py:167
+msgid "Вставить"
+msgstr "Вставить"
+
+#: src/volna/tab.py:1409 src/volna/tab.py:1416
+msgid "Запустить"
+msgstr "Запустить"
+
+#: src/volna/tab.py:1477
+msgid "Пересчитать размер"
+msgstr "Пересчитать размер"
+
+#: src/volna/tab.py:1477
+msgid "Пересчитать размеры"
+msgstr "Пересчитать размеры"
+
+#: src/volna/tab.py:1537
+msgid "Удалить безвозвратно"
+msgstr "Удалить безвозвратно"
+
+#: src/volna/tab.py:1770
+#, python-format
+msgid "Не удалось следить за каталогом: %(path)s"
+msgstr "Не удалось следить за каталогом: %(path)s"
+
+#: src/volna/tab.py:1921
+#, python-format
+msgid "Не удалось обновить каталог: %(path)s"
+msgstr "Не удалось обновить каталог: %(path)s"
+
+#: src/volna/tabs.py:59 src/volna/toolbar.py:176
+msgid "Закрыть вкладку"
+msgstr "Закрыть вкладку"
+
+#: src/volna/thumbnails/service.py:119
+msgid "формат не распознан или для него нет декодера"
+msgstr "формат не распознан или для него нет декодера"
+
+#: src/volna/thumbnails/service.py:120
+msgid "файл повреждён или не читается"
+msgstr "файл повреждён или не читается"
+
+#: src/volna/thumbnails/service.py:121
+msgid "изображение слишком большое для превью"
+msgstr "изображение слишком большое для превью"
+
+#: src/volna/thumbnails/service.py:122
+msgid "тип файла не считается медиа"
+msgstr "тип файла не считается медиа"
+
+#: src/volna/thumbnails/service.py:123
+msgid "не установлен ffmpegthumbnailer"
+msgstr "не установлен ffmpegthumbnailer"
+
+#: src/volna/thumbnails/service.py:124
+msgid "ffmpegthumbnailer не смог открыть файл"
+msgstr "ffmpegthumbnailer не смог открыть файл"
+
+#: src/volna/thumbnails/service.py:125
+msgid "ffmpegthumbnailer не уложился в таймаут"
+msgstr "ffmpegthumbnailer не уложился в таймаут"
+
+#: src/volna/thumbnails/service.py:126
+msgid "не удалось записать превью в общий кэш"
+msgstr "не удалось записать превью в общий кэш"
+
+#: src/volna/thumbnails/service.py:127
+msgid "папка не читается или недоступна"
+msgstr "папка не читается или недоступна"
+
+#: src/volna/thumbnails/service.py:1099
+msgid "Ошибок превью больше предела"
+msgstr "Ошибок превью больше предела"
+
+#: src/volna/thumbnails/service.py:1100
+#, python-format
+msgid "больше %(limit)d за сессию, дальше только в лог"
+msgstr "больше %(limit)d за сессию, дальше только в лог"
+
+#: src/volna/thumbnails/service.py:1108
+#, python-format
+msgid "Не удалось создать превью: %(name)s"
+msgstr "Не удалось создать превью: %(name)s"
+
+#: src/volna/thumbnails/service.py:1126
+msgid "Слишком много запросов превью"
+msgstr "Слишком много запросов превью"
+
+#: src/volna/thumbnails/service.py:1127
+msgid "часть плиток осталась без превью; они появятся при следующей прокрутке"
+msgstr "часть плиток осталась без превью; они появятся при следующей прокрутке"
+
+#: src/volna/thumbnails/service.py:1145
+msgid "Превью не сохраняются в кэш"
+msgstr "Превью не сохраняются в кэш"
+
+#: src/volna/thumbnails/service.py:1147
+msgid ""
+"каталог общего кэша недоступен для записи: превью будут создаваться заново"
+msgstr "каталог общего кэша недоступен для записи: превью будут создаваться заново"
+
+#: src/volna/toolbar.py:80
+msgid "Назад"
+msgstr "Назад"
+
+#: src/volna/toolbar.py:81
+msgid "Вперёд"
+msgstr "Вперёд"
+
+#: src/volna/toolbar.py:82
+msgid "В родительскую папку"
+msgstr "В родительскую папку"
+
+#: src/volna/toolbar.py:139 src/volna/toolbar.py:150
+msgid "Главное меню"
+msgstr "Главное меню"
+
+#: src/volna/toolbar.py:163
+msgid "Новая вкладка"
+msgstr "Новая вкладка"
+
+#: src/volna/toolbar.py:173
+msgid "Обновить"
+msgstr "Обновить"
+
+#: src/volna/toolbar.py:224
+msgid "Развернуть на весь экран"
+msgstr "Развернуть на весь экран"
+
+#: src/volna/transfer_actions.py:196
+msgid "Имя скопировано"
+msgstr "Имя скопировано"
+
+#: src/volna/transfer_actions.py:196
+msgid "Имена скопированы"
+msgstr "Имена скопированы"
+
+#: src/volna/transfer_actions.py:236 src/volna/transfer_actions.py:430
+msgid "Буфер обмена не прочитан"
+msgstr "Буфер обмена не прочитан"
+
+#: src/volna/transfer_actions.py:239 src/volna/transfer_actions.py:433
+msgid "буфер обмена"
+msgstr "буфер обмена"
+
+#: src/volna/transfer_actions.py:281
+msgid "перетаскивание"
+msgstr "перетаскивание"
+
+#: src/volna/transfer_actions.py:452
+#, python-format
+msgid "Пропущено путей: %(count)d"
+msgstr "Пропущено путей: %(count)d"
+
+#: src/volna/transfer_actions.py:567
+#, python-format
+msgid "Не удалось: %(name)s"
+msgstr "Не удалось: %(name)s"
+
+#: src/volna/transfer_actions.py:615 src/volna/trash_actions.py:608
+#: src/volna/trash_actions.py:727
+msgid "Готово"
+msgstr "Готово"
+
+#: src/volna/trash_actions.py:183 src/volna/trash/dialog.py:142
+#: src/volna/trash/dialog.py:156 src/volna/window.py:1242
+msgid "Очистить корзину"
+msgstr "Очистить корзину"
+
+#: src/volna/trash_actions.py:295 src/volna/trash/empty.py:139
+msgid "Корзина уже пуста"
+msgstr "Корзина уже пуста"
+
+#: src/volna/trash_actions.py:387
+msgid "Не удалось следить за корзиной"
+msgstr "Не удалось следить за корзиной"
+
+#: src/volna/trash_actions.py:584 src/volna/trash/restore.py:118
+#, python-format
+msgid "Не удалось восстановить: %(name)s"
+msgstr "Не удалось восстановить: %(name)s"
+
+#: src/volna/trash_actions.py:628
+msgid "Очистка корзины"
+msgstr "Очистка корзины"
+
+#: src/volna/trash_actions.py:646
+msgid "Не удалось очистить корзину"
+msgstr "Не удалось очистить корзину"
+
+#: src/volna/trash/dialog.py:56
+msgid "Восстановить папку?"
+msgstr "Восстановить папку?"
+
+#: src/volna/trash/dialog.py:56
+msgid "Восстановить файл?"
+msgstr "Восстановить файл?"
+
+#: src/volna/trash/dialog.py:61
+msgid "Исходный путь неизвестен или некорректен. Восстановить объект нельзя."
+msgstr "Исходный путь неизвестен или некорректен. Восстановить объект нельзя."
+
+#: src/volna/trash/dialog.py:67
+#, python-format
+msgid ""
+"%(kind)s «%(name)s» вернётся в:\n"
+"%(path)s\n"
+"\n"
+"Существующий объект не будет перезаписан."
+msgstr "%(kind)s «%(name)s» вернётся в:\n%(path)s\n\nСуществующий объект не будет перезаписан."
+
+#: src/volna/trash/dialog.py:89 src/volna/trash/dialog.py:115
+#, python-format
+msgid ""
+"Будет восстановлено объектов: %(count)s.\n"
+"Существующие объекты не будут перезаписаны."
+msgstr "Будет восстановлено объектов: %(count)s.\nСуществующие объекты не будут перезаписаны."
+
+#: src/volna/trash/dialog.py:94 src/volna/trash/dialog.py:124
+#, python-format
+msgid ""
+"\n"
+"Без корректного исходного пути: %(count)s — они останутся в корзине."
+msgstr "\nБез корректного исходного пути: %(count)s — они останутся в корзине."
+
+#: src/volna/trash/dialog.py:98
+msgid "Восстановить объекты?"
+msgstr "Восстановить объекты?"
+
+#: src/volna/trash/dialog.py:119
+#, python-format
+msgid ""
+"\n"
+"В том числе скрытых: %(count)s."
+msgstr "\nВ том числе скрытых: %(count)s."
+
+#: src/volna/trash/dialog.py:128
+msgid "Восстановить всё?"
+msgstr "Восстановить всё?"
+
+#: src/volna/trash/dialog.py:130 src/volna/window.py:1230
+msgid "Восстановить всё"
+msgstr "Восстановить всё"
+
+#: src/volna/trash/dialog.py:149
+msgid "Очистить корзину?"
+msgstr "Очистить корзину?"
+
+#: src/volna/trash/dialog.py:152
+msgid ""
+"Все объекты из корзины будут удалены безвозвратно.\n"
+"Это действие нельзя отменить."
+msgstr "Все объекты из корзины будут удалены безвозвратно.\nЭто действие нельзя отменить."
+
+#: src/volna/trash/empty.py:143
+#, python-format
+msgid "Корзина очищена: %(count)d"
+msgstr "Корзина очищена: %(count)d"
+
+#: src/volna/trash/empty.py:145
+#, python-format
+msgid "Удалено: %(done)d из %(total)d"
+msgstr "Удалено: %(done)d из %(total)d"
+
+#: src/volna/trash/empty.py:149
+#, python-format
+msgid "Не удалось очистить корзину: %(count)d"
+msgstr "Не удалось очистить корзину: %(count)d"
+
+#: src/volna/trash/restore.py:95
+#, python-format
+msgid "Восстановление %(name)s"
+msgstr "Восстановление %(name)s"
+
+#: src/volna/trash/restore.py:97
+#, python-format
+msgid "Восстановление: %(count)d объект"
+msgid_plural "Восстановление: %(count)d объекта"
+msgstr[0] "Восстановление: %(count)d объект"
+msgstr[1] "Восстановление: %(count)d объекта"
+msgstr[2] "Восстановление: %(count)d объектов"
+
+#: src/volna/trash/restore.py:106
+msgid "Нечего восстанавливать"
+msgstr "Нечего восстанавливать"
+
+#: src/volna/trash/restore.py:113
+#, python-format
+msgid "Восстановлено: %(name)s"
+msgstr "Восстановлено: %(name)s"
+
+#: src/volna/trash/restore.py:115
+#, python-format
+msgid "Уже существует: %(name)s"
+msgstr "Уже существует: %(name)s"
+
+#: src/volna/trash/restore.py:117
+#, python-format
+msgid "Некорректный исходный путь: %(name)s"
+msgstr "Некорректный исходный путь: %(name)s"
+
+#: src/volna/trash/restore.py:121
+#, python-format
+msgid "Восстановлено: %(count)d"
+msgstr "Восстановлено: %(count)d"
+
+#: src/volna/trash/restore.py:123
+#, python-format
+msgid "Восстановлено: %(done)d из %(total)d"
+msgstr "Восстановлено: %(done)d из %(total)d"
+
+#: src/volna/trash/restore.py:127
+#, python-format
+msgid "Не удалось восстановить: %(count)d"
+msgstr "Не удалось восстановить: %(count)d"
+
+#: src/volna/view_panel/panel.py:117 src/volna/view_panel/panel.py:118
+#: src/volna/view_panel/panel.py:125 src/volna/view_panel/panel.py:190
+msgid "Вид"
+msgstr "Вид"
+
+#: src/volna/view_panel/preset_dialogs.py:62
+msgid "Название пресета"
+msgstr "Название пресета"
+
+#: src/volna/view_panel/preset_dialogs.py:78
+msgid "Или выберите существующий"
+msgstr "Или выберите существующий"
+
+#: src/volna/view_panel/preset_dialogs.py:257
+#: src/volna/view_panel/presets.py:269 src/volna/view_panel/presets.py:271
+msgid "Сохранить пресет"
+msgstr "Сохранить пресет"
+
+#: src/volna/view_panel/preset_dialogs.py:260
+msgid "Новый пресет будет добавлен в список"
+msgstr "Новый пресет будет добавлен в список"
+
+#: src/volna/view_panel/preset_dialogs.py:280
+msgid "Пресет с таким именем будет перезаписан"
+msgstr "Пресет с таким именем будет перезаписан"
+
+#: src/volna/view_panel/preset_dialogs.py:291
+msgid "Переименовать пресет"
+msgstr "Переименовать пресет"
+
+#: src/volna/view_panel/preset_dialogs.py:320
+msgid "Удалить пресет?"
+msgstr "Удалить пресет?"
+
+#: src/volna/view_panel/preset_dialogs.py:378
+#, python-format
+msgid "Пресет «%(name)s» будет удалён. Это действие нельзя отменить."
+msgstr "Пресет «%(name)s» будет удалён. Это действие нельзя отменить."
+
+#: src/volna/view_panel/preset_dialogs.py:384
+#, python-format
+msgid "Пресет привязан к %(count)d папке. Привязки будут удалены."
+msgid_plural "Пресет привязан к %(count)d папкам. Привязки будут удалены."
+msgstr[0] "Пресет привязан к %(count)d папке. Привязки будут удалены."
+msgstr[1] "Пресет привязан к %(count)d папкам. Привязки будут удалены."
+msgstr[2] "Пресет привязан к %(count)d папкам. Привязки будут удалены."
+
+#: src/volna/view_panel/presets.py:36
+msgid "Пресеты"
+msgstr "Пресеты"
+
+#: src/volna/view_panel/presets.py:37
+msgid "Настроено вручную"
+msgstr "Настроено вручную"
+
+#: src/volna/view_panel/presets.py:38
+msgid "Нельзя привязать «Настроено вручную»: выберите пресет в списке"
+msgstr "Нельзя привязать «Настроено вручную»: выберите пресет в списке"
+
+#: src/volna/view_panel/presets.py:122 src/volna/view_panel/presets.py:129
+msgid "Привязать папку к пресету"
+msgstr "Привязать папку к пресету"
+
+#: src/volna/view_panel/presets.py:131
+#, python-format
+msgid "Привязать папку и вложенные к пресету «%(name)s»"
+msgstr "Привязать папку и вложенные к пресету «%(name)s»"
+
+#: src/volna/view_panel/presets.py:147
+msgid "Закрепить пресет для этой папки"
+msgstr "Закрепить пресет для этой папки"
+
+#: src/volna/view_panel/presets.py:154
+#, python-format
+msgid "Закрепить «%(name)s» для этой папки"
+msgstr "Закрепить «%(name)s» для этой папки"
+
+#: src/volna/view_panel/presets.py:168
+msgid "Снять привязку"
+msgstr "Снять привязку"
+
+#: src/volna/view_panel/presets.py:181
+msgid "Заменить привязку"
+msgstr "Заменить привязку"
+
+#: src/volna/view_panel/presets.py:188
+#, python-format
+msgid "Заменить на «%(name)s»"
+msgstr "Заменить на «%(name)s»"
+
+#: src/volna/view_panel/presets.py:346
+#, python-format
+msgid "Пресет: %(name)s"
+msgstr "Пресет: %(name)s"
+
+#: src/volna/view_panel/presets.py:377
+msgid "Скрыть действия привязки"
+msgstr "Скрыть действия привязки"
+
+#: src/volna/view_panel/presets.py:379
+msgid "Показать действия привязки"
+msgstr "Показать действия привязки"
+
+#: src/volna/view_panel/presets.py:414
+msgid "При выходе вернётся: настроено вручную"
+msgstr "При выходе вернётся: настроено вручную"
+
+#: src/volna/view_panel/presets.py:416
+#, python-format
+msgid "При выходе вернётся: «%(name)s»"
+msgstr "При выходе вернётся: «%(name)s»"
+
+#: src/volna/view_panel/presets.py:421
+#, python-format
+msgid "Папка и вложенные: «%(name)s»"
+msgstr "Папка и вложенные: «%(name)s»"
+
+#: src/volna/view_panel/presets.py:422 src/volna/view_panel/presets.py:429
+#, python-format
+msgid "%(text)s · временно"
+msgstr "%(text)s · временно"
+
+#: src/volna/view_panel/presets.py:425
+#, python-format
+msgid "Наследуется от %(origin)s: «%(name)s»"
+msgstr "Наследуется от %(origin)s: «%(name)s»"
+
+#: src/volna/view_panel/presets.py:432
+msgid "Папка и вложенные: пресет не найден"
+msgstr "Папка и вложенные: пресет не найден"
+
+#: src/volna/view_panel/presets.py:433
+#, python-format
+msgid "Наследуется от %(origin)s: пресет не найден"
+msgstr "Наследуется от %(origin)s: пресет не найден"
+
+#: src/volna/view_panel/presets.py:437
+msgid "Вид папки: недоступно в корзине"
+msgstr "Вид папки: недоступно в корзине"
+
+#: src/volna/view_panel/presets.py:439
+msgid "Вид папки: не задан"
+msgstr "Вид папки: не задан"
+
+#: src/volna/view_panel/settings/base.py:41
+msgid "Режим просмотра"
+msgstr "Режим просмотра"
+
+#: src/volna/view_panel/settings/base.py:42
+msgid "Группировка"
+msgstr "Группировка"
+
+#: src/volna/view_panel/settings/base.py:43
+msgid "Сортировка"
+msgstr "Сортировка"
+
+#: src/volna/view_panel/settings/base.py:44
+msgid "Параметры"
+msgstr "Параметры"
+
+#: src/volna/view_panel/settings/base.py:45
+#: src/volna/view_panel/settings/zoom.py:71
+msgid "Масштаб"
+msgstr "Масштаб"
+
+#: src/volna/view_panel/settings/folders_first.py:23
+msgid "Папки уже в отдельной группе"
+msgstr "Папки уже в отдельной группе"
+
+#: src/volna/view_panel/settings/folders_first.py:35
+msgid "Папки перед файлами"
+msgstr "Папки перед файлами"
+
+#: src/volna/view_panel/settings/group_folders.py:23
+msgid "Не применяется без группировки"
+msgstr "Не применяется без группировки"
+
+#: src/volna/view_panel/settings/group_folders.py:25
+msgid ""
+"Папки собираются в отдельную группу «Папки» сверху. Если выключено, папки "
+"попадают в группы даты или размера (у каталога размер — размер inode)."
+msgstr "Папки собираются в отдельную группу «Папки» сверху. Если выключено, папки попадают в группы даты или размера (у каталога размер — размер inode)."
+
+#: src/volna/view_panel/settings/group_folders.py:42
+msgid "Папки отдельной группой"
+msgstr "Папки отдельной группой"
+
+#: src/volna/view_panel/settings/show_full_names.py:23
+#: src/volna/view_panel/settings/thumbnails.py:24
+#: src/volna/view_panel/settings/zoom.py:33
+msgid "Не применяется к таблице"
+msgstr "Не применяется к таблице"
+
+#: src/volna/view_panel/settings/show_full_names.py:35
+msgid "Показывать имена целиком"
+msgstr "Показывать имена целиком"
+
+#: src/volna/view_panel/settings/show_hidden.py:27
+msgid "Показывать скрытые файлы"
+msgstr "Показывать скрытые файлы"
+
+#: src/volna/view_panel/settings/sort_key.py:18
+msgid "Дата изменения"
+msgstr "Дата изменения"
+
+#: src/volna/view_panel/settings/thumbnails.py:36
+msgid "Показывать превью файлов и папок"
+msgstr "Показывать превью файлов и папок"
+
+#: src/volna/views/details.py:305
+msgid "Дата"
+msgstr "Дата"
+
+#: src/volna/views/format.py:21
+msgid "Б"
+msgstr "Б"
+
+#: src/volna/views/format.py:23
+msgid "КиБ"
+msgstr "КиБ"
+
+#: src/volna/views/format.py:25
+msgid "МиБ"
+msgstr "МиБ"
+
+#: src/volna/views/format.py:27
+msgid "ГиБ"
+msgstr "ГиБ"
+
+#: src/volna/views/format.py:28
+msgid "ТиБ"
+msgstr "ТиБ"
+
+#: src/volna/views/format.py:61
+#, python-format
+msgid ""
+"Примерно: учтены доступные файлы до глубины %(depth)d и без перехода на "
+"другие тома"
+msgstr "Примерно: учтены доступные файлы до глубины %(depth)d и без перехода на другие тома"
+
+#: src/volna/views/format.py:72
+#, python-format
+msgid "%(count)d папка"
+msgid_plural "%(count)d папки"
+msgstr[0] "%(count)d папок"
+msgstr[1] "%(count)d папок"
+msgstr[2] "%(count)d папок"
+
+#: src/volna/views/format.py:77
+#, python-format
+msgid "%(count)d файл"
+msgid_plural "%(count)d файлы"
+msgstr[0] "%(count)d файлов"
+msgstr[1] "%(count)d файлов"
+msgstr[2] "%(count)d файлов"
+
+#: src/volna/views/format.py:81
+#, python-format
+msgid "%(folders)s · %(files)s (%(size)s)"
+msgstr "%(folders)s · %(files)s (%(size)s)"
+
+#: src/volna/views/group_header.py:174
+#, python-format
+msgid "%(verb)s группу"
+msgstr "%(verb)s группу"
+
+#: src/volna/views/group_header.py:195
+msgid "Свернуть остальные"
+msgstr "Свернуть остальные"
+
+#: src/volna/views/group_header.py:199
+msgid "Свернуть все"
+msgstr "Свернуть все"
+
+#: src/volna/views/group_header.py:203
+msgid "Развернуть все"
+msgstr "Развернуть все"
+
+#: src/volna/volume_actions.py:114 src/volna/volumes.py:316
+msgid "Том больше не подключён"
+msgstr "Том больше не подключён"
+
+#: src/volna/volume_actions.py:121
+msgid "Монтирование…"
+msgstr "Монтирование…"
+
+#: src/volna/volume_actions.py:138 src/volna/volumes.py:172
+#: src/volna/volumes.py:177 src/volna/volumes.py:253
+msgid "Том уже отключён"
+msgstr "Том уже отключён"
+
+#: src/volna/volume_actions.py:144
+#, python-format
+msgid "Отмонтирование: %(label)s"
+msgstr "Отмонтирование: %(label)s"
+
+#: src/volna/volume_actions.py:146
+msgid "Отмонтирование…"
+msgstr "Отмонтирование…"
+
+#: src/volna/volume_actions.py:167 src/volna/volumes.py:258
+msgid "Диск не поддерживает безопасное извлечение"
+msgstr "Диск не поддерживает безопасное извлечение"
+
+#: src/volna/volume_actions.py:172
+#, python-format
+msgid "Извлечение: %(name)s"
+msgstr "Извлечение: %(name)s"
+
+#: src/volna/volume_actions.py:173
+msgid "Все тома привода"
+msgstr "Все тома привода"
+
+#: src/volna/volume_actions.py:174
+msgid "Извлечение…"
+msgstr "Извлечение…"
+
+#: src/volna/volume_actions.py:200
+msgid "Дождитесь завершения операции с томом"
+msgstr "Дождитесь завершения операции с томом"
+
+#: src/volna/volume_actions.py:212
+msgid "Ожидание ответа"
+msgstr "Ожидание ответа"
+
+#: src/volna/volume_actions.py:235
+msgid "Отмена…"
+msgstr "Отмена…"
+
+#: src/volna/volume_actions.py:256 src/volna/volume_actions.py:258
+msgid "Подключённый том недоступен"
+msgstr "Подключённый том недоступен"
+
+#: src/volna/volume_actions.py:287
+msgid "Извлечено"
+msgstr "Извлечено"
+
+#: src/volna/volume_actions.py:341 src/volna/volumes.py:350
+msgid "Том подключён, но локального пути нет"
+msgstr "Том подключён, но локального пути нет"
+
+#: src/volna/volume_actions.py:369
+msgid "Отмонтировано"
+msgstr "Отмонтировано"
+
+#: src/volna/volumes.py:39
+msgid "Отмонтирование отменено"
+msgstr "Отмонтирование отменено"
+
+#: src/volna/volumes.py:42
+msgid "Извлечение отменено"
+msgstr "Извлечение отменено"
+
+#: src/volna/volumes.py:203
+#, python-format
+msgid "Не удалось отмонтировать «%(name)s»: %(reason)s"
+msgstr "Не удалось отмонтировать «%(name)s»: %(reason)s"
+
+#: src/volna/volumes.py:279
+#, python-format
+msgid "Не удалось извлечь «%(name)s»: %(reason)s"
+msgstr "Не удалось извлечь «%(name)s»: %(reason)s"
+
+#: src/volna/volumes.py:341
+#, python-format
+msgid "Не удалось подключить «%(name)s»: %(reason)s"
+msgstr "Не удалось подключить «%(name)s»: %(reason)s"
+
+#: src/volna/window.py:151
+msgid "Сканирование…"
+msgstr "Сканирование…"
+
+#: src/volna/window.py:154 src/volna/window.py:790
+msgid "Не удалось прочитать корзину"
+msgstr "Не удалось прочитать корзину"
+
+#: src/volna/window.py:156
+msgid "Не удалось прочитать каталог"
+msgstr "Не удалось прочитать каталог"
+
+#: src/volna/window.py:158 src/volna/window.py:1305
+msgid "Готово."
+msgstr "Готово."
+
+#: src/volna/window.py:698
+msgid "Путь скопирован"
+msgstr "Путь скопирован"
+
+#: src/volna/window.py:765
+#, python-format
+msgid "Запущен: %(name)s"
+msgstr "Запущен: %(name)s"
+
+#: src/volna/window.py:770 src/volna/window.py:774
+#, python-format
+msgid "Не удалось открыть: %(name)s"
+msgstr "Не удалось открыть: %(name)s"
+
+#: src/volna/window.py:780 src/volna/window.py:784
+#, python-format
+msgid "Не удалось запустить: %(name)s"
+msgstr "Не удалось запустить: %(name)s"
+
+#: src/volna/window.py:792
+#, python-format
+msgid "Не удалось прочитать каталог: %(path)s"
+msgstr "Не удалось прочитать каталог: %(path)s"
+
+#: src/volna/window.py:1234 src/volna/window.py:1237
+msgid "Восстановить все объекты из корзины"
+msgstr "Восстановить все объекты из корзины"
+
+#: src/volna/window.py:1247 src/volna/window.py:1250
+msgid "Удалить все объекты из корзины безвозвратно"
+msgstr "Удалить все объекты из корзины безвозвратно"
+
+#: src/volna/window.py:1573
+msgid "Удаление…"
+msgstr "Удаление…"
+
+#: src/volna/window.py:1576
+msgid "Копирование и перенос…"
+msgstr "Копирование и перенос…"
+
+#: src/volna/window.py:1579
+msgid "Восстановление…"
+msgstr "Восстановление…"
+
+#: src/volna/window.py:1582
+msgid "Очистка…"
+msgstr "Очистка…"
+
+#: src/volna/window.py:1733
+#, python-format
+msgid "свободно %(free)s"
+msgstr "свободно %(free)s"
+
+#: src/volna/window.py:1791
+msgid "Не удалось сохранить настройки"
+msgstr "Не удалось сохранить настройки"
+
+#: src/volna/themes/manifest.toml
+msgid "Терракота"
+msgstr "Терракота"
+
+#: src/volna/themes/manifest.toml
+msgid "Терракота: лофт"
+msgstr "Терракота: лофт"
+
+#: src/volna/themes/manifest.toml
+msgid "Терракота: индиго"
+msgstr "Терракота: индиго"
+
+#: src/volna/display/presets.py
+msgid "По умолчанию"
+msgstr "По умолчанию"
+
+#: src/volna/display/presets.py
+msgid "Крупные значки"
+msgstr "Крупные значки"

@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 
 import gi
 
+from .i18n import _
+
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Graphene", "1.0")
@@ -121,7 +123,7 @@ class VolnaApplication(Gtk.Application):
             tb: TracebackType | None,
         ) -> None:
             detail = "".join(traceback.format_exception(exc_type, exc, tb))
-            journal.record(Level.ERROR, "app", "Внутренняя ошибка", detail)
+            journal.record(Level.ERROR, "app", _("Внутренняя ошибка"), detail)
             previous(exc_type, exc, tb)
 
         sys.excepthook = hook

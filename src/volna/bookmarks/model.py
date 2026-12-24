@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..i18n import _
 from ..naming import tab_title
 from ..rebasing import rebase_path
 from ..trash import is_trash_location
@@ -27,13 +28,15 @@ def clean_label(raw: str) -> str:
     """Validate a user-typed bookmark name and return it as one clean line."""
     label = " ".join(raw.split())
     if not label:
-        raise BookmarkError("Название не может быть пустым")
+        raise BookmarkError(_("Название не может быть пустым"))
     if len(label) > MAX_LABEL_LENGTH:
-        raise BookmarkError(f"Название длиннее {MAX_LABEL_LENGTH} символов")
+        raise BookmarkError(
+            _("Название длиннее %(length)d символов") % {"length": MAX_LABEL_LENGTH}
+        )
     # ``split`` already folded whitespace; anything still below U+0020 is a
     # control character that would break the row's single line.
     if any(ord(character) < 32 or ord(character) == 127 for character in label):
-        raise BookmarkError("В названии есть непечатаемый символ")
+        raise BookmarkError(_("В названии есть непечатаемый символ"))
 
     return label
 
@@ -41,11 +44,11 @@ def clean_label(raw: str) -> str:
 def local_directory(path: Path) -> Path:
     """Validate that ``path`` can be bookmarked and return it unchanged."""
     if is_trash_location(path):
-        raise BookmarkError("Корзину нельзя добавить в закладки")
+        raise BookmarkError(_("Корзину нельзя добавить в закладки"))
     if not path.is_absolute():
-        raise BookmarkError("Нужен абсолютный путь")
+        raise BookmarkError(_("Нужен абсолютный путь"))
     if "\x00" in str(path):
-        raise BookmarkError("Путь содержит недопустимый символ")
+        raise BookmarkError(_("Путь содержит недопустимый символ"))
 
     return path
 
@@ -61,7 +64,7 @@ def default_label(path: Path) -> str:
     if not label:
         label = _single_line(str(path))
 
-    return (label or "Каталог")[:MAX_LABEL_LENGTH]
+    return (label or _("Каталог"))[:MAX_LABEL_LENGTH]
 
 
 def _single_line(text: str) -> str:
@@ -153,7 +156,9 @@ class BookmarkBook:
         target = local_directory(path)
         existing = self.find(target)
         if existing is not None:
-            raise BookmarkError(f"Уже в закладках: {existing.label}")
+            raise BookmarkError(
+                _("Уже в закладках: %(label)s") % {"label": existing.label}
+            )
 
         name = default_label(target) if label is None else clean_label(label)
         bookmark = Bookmark(target, name)
@@ -165,7 +170,7 @@ class BookmarkBook:
         """Give the bookmark at ``path`` a new label."""
         existing = self.find(path)
         if existing is None:
-            raise BookmarkError("Закладка не найдена")
+            raise BookmarkError(_("Закладка не найдена"))
 
         renamed = Bookmark(existing.path, clean_label(label))
         self._items[self._items.index(existing)] = renamed

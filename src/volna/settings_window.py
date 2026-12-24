@@ -21,6 +21,8 @@ from typing import Generic, Protocol, TypeVar
 
 import gi
 
+from .i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk  # noqa: E402
@@ -229,7 +231,7 @@ class SettingsWindow(Gtk.Window):
         self.set_decorated(True)
         self.set_default_size(px(520), px(640))
         self.set_size_request(px(400), px(200))
-        self.set_title("Настройки")
+        self.set_title(_("Настройки"))
         self.add_css_class("volna-settings-window")
         self.set_visible(False)
         # A title-bar close button destroys a plain Gtk.Window (hide-on-close
@@ -288,7 +290,7 @@ class SettingsWindow(Gtk.Window):
                 self._low_space_section(),
             ),
             "appearance",
-            "Оформление",
+            _("Оформление"),
         )
         self._settings_tabs.add_titled(
             self._page(
@@ -296,18 +298,18 @@ class SettingsWindow(Gtk.Window):
                 self._startup_directory_section(),
             ),
             "behavior",
-            "Поведение",
+            _("Поведение"),
         )
         if self._places:
             self._settings_tabs.add_titled(
                 self._page(self._places_section()),
                 "places",
-                "Места",
+                _("Места"),
             )
         self._settings_tabs.add_titled(
             self._page(self._folders_section()),
             "folders",
-            "Папки",
+            _("Папки"),
         )
 
         self._settings_switcher = Gtk.StackSwitcher()
@@ -352,7 +354,7 @@ class SettingsWindow(Gtk.Window):
         """
         section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(4))
 
-        heading = Gtk.Label(label="Тема приложения")
+        heading = Gtk.Label(label=_("Тема приложения"))
         heading.set_halign(Gtk.Align.START)
         heading.add_css_class("volna-settings-title")
         section.append(heading)
@@ -360,7 +362,9 @@ class SettingsWindow(Gtk.Window):
         section.append(self._theme_menu_widget())
         section.append(self._theme_source_row())
 
-        hint = Gtk.Label(label="Палитра приложения: применяется сразу и запоминается.")
+        hint = Gtk.Label(
+            label=_("Палитра приложения: применяется сразу и запоминается.")
+        )
         hint.set_halign(Gtk.Align.START)
         hint.add_css_class("volna-settings-hint")
         section.append(hint)
@@ -376,9 +380,9 @@ class SettingsWindow(Gtk.Window):
         shows the current one at a glance. The hint below it describes the
         chosen variant, so the row itself can stay a short name.
         """
-        section = self._section("Иконки файлов")
+        section = self._section(_("Иконки файлов"))
         self._file_icons_select = _LabeledSelect(
-            title="Иконки файлов",
+            title=_("Иконки файлов"),
             items=list(FileIcons),
             current=self._file_icons,
             marker="volna-file-icons-select",
@@ -389,9 +393,9 @@ class SettingsWindow(Gtk.Window):
 
     def _folder_icons_section(self) -> Gtk.Widget:
         """«Иконки папок»: the folder's source, independent of the file mode."""
-        section = self._section("Иконки папок")
+        section = self._section(_("Иконки папок"))
         self._folder_icons_select = _LabeledSelect(
-            title="Иконки папок",
+            title=_("Иконки папок"),
             items=list(FolderIcons),
             current=self._folder_icons,
             marker="volna-folder-icons-select",
@@ -402,9 +406,9 @@ class SettingsWindow(Gtk.Window):
 
     def _low_space_section(self) -> Gtk.Widget:
         """«Порог свободного места»: when the device number turns red."""
-        section = self._section("Порог свободного места")
+        section = self._section(_("Порог свободного места"))
         self._low_space_select = _LabeledSelect(
-            title="Порог свободного места",
+            title=_("Порог свободного места"),
             items=LOW_SPACE_THRESHOLDS,
             current=self._low_space,
             marker="volna-low-space-select",
@@ -415,10 +419,10 @@ class SettingsWindow(Gtk.Window):
 
     def _folder_size_section(self) -> Gtk.Widget:
         """«Размеры папок»: opt-in background calculation and its depth."""
-        section = self._section("Размеры папок")
+        section = self._section(_("Размеры папок"))
 
         self._folder_size_check = Gtk.CheckButton.new_with_label(
-            "Считать размеры папок"
+            _("Считать размеры папок")
         )
         self._folder_size_check.add_css_class("volna-settings-check")
         self._folder_size_check.set_active(self._folder_size_enabled)
@@ -426,8 +430,10 @@ class SettingsWindow(Gtk.Window):
         section.append(self._folder_size_check)
 
         self._folder_size_hint = Gtk.Label(
-            label="Сумма файлов считается в фоне и участвует в сортировке "
-            "и группировке по размеру."
+            label=_(
+                "Сумма файлов считается в фоне и участвует в сортировке "
+                "и группировке по размеру."
+            )
         )
         self._folder_size_hint.set_halign(Gtk.Align.START)
         self._folder_size_hint.set_wrap(True)
@@ -438,7 +444,7 @@ class SettingsWindow(Gtk.Window):
         dependent.add_css_class("volna-settings-dependent")
         section.append(dependent)
 
-        self._folder_size_depth_title = Gtk.Label(label="Глубина вложенности")
+        self._folder_size_depth_title = Gtk.Label(label=_("Глубина вложенности"))
         self._folder_size_depth_title.set_halign(Gtk.Align.START)
         self._folder_size_depth_title.add_css_class("volna-settings-subtitle")
         dependent.append(self._folder_size_depth_title)
@@ -450,7 +456,7 @@ class SettingsWindow(Gtk.Window):
         self._folder_size_depth_spin.add_css_class("volna-settings-spin")
         self._folder_size_depth_spin.update_property(
             [Gtk.AccessibleProperty.LABEL],
-            ["Глубина вложенности"],
+            [_("Глубина вложенности")],
         )
         self._folder_size_depth_spin.connect(
             "value-changed", self._folder_size_depth_changed
@@ -486,12 +492,12 @@ class SettingsWindow(Gtk.Window):
     def _sync_folder_size_controls(self) -> None:
         self._folder_size_depth_spin.set_sensitive(self._folder_size_enabled)
         if self._folder_size_enabled:
-            hint = (
+            hint = _(
                 "Файлы на этом уровне ещё считаются, более глубокие подпапки — "
                 "нет; неполная сумма помечается «~»."
             )
         else:
-            hint = "Доступно только при включённом расчёте размеров папок."
+            hint = _("Доступно только при включённом расчёте размеров папок.")
         self._folder_size_depth_hint.set_text(hint)
         self._folder_size_depth_spin.update_property(
             [Gtk.AccessibleProperty.DESCRIPTION],
@@ -500,9 +506,9 @@ class SettingsWindow(Gtk.Window):
 
     def _startup_directory_section(self) -> Gtk.Widget:
         """«Папка при запуске»: home or the directory from the last session."""
-        section = self._section("Папка при запуске")
+        section = self._section(_("Папка при запуске"))
         self._startup_directory_select = _LabeledSelect(
-            title="Папка при запуске",
+            title=_("Папка при запуске"),
             items=list(StartupDirectory),
             current=self._startup_directory,
             marker="volna-startup-directory-select",
@@ -523,15 +529,17 @@ class SettingsWindow(Gtk.Window):
         # order is not a setting must not be the first thing to fall below
         # the fold.
         hint = Gtk.Label(
-            label="Порядок задан приложением: настройка скрывает места, "
-            "но не переставляет их."
+            label=_(
+                "Порядок задан приложением: настройка скрывает места, "
+                "но не переставляет их."
+            )
         )
         hint.set_halign(Gtk.Align.START)
         hint.set_wrap(True)
         hint.add_css_class("volna-settings-hint")
         section.append(hint)
 
-        subtitle = Gtk.Label(label="Точки входа")
+        subtitle = Gtk.Label(label=_("Точки входа"))
         subtitle.set_halign(Gtk.Align.START)
         subtitle.add_css_class("volna-settings-subtitle")
         section.append(subtitle)
@@ -554,11 +562,13 @@ class SettingsWindow(Gtk.Window):
 
     def _folders_section(self) -> Gtk.Widget:
         """«Папки»: own folder-preset rules, with deletion but no creation."""
-        section = self._section("Папки")
+        section = self._section(_("Папки"))
 
         hint = Gtk.Label(
-            label="Правило действует на папку и вложенные; побеждает самое "
-            "глубокое совпадение."
+            label=_(
+                "Правило действует на папку и вложенные; побеждает самое "
+                "глубокое совпадение."
+            )
         )
         hint.set_halign(Gtk.Align.START)
         hint.set_wrap(True)
@@ -566,8 +576,10 @@ class SettingsWindow(Gtk.Window):
         section.append(hint)
 
         add_hint = Gtk.Label(
-            label="Добавить привязку можно в панели «Вид»: выберите пресет "
-            "и нажмите «Привязать папку к пресету»."
+            label=_(
+                "Добавить привязку можно в панели «Вид»: выберите пресет "
+                "и нажмите «Привязать папку к пресету»."
+            )
         )
         add_hint.set_halign(Gtk.Align.START)
         add_hint.set_wrap(True)
@@ -575,7 +587,7 @@ class SettingsWindow(Gtk.Window):
         add_hint.add_css_class("volna-folders-add-hint")
         section.append(add_hint)
 
-        self._folders_empty = Gtk.Label(label="Привязок пока нет.")
+        self._folders_empty = Gtk.Label(label=_("Привязок пока нет."))
         self._folders_empty.set_halign(Gtk.Align.START)
         self._folders_empty.set_wrap(True)
         self._folders_empty.add_css_class("volna-settings-hint")
@@ -615,21 +627,21 @@ class SettingsWindow(Gtk.Window):
         row.append(path)
 
         preset = Gtk.Label(
-            label="пресет не найден" if rule.broken else (rule.preset_name or "")
+            label=_("пресет не найден") if rule.broken else (rule.preset_name or "")
         )
         preset.add_css_class("volna-folder-rule-preset")
         preset.set_halign(Gtk.Align.END)
         if rule.broken:
             preset.add_css_class("is-broken")
-            preset.set_tooltip_text("Пресет не найден")
+            preset.set_tooltip_text(_("Пресет не найден"))
         row.append(preset)
 
         remove = Gtk.Button()
         remove.add_css_class("volna-folder-rule-remove")
-        remove.set_tooltip_text("Удалить привязку")
+        remove.set_tooltip_text(_("Удалить привязку"))
         remove.update_property(
             [Gtk.AccessibleProperty.LABEL],
-            [f"Удалить привязку: {single_line_path(rule.path)}"],
+            [_("Удалить привязку: %(path)s") % {"path": single_line_path(rule.path)}],
         )
         remove.set_child(icon("trash", px(14)))
         remove.connect(
@@ -660,14 +672,16 @@ class SettingsWindow(Gtk.Window):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
         box.add_css_class("volna-settings-checks")
 
-        subtitle = Gtk.Label(label="Группы")
+        subtitle = Gtk.Label(label=_("Группы"))
         subtitle.set_halign(Gtk.Align.START)
         subtitle.add_css_class("volna-settings-subtitle")
         box.append(subtitle)
 
         hint = Gtk.Label(
-            label="Собираются из закладок, смонтированных томов и подключённых "
-            "сетевых расположений; порядок задан приложением."
+            label=_(
+                "Собираются из закладок, смонтированных томов и подключённых "
+                "сетевых расположений; порядок задан приложением."
+            )
         )
         hint.set_halign(Gtk.Align.START)
         hint.set_wrap(True)
@@ -802,7 +816,7 @@ class SettingsWindow(Gtk.Window):
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(4))
         row.add_css_class("volna-theme-source")
 
-        prefix = Gtk.Label(label="По мотивам:")
+        prefix = Gtk.Label(label=_("По мотивам:"))
         prefix.add_css_class("volna-settings-hint")
         row.append(prefix)
 
@@ -823,8 +837,9 @@ class SettingsWindow(Gtk.Window):
 
     def _sync_theme(self) -> None:
         """Mirror the current palette onto the field, the list and the source."""
-        self._theme_name.set_text(self._theme.label)
-        label = f"Тема приложения: {self._theme.label}"
+        theme_label = _(self._theme.label)
+        self._theme_name.set_text(theme_label)
+        label = _("Тема приложения: %(theme)s") % {"theme": theme_label}
         self._theme_menu.set_tooltip_text(label)
         self._theme_menu.update_property([Gtk.AccessibleProperty.LABEL], [label])
         self._rebuild_theme_rows()
@@ -848,8 +863,8 @@ class SettingsWindow(Gtk.Window):
     def _theme_groups(self) -> tuple[tuple[str, tuple[Theme, ...]], ...]:
         """Dark palettes first, then light ones; order inside a group is Theme's."""
         return (
-            ("Тёмные", tuple(theme for theme in self._themes if theme.is_dark)),
-            ("Светлые", tuple(theme for theme in self._themes if not theme.is_dark)),
+            (_("Тёмные"), tuple(theme for theme in self._themes if theme.is_dark)),
+            (_("Светлые"), tuple(theme for theme in self._themes if not theme.is_dark)),
         )
 
     def _theme_group_row(self, title: str) -> Gtk.ListBoxRow:
@@ -875,7 +890,7 @@ class SettingsWindow(Gtk.Window):
         check.set_opacity(1.0 if is_current else 0.0)
         line.append(check)
 
-        name = Gtk.Label(label=theme.label)
+        name = Gtk.Label(label=_(theme.label))
         name.add_css_class("volna-theme-item-name")
         name.add_css_class("volna-select-item-name")
         name.set_halign(Gtk.Align.START)
@@ -904,7 +919,7 @@ class SettingsWindow(Gtk.Window):
             return
 
         self._source_link.set_uri(source.url)
-        self._source_link.set_label(self._theme.label)
+        self._source_link.set_label(_(self._theme.label))
         self._source_author.set_label(f"— {source.author}")
 
     def sync(

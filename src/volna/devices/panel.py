@@ -15,6 +15,8 @@ from xml.sax.saxutils import escape
 
 import gi
 
+from ..i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gdk, Gtk, Pango  # noqa: E402
@@ -30,11 +32,11 @@ from .model import DeviceEntry  # noqa: E402
 
 def _volume_summary(volume: RemovableVolume) -> list[str]:
     """Tooltip body of an unmounted volume: why it has no number and what it is."""
-    lines = ["Не смонтирован"]
+    lines = [_("Не смонтирован")]
     if volume.drive:
-        lines.append(f"Диск {volume.drive}")
+        lines.append(_("Диск %(drive)s") % {"drive": volume.drive})
     if volume.device:
-        lines.append(f"Устройство {volume.device}")
+        lines.append(_("Устройство %(device)s") % {"device": volume.device})
     return lines
 
 
@@ -47,18 +49,24 @@ def _summary(device: DeviceEntry, *, low: bool, threshold_gib: int) -> list[str]
     free = format_size(device.free)
     total = format_size(device.total)
     lines = [
-        f"Мало места: свободно {free} из {total}"
+        _("Мало места: свободно %(free)s из %(total)s") % {"free": free, "total": total}
         if low
-        else f"Свободно {free} из {total}",
-        f"Занято {format_size(device.used)} ({device.usage:.0f} %)",
+        else _("Свободно %(free)s из %(total)s") % {"free": free, "total": total},
+        _("Занято %(used)s (%(usage).0f %%)")
+        % {"used": format_size(device.used), "usage": device.usage},
     ]
     if low:
-        lines.append(f"Порог — не больше {threshold_gib} ГиБ")
+        lines.append(
+            _("Порог — не больше %(threshold)d ГиБ") % {"threshold": threshold_gib}
+        )
     if device.readonly:
-        lines.append("Только чтение")
+        lines.append(_("Только чтение"))
     if device.device:
         suffix = f" · {device.fstype}" if device.fstype else ""
-        lines.append(f"Устройство {device.device}{suffix}")
+        lines.append(
+            _("Устройство %(device)s%(suffix)s")
+            % {"device": device.device, "suffix": suffix}
+        )
     return lines
 
 
@@ -149,11 +157,11 @@ class DevicesPanel:
         stoppable = self._on_stop is not None and device.path in self._stoppable
         hints = []
         if unmountable:
-            hints.append("отмонтировать")
+            hints.append(_("отмонтировать"))
         if stoppable:
-            hints.append("безопасно извлечь")
+            hints.append(_("безопасно извлечь"))
         if hints:
-            summary = [*summary, "Правый клик — " + " или ".join(hints)]
+            summary = [*summary, _("Правый клик — ") + _(" или ").join(hints)]
         row = Gtk.Button()
         row.add_css_class("volna-device-row")
         row.set_halign(Gtk.Align.FILL)
@@ -163,7 +171,10 @@ class DevicesPanel:
         )
         row.update_property(
             [Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
-            [f"Перейти: {device.path}", f"{device.path}. " + " · ".join(summary)],
+            [
+                _("Перейти: %(path)s") % {"path": device.path},
+                f"{device.path}. " + " · ".join(summary),
+            ],
         )
 
         content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
@@ -233,17 +244,19 @@ class DevicesPanel:
         if unmount is not None:
             items.append(
                 self._menu_item(
-                    "Отмонтировать",
-                    "Освободить том. Диск останется подключённым.",
+                    _("Отмонтировать"),
+                    _("Освободить том. Диск останется подключённым."),
                     lambda: unmount(path),
                 )
             )
         if stop is not None:
             items.append(
                 self._menu_item(
-                    "Безопасно извлечь",
-                    "Отмонтировать все тома привода и снять питание. "
-                    "После этого диск можно отключить.",
+                    _("Безопасно извлечь"),
+                    _(
+                        "Отмонтировать все тома привода и снять питание. "
+                        "После этого диск можно отключить."
+                    ),
                     lambda: stop(path),
                 )
             )
@@ -304,7 +317,7 @@ class DevicesPanel:
         row.update_property(
             [Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
             [
-                f"Смонтировать: {volume.label}",
+                _("Смонтировать: %(label)s") % {"label": volume.label},
                 f"{volume.label}. " + " · ".join(summary),
             ],
         )

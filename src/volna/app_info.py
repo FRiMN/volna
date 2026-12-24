@@ -9,9 +9,11 @@ from __future__ import annotations
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as distribution_version
 
+from .i18n import _
+
 APP_ID = "io.github.frimn.volna"
-APP_NAME = "Волна"
-APP_DESCRIPTION = "Плотный файловый менеджер для Linux-десктопа."
+APP_NAME = _("Волна")
+APP_DESCRIPTION = _("Плотный файловый менеджер для Linux-десктопа.")
 APP_WEBSITE = "https://github.com/FRiMN/volna"
 APP_WEBSITE_LABEL = "github.com/FRiMN/volna"
 APP_COPYRIGHT = "© 2026 Nikolay Volkov"

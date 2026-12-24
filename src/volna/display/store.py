@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from ..i18n import _
 from ..smallfile import read_small_text
 from .column_widths import ColumnWidths
 from .files import preserve_invalid, write_atomically
@@ -48,11 +49,11 @@ MAX_DOCUMENT_BYTES = 1 << 20
 
 _LOG = logging.getLogger("volna.display.store")
 
-_READ_FAILED = "Не удалось прочитать настройки, используются значения по умолчанию"
-_CORRUPT = "Файл настроек повреждён, используются значения по умолчанию"
-_NEWER = "Настройки созданы более новой версией, используются значения по умолчанию"
-_NOT_A_FILE = "Настройки не прочитаны: это не обычный файл"
-_TOO_LARGE = "Файл настроек слишком большой и не прочитан"
+_READ_FAILED = _("Не удалось прочитать настройки, используются значения по умолчанию")
+_CORRUPT = _("Файл настроек повреждён, используются значения по умолчанию")
+_NEWER = _("Настройки созданы более новой версией, используются значения по умолчанию")
+_NOT_A_FILE = _("Настройки не прочитаны: это не обычный файл")
+_TOO_LARGE = _("Файл настроек слишком большой и не прочитан")
 
 
 @dataclass(frozen=True, slots=True)
@@ -414,7 +415,7 @@ class JsonViewSettingsStore:
 def create_store(paths: SettingsPaths | None) -> ViewSettingsStore:
     if paths is None:
         return MemoryViewSettingsStore(
-            issues=("Каталог настроек недоступен, изменения не сохраняются",)
+            issues=(_("Каталог настроек недоступен, изменения не сохраняются"),)
         )
 
     return JsonViewSettingsStore(paths)

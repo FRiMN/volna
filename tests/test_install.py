@@ -31,6 +31,7 @@ def _source(tmp_path: Path, *, version_file: str | None = None) -> Path:
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "_version.py"),
     )
     shutil.copytree(ROOT / "data", source / "data")
+    shutil.copytree(ROOT / "locale", source / "locale")
     if version_file is not None:
         (source / "src" / "volna" / "_version.py").write_text(
             version_file,
@@ -89,6 +90,10 @@ def _expected_tree(source: Path, version: str) -> set[str]:
         *(
             f"usr/share/icons/hicolor/{size}x{size}/apps/{APP_ID}.png"
             for size in ICON_SIZES
+        ),
+        *(
+            f"usr/share/locale/{path.relative_to(source / 'locale').as_posix()}"
+            for path in (source / "locale").rglob("*.mo")
         ),
     }
 
@@ -184,3 +189,49 @@ def test_install_without_a_version_refuses_instead_of_installing_zero(
     assert result.returncode != 0
     assert "version" in (result.stdout + result.stderr).lower()
     assert not dest.exists()
+
+
+def test_install_installs_the_compiled_catalogs(tmp_path: Path) -> None:
+    version = "1.4.0"
+    source = _source(tmp_path)
+    dest = tmp_path / "dest"
+
+    result = _make_install(
+        source,
+        dest,
+        env={"SETUPTOOLS_SCM_PRETEND_VERSION": version},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    for language in ("ru", "en"):
+        catalog = (
+            dest / "usr" / "share" / "locale" / language / "LC_MESSAGES" / "volna.mo"
+        )
+        assert catalog.is_file(), catalog
+
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "PYTHONPATH": str(dest / "usr" / "lib" / "python3" / "dist-packages"),
+        "VOLNA_LOCALEDIR": str(dest / "usr" / "share" / "locale"),
+        "LC_ALL": "en_US.UTF-8",
+        "LANGUAGE": "en",
+    }
+    result = subprocess.run(
+        [
+            str(SYSTEM_PYTHON),
+            "-c",
+            (
+                "import volna.i18n as i; "
+                "assert i.language() == 'en'; "
+                "print(i._('О программе'))"
+            ),
+        ],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "About"

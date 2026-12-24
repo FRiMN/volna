@@ -15,6 +15,8 @@ from typing import Protocol
 
 import gi
 
+from .i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk  # noqa: E402
@@ -82,29 +84,29 @@ class CreateActions:
 
     def _create(self, directory: Path, kind: CreateKind, name: str) -> str | None:
         if self._host.closing:
-            return "Окно закрывается"
+            return _("Окно закрывается")
 
         tab = self._host.active_tab()
         if tab is None or tab.path != directory or is_trash_location(directory):
             # The modal dialog cannot normally see navigation behind it, but a
             # stale request must not create in a directory the user left.
-            return "Каталог больше недоступен"
+            return _("Каталог больше недоступен")
 
         result = create_entry(directory, name, kind)
         if not result.created:
-            error = result.error or "Не удалось создать"
+            error = result.error or _("Не удалось создать")
             self._journal.record(
                 Level.WARNING,
                 "files",
-                f"Не удалось создать: {one_line(name)}",
+                _("Не удалось создать: %(name)s") % {"name": one_line(name)},
                 error,
             )
             return error
 
         if kind is CreateKind.FILE:
-            note = f"Создан файл: {one_line(name)}"
+            note = _("Создан файл: %(name)s") % {"name": one_line(name)}
         else:
-            note = f"Создана папка: {one_line(name)}"
+            note = _("Создана папка: %(name)s") % {"name": one_line(name)}
 
         for tab in self._host.tabs():
             if tab.path == directory:

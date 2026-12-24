@@ -19,16 +19,18 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
+from ..i18n import _
+
 # Left panel sections this build can show: stored id -> header label. The order
 # is the rail order; an unknown id in the file falls back to «Места», so a file
 # written by a build with more sections still starts.
 LEFT_SECTIONS: dict[str, str] = {
-    "places": "Места",
-    "files": "Файлы",
-    "bookmarks": "Закладки",
-    "history": "История",
-    "devices": "Устройства",
-    "network": "Сеть",
+    "places": _("Места"),
+    "files": _("Файлы"),
+    "bookmarks": _("Закладки"),
+    "history": _("История"),
+    "devices": _("Устройства"),
+    "network": _("Сеть"),
 }
 
 DEFAULT_LEFT_SECTION = "places"

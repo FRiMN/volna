@@ -22,6 +22,8 @@ from pathlib import Path
 
 import gi
 
+from .i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gio, GLib, GObject, Gtk  # noqa: E402
@@ -212,7 +214,9 @@ class FilesPanel:
         self._view = Gtk.ListView(model=self._selection, factory=self._factory())
         self._view.add_css_class("volna-files-list")
         self._view.set_single_click_activate(True)
-        self._view.update_property([Gtk.AccessibleProperty.LABEL], ["Дерево каталогов"])
+        self._view.update_property(
+            [Gtk.AccessibleProperty.LABEL], [_("Дерево каталогов")]
+        )
         self._view.connect("activate", self._on_activated)
         self._pending_scroll: int | None = None
         # The current location of the active tab is marked, not revealed: the
@@ -540,7 +544,9 @@ class FilesPanel:
 
         name: Gtk.Label = node_row._volna_name
         accessible = (
-            f"{name.get_text()} (активный каталог)" if active else name.get_text()
+            _("%(name)s (активный каталог)") % {"name": name.get_text()}
+            if active
+            else name.get_text()
         )
         if getattr(node_row, "_volna_accessible", None) != accessible:
             node_row._volna_accessible = accessible
@@ -619,7 +625,7 @@ class FilesPanel:
             else:
                 twisty.remove_css_class("is-collapsed")
 
-        label = "Развернуть" if collapsed else "Свернуть"
+        label = _("Развернуть") if collapsed else _("Свернуть")
         if getattr(twisty, "_volna_label", None) != label:
             twisty._volna_label = label
             twisty.update_property([Gtk.AccessibleProperty.LABEL], [label])

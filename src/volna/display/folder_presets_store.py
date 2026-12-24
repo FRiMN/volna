@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from ..i18n import _
 from ..smallfile import read_small_text
 from .files import preserve_invalid, write_atomically
 from .folder_presets import FolderBinding, FolderBindingError, normalize_path
@@ -25,13 +26,13 @@ MAX_DOCUMENT_BYTES = 1 << 20
 
 _LOG = logging.getLogger("volna.display.folder_presets_store")
 
-_READ_FAILED = "Не удалось прочитать привязки папок"
-_CORRUPT = "Файл привязок папок повреждён, привязки не загружены"
-_SKIPPED = "Часть привязок папок повреждена и пропущена"
-_NEWER = "Привязки папок созданы более новой версией, изменения не сохраняются"
-_NO_DIRECTORY = "Каталог настроек недоступен, привязки папок не сохранятся"
-_NOT_A_FILE = "Привязки папок не прочитаны: это не обычный файл"
-_TOO_LARGE = "Файл привязок папок слишком большой и не прочитан"
+_READ_FAILED = _("Не удалось прочитать привязки папок")
+_CORRUPT = _("Файл привязок папок повреждён, привязки не загружены")
+_SKIPPED = _("Часть привязок папок повреждена и пропущена")
+_NEWER = _("Привязки папок созданы более новой версией, изменения не сохраняются")
+_NO_DIRECTORY = _("Каталог настроек недоступен, привязки папок не сохранятся")
+_NOT_A_FILE = _("Привязки папок не прочитаны: это не обычный файл")
+_TOO_LARGE = _("Файл привязок папок слишком большой и не прочитан")
 
 
 @dataclass(frozen=True, slots=True)

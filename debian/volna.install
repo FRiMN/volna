@@ -4,3 +4,4 @@ usr/lib/python3/dist-packages/volna-*.dist-info
 usr/share/applications/io.github.frimn.volna.desktop
 usr/share/metainfo/io.github.frimn.volna.metainfo.xml
 usr/share/icons/hicolor/*/apps/io.github.frimn.volna.png
+usr/share/locale/*/LC_MESSAGES/*.mo

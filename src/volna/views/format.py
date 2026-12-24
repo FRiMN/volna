@@ -39,12 +39,12 @@ def folder_size_tooltip(max_depth: int) -> str:
     )
 
 
-def format_counters(counters: Counters) -> str:
+def format_counters(counters: Counters, *, approximate: bool = False) -> str:
     """The listing summary: the editor header and every group caption share it."""
-    return (
-        f"{counters.folders} папок · {counters.files} файлов "
-        f"({format_size(counters.total_size)})"
-    )
+    size = format_size(counters.total_size)
+    if approximate:
+        size = f"~{size}"
+    return f"{counters.folders} папок · {counters.files} файлов ({size})"
 
 
 def format_date(mtime: float | None) -> str:

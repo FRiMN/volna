@@ -795,6 +795,34 @@ def test_the_summary_precedes_the_sort_menu_and_is_always_shown(
         _close(window)
 
 
+def test_the_summary_includes_measured_folder_sizes(
+    gtk_display, tmp_path: Path
+) -> None:
+    _files(
+        tmp_path,
+        sizes={"alpha.txt": 10, "beta.txt": 300, "gamma.txt": 40, "delta.txt": 2000},
+    )
+    (tmp_path / "Папка" / "inside.bin").write_bytes(b"x" * 100)
+    (tmp_path / "Папка" / "nested" / "deeper").mkdir(parents=True)
+    (tmp_path / "Папка" / "nested" / "deeper" / "deep.bin").write_bytes(b"x" * 200)
+    window = _window(tmp_path)
+    try:
+        assert _await_listing(window, tmp_path)
+        _select(window, *_all_names())
+        panel = window._selection_panel
+        summary = _by_class(panel.controls, "volna-sel-summary")[0]
+        assert summary.get_text() == "1 папок · 4 файлов (2,3 КиБ)"
+
+        tab = window._active_tab
+        tab.apply_folder_size_settings(enabled=True, depth=1)
+
+        assert _pump_until(
+            lambda: summary.get_text() == "1 папок · 4 файлов (~2,4 КиБ)"
+        )
+    finally:
+        _close(window)
+
+
 def test_the_sort_choice_survives_a_new_selection(gtk_display, tmp_path: Path) -> None:
     """The order is the panel's session state, not a property of one set."""
     _files(

@@ -1,5 +1,7 @@
+from volna.core import Counters
 from volna.views.format import (
     folder_size_tooltip,
+    format_counters,
     format_date,
     format_folder_size,
     format_size,
@@ -30,3 +32,12 @@ def test_folder_size_tooltip_names_the_limit() -> None:
 
     assert "3" in tooltip
     assert "тома" in tooltip
+
+
+def test_format_counters_can_mark_a_total_approximate() -> None:
+    counters = Counters(1, 4, 2500)
+
+    assert format_counters(counters) == "1 папок · 4 файлов (2,4 КиБ)"
+    assert format_counters(counters, approximate=True) == (
+        "1 папок · 4 файлов (~2,4 КиБ)"
+    )

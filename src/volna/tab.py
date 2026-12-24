@@ -397,6 +397,11 @@ class DirectoryTab:
         self.model.subscribe(Event.ERROR, self._changed)
 
     @property
+    def folder_size_enabled(self) -> bool:
+        """Whether this tab's directory-size layer is active."""
+        return self._folder_size_enabled
+
+    @property
     def title(self) -> str:
         return tab_title(self.path)
 

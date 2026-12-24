@@ -6,13 +6,15 @@ status: "accepted"
 area: "panels"
 aliases: []
 amends: ["panels/selection-tab", "core/folder-size-settings"]
-amended_by: []
+amended_by: ["panels/selection-folder-size-total"]
 supersedes: []
 superseded_by: []
 related: ["panels/selection-tab", "core/folder-size-settings", "core/folder-size-cache"]
 ---
 
 # Панель «Выделение» показывает измеренный размер папки
+
+_Статус: дополнено в части — итог в шапке панели теперь учитывает измеренные размеры папок ([selection-folder-size-total](selection-folder-size-total.md), 2026-12-24)._
 
 - **Контекст:** вкладка «Выделение» показывала у папок «—» и при сортировке по размеру считала их строками без значения: так `st_size` inode не подменял размер содержимого. Теперь размер папки — необязательный слой с явной настройкой, и показывать рядом с выбранной папкой пустое место, когда слой включён, значит скрывать уже посчитанное значение.
 

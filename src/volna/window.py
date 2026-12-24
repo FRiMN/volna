@@ -1644,7 +1644,10 @@ class MainWindow(Gtk.ApplicationWindow):
         """
         tab = self._active_tab
         entries = tuple(tab.selected_entries()) if tab is not None else ()
-        self._selection_panel.update(entries)
+        self._selection_panel.update(
+            entries,
+            folder_size_enabled=(tab.folder_size_enabled if tab is not None else False),
+        )
         self._bottom.update_selection(len(entries))
 
     def _sync_filter_controls(self, tab: DirectoryTab) -> None:

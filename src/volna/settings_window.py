@@ -32,7 +32,6 @@ from .display import (  # noqa: E402
     DEFAULT_LOW_SPACE_THRESHOLD,
     DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
-    FOLDER_SIZE_DEPTHS,
     LOW_SPACE_THRESHOLDS,
     THEMES,
     FileIcons,
@@ -86,7 +85,6 @@ class _LabeledSelect(Generic[_ChoiceT]):
         self._items = tuple(items)
         self._on_change = on_change
         self.current = current
-        self._disabled_reason: str | None = None
 
         self.value = Gtk.Label()
         self.value.add_css_class("volna-select-value")
@@ -138,7 +136,7 @@ class _LabeledSelect(Generic[_ChoiceT]):
         """Show ``mode`` in the field, the hint, the list and accessibility."""
         self.current = mode
         self.value.set_text(mode.label)
-        self._sync_hint()
+        self.hint.set_text(mode.hint)
         label = f"{self._title}: {mode.label}"
         self.menu.set_tooltip_text(label)
         # The visible hint is the field's description for AT too: the field
@@ -151,20 +149,6 @@ class _LabeledSelect(Generic[_ChoiceT]):
             [label, mode.hint],
         )
         self._rebuild_rows()
-
-    def set_available(self, available: bool, *, reason: str | None = None) -> None:
-        """Enable the field, or keep its value visible and explain the block."""
-        self.menu.set_sensitive(available)
-        self._disabled_reason = None if available or reason is None else reason
-        self._sync_hint()
-
-    def _sync_hint(self) -> None:
-        hint = (
-            self.current.hint
-            if self._disabled_reason is None
-            else self._disabled_reason
-        )
-        self.hint.set_text(hint)
 
     def _rebuild_rows(self) -> None:
         child = self.list.get_first_child()
@@ -450,14 +434,31 @@ class SettingsWindow(Gtk.Window):
         hint.add_css_class("volna-settings-hint")
         section.append(hint)
 
-        self._folder_size_depth_select = _LabeledSelect(
-            title="Максимальная глубина",
-            items=FOLDER_SIZE_DEPTHS,
-            current=self._folder_size_depth,
-            marker="volna-folder-size-depth-select",
-            on_change=self._folder_size_depth_chosen,
+        self._folder_size_depth_title = Gtk.Label(label="Глубина вложенности")
+        self._folder_size_depth_title.set_halign(Gtk.Align.START)
+        self._folder_size_depth_title.add_css_class("volna-settings-subtitle")
+        section.append(self._folder_size_depth_title)
+
+        self._folder_size_depth_spin = Gtk.SpinButton.new_with_range(1, 5, 1)
+        self._folder_size_depth_spin.set_numeric(True)
+        self._folder_size_depth_spin.set_value(int(self._folder_size_depth))
+        self._folder_size_depth_spin.set_halign(Gtk.Align.START)
+        self._folder_size_depth_spin.add_css_class("volna-settings-spin")
+        self._folder_size_depth_spin.update_property(
+            [Gtk.AccessibleProperty.LABEL],
+            ["Глубина вложенности"],
         )
-        section.append(self._folder_size_depth_select.widget)
+        self._folder_size_depth_spin.connect(
+            "value-changed", self._folder_size_depth_changed
+        )
+        section.append(self._folder_size_depth_spin)
+
+        self._folder_size_depth_hint = Gtk.Label()
+        self._folder_size_depth_hint.set_halign(Gtk.Align.START)
+        self._folder_size_depth_hint.set_wrap(True)
+        self._folder_size_depth_hint.add_css_class("volna-settings-hint")
+        section.append(self._folder_size_depth_hint)
+
         self._sync_folder_size_controls()
         return section
 
@@ -470,15 +471,27 @@ class SettingsWindow(Gtk.Window):
         if self._on_folder_size_enabled_change is not None:
             self._on_folder_size_enabled_change(enabled)
 
-    def _folder_size_depth_chosen(self, depth: FolderSizeDepth) -> None:
+    def _folder_size_depth_changed(self, spin: Gtk.SpinButton) -> None:
+        if self._syncing_folder_size:
+            return
+        depth = FolderSizeDepth.from_value(spin.get_value_as_int())
         self._folder_size_depth = depth
         if self._on_folder_size_depth_change is not None:
             self._on_folder_size_depth_change(depth)
 
     def _sync_folder_size_controls(self) -> None:
-        self._folder_size_depth_select.set_available(
-            self._folder_size_enabled,
-            reason="Доступно только при включённом расчёте размеров папок.",
+        self._folder_size_depth_spin.set_sensitive(self._folder_size_enabled)
+        if self._folder_size_enabled:
+            hint = (
+                "Файлы на этом уровне ещё считаются, более глубокие подпапки — "
+                "нет; неполная сумма помечается «~»."
+            )
+        else:
+            hint = "Доступно только при включённом расчёте размеров папок."
+        self._folder_size_depth_hint.set_text(hint)
+        self._folder_size_depth_spin.update_property(
+            [Gtk.AccessibleProperty.DESCRIPTION],
+            [hint],
         )
 
     def _startup_directory_section(self) -> Gtk.Widget:
@@ -936,7 +949,11 @@ class SettingsWindow(Gtk.Window):
             and folder_size_depth != self._folder_size_depth
         ):
             self._folder_size_depth = folder_size_depth
-            self._folder_size_depth_select.sync(folder_size_depth)
+            self._syncing_folder_size = True
+            try:
+                self._folder_size_depth_spin.set_value(int(folder_size_depth))
+            finally:
+                self._syncing_folder_size = False
             folder_size_changed = True
 
         if folder_size_changed:

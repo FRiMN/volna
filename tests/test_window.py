@@ -6134,19 +6134,23 @@ def test_settings_window_controls_folder_size_calculation(
         _pump_seconds(0.05)
 
         check = settings._folder_size_check
-        select = settings._folder_size_depth_select
+        spin = settings._folder_size_depth_spin
+        assert settings._folder_size_depth_title.get_text() == "Глубина вложенности"
+        assert spin.get_value_as_int() == 3
+        assert spin.get_adjustment().get_lower() == 1
+        assert spin.get_adjustment().get_upper() == 5
         assert not check.get_active()
-        assert not select.menu.get_sensitive()
-        assert "включ" in select.hint.get_text()
+        assert not spin.get_sensitive()
+        assert "включ" in settings._folder_size_depth_hint.get_text()
 
         check.set_active(True)
         _pump_seconds(0.05)
         assert window._folder_size_enabled is True
         assert window._folder_size_depth is DEFAULT_FOLDER_SIZE_DEPTH
-        assert select.menu.get_sensitive()
+        assert spin.get_sensitive()
         assert store.load().folder_size_enabled is True
 
-        _choose_mode(select, FolderSizeDepth.FIVE)
+        spin.set_value(5)
         _pump_seconds(0.05)
         assert window._folder_size_depth is FolderSizeDepth.FIVE
         assert store.load().folder_size_depth is FolderSizeDepth.FIVE
@@ -6157,7 +6161,7 @@ def test_settings_window_controls_folder_size_calculation(
         check.set_active(False)
         _pump_seconds(0.05)
         assert not window._folder_size_enabled
-        assert not select.menu.get_sensitive()
+        assert not spin.get_sensitive()
         _pump_seconds(0.05)
         assert store.load().folder_size_enabled is False
 
@@ -6167,7 +6171,7 @@ def test_settings_window_controls_folder_size_calculation(
         reopened = window._settings_window
         assert reopened is not None
         assert not reopened._folder_size_check.get_active()
-        assert reopened._folder_size_depth_select.current is FolderSizeDepth.FIVE
+        assert reopened._folder_size_depth_spin.get_value_as_int() == 5
     finally:
         _close(window)
 

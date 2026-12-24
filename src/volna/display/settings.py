@@ -287,20 +287,6 @@ class FolderSizeDepth(IntEnum):
     FOUR = 4
     FIVE = 5
 
-    @property
-    def label(self) -> str:
-        """Display name of the choice, e.g. «3 уровня»."""
-        return _FOLDER_SIZE_DEPTH_LABELS[self]
-
-    @property
-    def hint(self) -> str:
-        """What the depth means for a directory row."""
-        return (
-            f"Глубина вложенности: {self.label}. Файлы на этом уровне ещё "
-            "считаются, более глубокие подпапки — нет; неполная сумма "
-            "помечается «~»."
-        )
-
     @classmethod
     def from_value(cls, raw: object) -> FolderSizeDepth:
         """Decode a stored depth; junk falls back to the default."""
@@ -311,14 +297,6 @@ class FolderSizeDepth(IntEnum):
         except ValueError:
             return cls(DEFAULT_DEPTH)
 
-
-_FOLDER_SIZE_DEPTH_LABELS: dict[FolderSizeDepth, str] = {
-    FolderSizeDepth.ONE: "1 уровень",
-    FolderSizeDepth.TWO: "2 уровня",
-    FolderSizeDepth.THREE: "3 уровня",
-    FolderSizeDepth.FOUR: "4 уровня",
-    FolderSizeDepth.FIVE: "5 уровней",
-}
 
 DEFAULT_FOLDER_SIZE_DEPTH = FolderSizeDepth(DEFAULT_DEPTH)
 FOLDER_SIZE_DEPTHS = tuple(FolderSizeDepth)

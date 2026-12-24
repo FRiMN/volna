@@ -140,8 +140,32 @@ def _init_repo(
     (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
     if metainfo:
         (repo / "data").mkdir()
-        shutil.copy2(ROOT / METAINFO, repo / METAINFO)
+        metainfo_text = (ROOT / METAINFO).read_text(encoding="utf-8")
+        baseline = (
+            "  <releases>\n"
+            '    <release version="0.1.0" date="2020-01-01">\n'
+            "      <description>\n"
+            "        <p>Base release.</p>\n"
+            "      </description>\n"
+            "    </release>\n"
+            "  </releases>"
+        )
+        metainfo_text, replaced = re.subn(
+            r"<releases\b[^>]*>.*?</releases>",
+            baseline,
+            metainfo_text,
+            count=1,
+            flags=re.S,
+        )
+        assert replaced == 1, "metainfo has no <releases> block"
+        (repo / METAINFO).write_text(metainfo_text, encoding="utf-8")
     shutil.copytree(ROOT / "debian", repo / "debian")
+    (repo / "debian" / "changelog").write_text(
+        "volna (0.1.0-1) noble; urgency=medium\n\n"
+        "  * Test baseline.\n\n"
+        " -- Volna Tests <test@volna.local>  Wed, 01 Jan 2020 00:00:00 +0000\n",
+        encoding="utf-8",
+    )
     _git(repo, env, "remote", "add", "origin", str(origin))
 
     return repo, origin, env

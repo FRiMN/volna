@@ -425,19 +425,23 @@ class SettingsWindow(Gtk.Window):
         self._folder_size_check.connect("toggled", self._folder_size_toggled)
         section.append(self._folder_size_check)
 
-        hint = Gtk.Label(
-            label="Сумма файлов считается в фоне; значение приблизительное "
-            "(«~») и участвует в сортировке и группировке по размеру."
+        self._folder_size_hint = Gtk.Label(
+            label="Сумма файлов считается в фоне и участвует в сортировке "
+            "и группировке по размеру."
         )
-        hint.set_halign(Gtk.Align.START)
-        hint.set_wrap(True)
-        hint.add_css_class("volna-settings-hint")
-        section.append(hint)
+        self._folder_size_hint.set_halign(Gtk.Align.START)
+        self._folder_size_hint.set_wrap(True)
+        self._folder_size_hint.add_css_class("volna-settings-hint")
+        section.append(self._folder_size_hint)
+
+        dependent = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(4))
+        dependent.add_css_class("volna-settings-dependent")
+        section.append(dependent)
 
         self._folder_size_depth_title = Gtk.Label(label="Глубина вложенности")
         self._folder_size_depth_title.set_halign(Gtk.Align.START)
         self._folder_size_depth_title.add_css_class("volna-settings-subtitle")
-        section.append(self._folder_size_depth_title)
+        dependent.append(self._folder_size_depth_title)
 
         self._folder_size_depth_spin = Gtk.SpinButton.new_with_range(1, 5, 1)
         self._folder_size_depth_spin.set_numeric(True)
@@ -451,13 +455,13 @@ class SettingsWindow(Gtk.Window):
         self._folder_size_depth_spin.connect(
             "value-changed", self._folder_size_depth_changed
         )
-        section.append(self._folder_size_depth_spin)
+        dependent.append(self._folder_size_depth_spin)
 
         self._folder_size_depth_hint = Gtk.Label()
         self._folder_size_depth_hint.set_halign(Gtk.Align.START)
         self._folder_size_depth_hint.set_wrap(True)
         self._folder_size_depth_hint.add_css_class("volna-settings-hint")
-        section.append(self._folder_size_depth_hint)
+        dependent.append(self._folder_size_depth_hint)
 
         self._sync_folder_size_controls()
         return section

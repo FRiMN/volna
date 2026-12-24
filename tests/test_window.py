@@ -6136,6 +6136,11 @@ def test_settings_window_controls_folder_size_calculation(
         check = settings._folder_size_check
         spin = settings._folder_size_depth_spin
         assert settings._folder_size_depth_title.get_text() == "Глубина вложенности"
+        assert "приблизительн" not in settings._folder_size_hint.get_text()
+        assert "сортировке" in settings._folder_size_hint.get_text()
+        dependent = settings._folder_size_depth_title.get_parent()
+        assert dependent.has_css_class("volna-settings-dependent")
+        assert settings._folder_size_depth_spin.get_parent() is dependent
         assert spin.get_value_as_int() == 3
         assert spin.get_adjustment().get_lower() == 1
         assert spin.get_adjustment().get_upper() == 5

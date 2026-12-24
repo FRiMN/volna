@@ -4868,15 +4868,16 @@ def test_shift_context_menu_deletes_permanently_after_confirmation(
         _close(window)
 
 
-def test_a_context_menu_in_the_trash_requires_a_selection(
+def test_a_context_menu_in_the_trash_selects_its_target(
     gtk_display, tmp_path: Path
 ) -> None:
     from volna.core import ScanState
     from volna.display import ViewMode
+    from volna.selection import Selection
 
     trash = tmp_path / "trash"
     trash.mkdir()
-    for name in ("a.txt", "b.txt"):
+    for name in ("a.txt", "b.txt", "c.txt"):
         (trash / name).write_text(name, encoding="utf-8")
 
     window = _main_window(tmp_path, trash_uri=trash.as_uri())
@@ -4891,17 +4892,22 @@ def test_a_context_menu_in_the_trash_requires_a_selection(
             tab.update_view_settings(view_mode=mode)
             assert _pump_until(lambda mode=mode: tab.view_mode is mode)
             _pump_seconds(0.2)
-            entries = tab.model.entries()
-            selected = entries[0]
-            other = entries[1]
-            _select_items(tab, selected.name)
-            before = tab.selected_paths
+            entries = {entry.name: entry for entry in tab.model.entries()}
+            first, second, third = entries["a.txt"], entries["b.txt"], entries["c.txt"]
+            _select_items(tab, first.name, second.name)
+            assert tab.selected_paths == frozenset({first.path, second.path})
 
-            assert not tab._on_item_context(tab._item(other), 10.0, 10.0), mode
-            assert tab._context_popover is None, mode
-            assert tab.selected_paths == before, mode
+            assert tab._on_item_context(tab._item(third), 10.0, 10.0), mode
+            assert tab.selection == Selection().clicked(third.path), mode
+            assert _item_menu_labels(tab) == ["Восстановить"], mode
+            tab._popdown_item_menu()
+            _pump_seconds(0.1)
 
-            assert tab._on_item_context(tab._item(selected), 10.0, 10.0), mode
+            _select_items(tab, first.name, second.name, third.name)
+            assert tab._on_item_context(tab._item(first), 10.0, 10.0), mode
+            assert tab.selected_paths == frozenset(
+                {first.path, second.path, third.path}
+            ), mode
             assert _item_menu_labels(tab) == ["Восстановить"], mode
             tab._popdown_item_menu()
             _pump_seconds(0.1)
@@ -5129,9 +5135,11 @@ def test_a_context_menu_on_a_selected_row_acts_on_the_whole_selection(
         _close(window)
 
 
-def test_a_context_menu_on_an_unselected_row_opens_no_menu(
+def test_a_context_menu_on_an_unselected_row_selects_it_and_opens_its_menu(
     gtk_display, tmp_path: Path
 ) -> None:
+    from volna.selection import Selection
+
     for name in ("a.txt", "b.txt", "c.txt"):
         (tmp_path / name).write_text(name, encoding="utf-8")
 
@@ -5140,14 +5148,23 @@ def test_a_context_menu_on_an_unselected_row_opens_no_menu(
         window.present()
         tab = _ready_tab(window)
         _select_items(tab, "a.txt", "b.txt")
-        before = tab.selected_paths
 
         assert tab._on_item_context(_entry_item(tab, "a.txt"), 10.0, 10.0)
         assert tab._context_popover is not None
 
-        assert not tab._on_item_context(_entry_item(tab, "c.txt"), 10.0, 10.0)
-        assert tab._context_popover is None
-        assert tab.selected_paths == before
+        assert tab._on_item_context(_entry_item(tab, "c.txt"), 10.0, 10.0)
+        assert tab._context_popover is not None
+        assert tab.selection == Selection().clicked(str(tmp_path / "c.txt"))
+        assert _item_menu_labels(tab) == [
+            "Открыть",
+            "Копировать",
+            "Вырезать",
+            "Копировать имя",
+            "Переименовать…",
+            "Удалить",
+        ]
+        tab._popdown_item_menu()
+        assert tab.selection == Selection().clicked(str(tmp_path / "c.txt"))
     finally:
         _close(window)
 
@@ -6894,7 +6911,7 @@ def test_an_error_from_the_backend_is_shown_and_journalled(
         _close(window)
 
 
-def test_a_real_right_click_on_an_unselected_row_opens_no_menu(
+def test_a_real_right_click_on_an_unselected_row_selects_it_and_opens_its_menu(
     gtk_display, tmp_path: Path
 ) -> None:
     for name in ("a.txt", "b.txt"):
@@ -6917,8 +6934,17 @@ def test_a_real_right_click_on_an_unselected_row_opens_no_menu(
         _fake_click(x, y, button=3)
         _pump_seconds(0.2)
 
-        assert tab._context_popover is None
-        assert tab.selected_paths == frozenset({str(tmp_path / "b.txt")})
+        assert tab._context_popover is not None
+        assert tab.selected_paths == frozenset({str(tmp_path / "a.txt")})
+        assert _item_menu_labels(tab) == [
+            "Открыть",
+            "Копировать",
+            "Вырезать",
+            "Копировать имя",
+            "Переименовать…",
+            "Удалить",
+        ]
+        tab._popdown_item_menu()
     finally:
         _close(window)
 

@@ -1250,10 +1250,9 @@ class DirectoryTab:
     def _context_targets(self, item: ListingItem) -> tuple[ListingItem, ...]:
         """What the row menu acts on: the selection, only from a selected row.
 
-        A row outside the selection is not a target: the menu does not open and
-        the click does not move the set. Inside the selection the target is the
-        whole set in listing order, hidden paths included; the click itself
-        never changes the set
+        The row under the pointer is selected first when it is outside the
+        set, so the target is always the visible selection: a row inside the
+        set keeps the whole selection in listing order, hidden paths included
         (design/decisions/files/context-menu-selection-target.md).
         """
         if item.path not in self._selection.paths:
@@ -1273,19 +1272,30 @@ class DirectoryTab:
         Shift on the right click turns the recoverable delete into the
         irreversible one, so the menu names the consequence before it is
         chosen (design/decisions/files/context-menu-delete.md). Every item
-        serves the whole selection, which must include the clicked row, and an
-        item that cannot serve all targets is not shown
+        serves the whole selection; a right click outside the set first makes
+        the clicked row the explicit single selection, and an item that cannot
+        serve all targets is not shown
         (design/decisions/files/context-menu-selection-target.md).
         """
         if self._closed:
             return False
+
+        trash = is_trash_location(self.path)
+        if not trash and Path(item.path).parent != self.path:
+            return False
+
+        if not any(entry.path == item.path for entry in self.model.all_entries()):
+            return False
+
+        if item.path not in self._selection.paths:
+            self._set_selection(self._selection.clicked(item.path))
 
         targets = self._context_targets(item)
         if not targets:
             self._popdown_item_menu()
             return False
 
-        if is_trash_location(self.path):
+        if trash:
             popover = self._item_menu(x, y)
             restore = self._menu_button("Восстановить")
             restore.connect(

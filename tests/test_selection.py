@@ -559,13 +559,13 @@ def test_a_blank_click_clears_the_selection(gtk_display, tmp_path: Path) -> None
 
 
 @pytest.mark.parametrize("mode", ["details", "icons", "columns"])
-def test_a_right_click_on_an_unselected_row_opens_no_menu(
+def test_a_right_click_on_an_unselected_row_selects_it_and_opens_its_menu(
     mode: str, gtk_display, tmp_path: Path
 ) -> None:
-    """A row outside the selection is not a target and is not selected.
+    """The row under the pointer becomes the explicit single selection.
 
-    The menu acts only on the selection, so the highlight of every target is
-    permanent instead of the transient hover the popover would hide
+    The selection is replaced before the menu opens, so the target has a
+    permanent mark instead of the transient hover the popover would hide
     (design/decisions/files/context-menu-selection-target.md).
     """
     from volna.display import ViewMode
@@ -588,17 +588,36 @@ def test_a_right_click_on_an_unselected_row_opens_no_menu(
         _press(view, alpha)
         _press(view, gamma, ctrl=True)
         _pump()
-        before = tab.selection
         assert _painted(view, alpha) and _painted(view, gamma)
 
         _press(view, beta, button=3)
         _pump()
+        try:
+            assert tab.selection == Selection().clicked(beta), (
+                f"{mode}: the right click did not select its target"
+            )
+            assert tab._context_popover is not None, f"{mode}: no menu on the target"
+            assert _pump_until(lambda: tab._context_popover.get_visible())
+            labels = [
+                label.get_text()
+                for label in _by_class(tab._context_popover, "volna-menu-label")
+            ]
+            assert "Копировать имя" in labels, f"{mode}: the menu missed its target"
+            assert "Переименовать…" in labels, f"{mode}: the menu missed its target"
+            assert "Копировать имена" not in labels, (
+                f"{mode}: the menu kept the previous set"
+            )
+            assert _painted(view, beta), f"{mode}: the target is not painted"
+            assert not _painted(view, alpha) and not _painted(view, gamma), (
+                f"{mode}: the replaced selection stayed painted"
+            )
+        finally:
+            tab._popdown_item_menu()
+            _pump()
 
-        assert tab._context_popover is None, f"{mode}: a menu opened off the selection"
-        assert tab.selection == before, f"{mode}: the right click moved the selection"
-        assert tab.selected_paths == frozenset({alpha, gamma})
-        assert not _painted(view, beta), f"{mode}: the unselected target got a fill"
-        assert _painted(view, alpha) and _painted(view, gamma)
+        assert tab.selection == Selection().clicked(beta)
+        assert _painted(view, beta)
+        assert not _painted(view, alpha) and not _painted(view, gamma)
     finally:
         _close(window)
 

@@ -292,6 +292,7 @@ class DirectoryTab:
         self._folder_candidates: dict[str, Entry] = {}
         self._folder_size_timer: int | None = None
         self._folder_size_order_dirty = False
+        self._folder_size_selection_dirty = False
         self._restart_folder_sizes_after_refresh = False
 
         # One view per available mode; the stack shows exactly one of them.
@@ -1915,6 +1916,24 @@ class DirectoryTab:
             self._start_folder_sizes()
         self._schedule_folder_size_refresh()
 
+    def _set_entry_folder_size(
+        self,
+        entry: Entry,
+        size: int | None,
+        approximate: bool,
+    ) -> bool:
+        """Store the measured value on the entry when it actually changed."""
+        if size is None:
+            approximate = False
+        if entry.folder_size == size and entry.folder_size_approximate == approximate:
+            return False
+
+        entry.folder_size = size
+        entry.folder_size_approximate = approximate
+        if entry.path in self._selection.paths:
+            self._folder_size_selection_dirty = True
+        return True
+
     def _start_folder_sizes(self, *, force: bool = False) -> None:
         """Use valid cached sizes and measure the rest; ``force`` ignores cache."""
         if not self._folder_size_enabled or is_trash_location(self.path):
@@ -1934,14 +1953,15 @@ class DirectoryTab:
                 )
             )
             if cached is None:
-                entry.folder_size = None
+                if self._set_entry_folder_size(entry, None, False):
+                    self._folder_size_order_dirty = True
+                    changed = True
                 pending.append(entry.path)
                 continue
             if self._folder_sizes.get(entry.path) != cached:
                 self._folder_sizes[entry.path] = cached
                 changed = True
-            if entry.folder_size != cached.size:
-                entry.folder_size = cached.size
+            if self._set_entry_folder_size(entry, cached.size, cached.approximate):
                 self._folder_size_order_dirty = True
                 changed = True
 
@@ -1978,7 +1998,7 @@ class DirectoryTab:
         self._folder_candidates.clear()
         for entry in self.model.all_entries():
             if entry.is_dir:
-                entry.folder_size = None
+                self._set_entry_folder_size(entry, None, False)
         self._folder_size_order_dirty = False
         self._restart_folder_sizes_after_refresh = False
 
@@ -2005,8 +2025,7 @@ class DirectoryTab:
                 mtime=entry.mtime,
                 depth=self._folder_size_depth,
             )
-            if entry.folder_size != result.size:
-                entry.folder_size = result.size
+            if self._set_entry_folder_size(entry, result.size, result.approximate):
                 self._folder_size_order_dirty = True
                 changed = True
             if self._folder_sizes.get(result.path) == result:
@@ -2040,6 +2059,9 @@ class DirectoryTab:
             self._folder_size_order_dirty = False
             if self.model.sort_key is SortKey.SIZE:
                 self.model.reorder()
+        if self._folder_size_selection_dirty:
+            self._folder_size_selection_dirty = False
+            self._on_selection(self)
         self._schedule_refresh()
         return False
 
@@ -2082,12 +2104,12 @@ class DirectoryTab:
                 # equal; the candidate must point at that object, not at the
                 # refreshed copy that was not inserted into the listing.
                 self._folder_candidates[entry.path] = old
-                if old.folder_size is None:
-                    measured = self._folder_sizes.get(entry.path)
-                    if measured is not None:
-                        old.folder_size = measured.size
-                        self._folder_size_order_dirty = True
-                        changed = True
+                measured = self._folder_sizes.get(entry.path)
+                if measured is not None and self._set_entry_folder_size(
+                    old, measured.size, measured.approximate
+                ):
+                    self._folder_size_order_dirty = True
+                    changed = True
                 continue
 
             if self._folder_sizes.pop(entry.path, None) is not None:
@@ -2099,11 +2121,13 @@ class DirectoryTab:
             )
             if cached is not None:
                 self._folder_sizes[entry.path] = cached
-                entry.folder_size = cached.size
-                self._folder_size_order_dirty = True
+                if self._set_entry_folder_size(entry, cached.size, cached.approximate):
+                    self._folder_size_order_dirty = True
                 changed = True
                 continue
-            entry.folder_size = None
+            if self._set_entry_folder_size(entry, None, False):
+                self._folder_size_order_dirty = True
+                changed = True
             queue.append(entry.path)
 
         if queue:

@@ -27,7 +27,12 @@ from gi.repository import Gdk, Gio, Gtk  # noqa: E402
 from .core import Entry, SortKey, counters_of, sort_entries  # noqa: E402
 from .glyph import adapt_icon, icon, texture  # noqa: E402
 from .size import px  # noqa: E402
-from .views.format import format_counters, format_date, format_size  # noqa: E402
+from .views.format import (  # noqa: E402
+    format_counters,
+    format_date,
+    format_folder_size,
+    format_size,
+)
 from .views.item import ListingItem  # noqa: E402
 from .widgets import dismiss_on_outside_click, hbox, label, vbox  # noqa: E402
 
@@ -374,11 +379,13 @@ class SelectionPanel:
             return
 
         # A flat list of the selected objects: folders are not hoisted, the
-        # chosen key decides where they land. A folder shows no size, so the
-        # st_size of its inode must not decide its place among the files: it
-        # sorts with the valueless rows, last in either direction.
+        # chosen key decides where they land. A folder with no measured
+        # content size has no display value, so its inode size must not decide
+        # its place; a measured folder sorts by that value like a file.
         ordered = [
-            replace(entry, size=None, folder_size=None) if entry.is_dir else entry
+            replace(entry, size=None, folder_size=None)
+            if entry.is_dir and entry.folder_size is None
+            else entry
             for entry in self._entries
         ]
         sort_entries(ordered, key=self._key, reverse=self._reverse, folders_first=False)
@@ -463,10 +470,22 @@ class SelectionPanel:
 
 def _row_item(entry: Entry) -> ListingItem:
     """One selected object as a row: the same format the listing uses."""
+    if entry.is_dir:
+        size_text = (
+            "—"
+            if entry.folder_size is None
+            else format_folder_size(
+                entry.folder_size,
+                approximate=entry.folder_size_approximate,
+            )
+        )
+    else:
+        size_text = format_size(entry.size)
+
     return ListingItem(
         entry.name,
         entry.path,
-        "—" if entry.is_dir else format_size(entry.size),
+        size_text,
         format_date(entry.mtime),
         entry.is_dir,
         entry.is_executable,

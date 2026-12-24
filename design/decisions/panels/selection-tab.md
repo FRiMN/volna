@@ -6,13 +6,15 @@ status: "accepted"
 area: "panels"
 aliases: []
 amends: []
-amended_by: []
+amended_by: ["panels/selection-folder-size"]
 supersedes: []
 superseded_by: []
 related: ["view/listing-selection", "view/listing-band-selection", "view/selection-keeps-hidden", "panels/operations", "panels/journal", "design/spec/04-components.md", "design/spec/05-interactions.md"]
 ---
 
 # Вкладка «Выделение» в нижней панели: выделенные объекты с собственной сортировкой
+
+_Статус: дополнено в части — при включённом слое размеров папок строка папки показывает измеренный размер и участвует в сортировке по размеру ([selection-folder-size](selection-folder-size.md), 2026-12-24)._
 
 - **Контекст:** выделение набора работает ([view/listing-selection](../view/listing-selection.md), рамка — [view/listing-band-selection](../view/listing-band-selection.md)), но при нескольких выделенных объектах набор не читается как список: он разбросан по листингу и подчинён сортировке листинга, а не набору. Действия над набором (копирование и перенос, #64) ещё не сделаны; пока набору нужно место, где видно его состав. Владелец 2026-12-15 попросил вкладку «Выделение» в нижней панели со всеми выделенными объектами и сортировкой, показывающую список от двух выделенных.
 - **Решение:**

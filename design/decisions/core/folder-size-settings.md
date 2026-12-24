@@ -6,13 +6,15 @@ status: "accepted"
 area: "core"
 aliases: []
 amends: ["core/folder-size", "core/folder-size-cache"]
-amended_by: []
+amended_by: ["panels/selection-folder-size"]
 supersedes: []
 superseded_by: []
 related: ["core/folder-size", "core/folder-size-cache", "design/spec/09-core-architecture.md"]
 ---
 
 # Размеры папок: выключено по умолчанию, глубина и сортировка
+
+_Статус: дополнено в части — при включённом слое измеренный размер показывается и в нижней панели «Выделение» ([selection-folder-size](../panels/selection-folder-size.md), 2026-12-24)._
 
 - **Контекст:** слой размеров папок уже считался в фоне, но был всегда включён с фиксированной глубиной 3 и не участвовал в сортировке/группировке по размеру. Это делало дорогую необязательную работу обязательной для всех, а показанный размер не совпадал с порядком строк.
 

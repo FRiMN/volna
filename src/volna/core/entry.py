@@ -45,6 +45,9 @@ class Entry:
     # stays the filesystem metadata; this field is cleared when the layer is
     # off, so sort and grouping fall back to the ordinary metadata.
     folder_size: int | None = None
+    # Whether the measured folder size stopped at its depth/tom/error limit;
+    # the same ``~`` hint the listing row shows.
+    folder_size_approximate: bool = False
     name_key: str = field(init=False)
 
     def __post_init__(self) -> None:

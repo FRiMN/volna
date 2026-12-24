@@ -816,3 +816,75 @@ def test_the_sort_choice_survives_a_new_selection(gtk_display, tmp_path: Path) -
         assert _rows(window) == ["delta.txt", "beta.txt", "gamma.txt", "alpha.txt"]
     finally:
         _close(window)
+
+
+def test_selected_folders_show_their_measured_size(gtk_display, tmp_path: Path) -> None:
+    """The selection list follows folder sizes when the optional layer is on."""
+    _files(tmp_path)
+    (tmp_path / "Папка" / "inside.bin").write_bytes(b"x" * 100)
+    (tmp_path / "Папка" / "nested" / "deeper").mkdir(parents=True)
+    (tmp_path / "Папка" / "nested" / "deeper" / "deep.bin").write_bytes(b"x" * 200)
+    window = _window(tmp_path)
+    try:
+        assert _await_listing(window, tmp_path)
+        _select(window, *_all_names())
+        panel = window._selection_panel
+        folder = next(item for item in panel.rows if item.name == "Папка")
+        assert folder.size_text == "—"
+
+        tab = window._active_tab
+        tab.apply_folder_size_settings(enabled=True, depth=1)
+
+        assert _pump_until(
+            lambda: (
+                next(item for item in panel.rows if item.name == "Папка").size_text
+                == "~100 Б"
+            )
+        )
+    finally:
+        _close(window)
+
+
+def test_selection_size_sort_uses_measured_folder_sizes(
+    gtk_display, tmp_path: Path
+) -> None:
+    _files(
+        tmp_path,
+        sizes={"alpha.txt": 10, "beta.txt": 300, "gamma.txt": 40, "delta.txt": 2000},
+    )
+    (tmp_path / "Папка" / "inside.bin").write_bytes(b"x" * 150)
+    window = _window(tmp_path)
+    try:
+        assert _await_listing(window, tmp_path)
+        _select(window, *_all_names())
+        panel = window._selection_panel
+        tab = window._active_tab
+        tab.apply_folder_size_settings(enabled=True, depth=3)
+        assert _pump_until(
+            lambda: (
+                next(item for item in panel.rows if item.name == "Папка").size_text
+                == "150 Б"
+            )
+        )
+
+        _sort_option(window, "Размер").set_active(True)
+        _pump()
+        assert _rows(window) == [
+            "alpha.txt",
+            "gamma.txt",
+            "Папка",
+            "beta.txt",
+            "delta.txt",
+        ]
+
+        _sort_option(window, "По убыванию").set_active(True)
+        _pump()
+        assert _rows(window) == [
+            "delta.txt",
+            "beta.txt",
+            "Папка",
+            "gamma.txt",
+            "alpha.txt",
+        ]
+    finally:
+        _close(window)

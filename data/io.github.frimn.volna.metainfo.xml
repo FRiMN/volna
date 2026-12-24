@@ -47,6 +47,17 @@
   </branding>
 
   <releases>
+    <release version="0.2.0-rc.1" date="2026-12-25">
+      <description>
+        <p>Interface localization, optional folder sizes, new palettes, and the active tab path in the window title.</p>
+        <ul>
+          <li>The interface is available in Russian and English, chosen in settings or from the system locale.</li>
+          <li>Optional approximate folder sizes with a configurable depth and sorting.</li>
+          <li>New Terracotta, Loft, and Indigo palettes.</li>
+          <li>The window title shows the active tab's path, with a friendly name for the Trash.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0-rc.1" date="2026-12-20">
       <description>
         <p>First release of Volna.</p>

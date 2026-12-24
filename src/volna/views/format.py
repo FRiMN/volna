@@ -7,7 +7,7 @@ import time
 from ..core import Counters
 from ..i18n import _, language, ngettext
 
-_UNITS = ("Б", "КиБ", "МиБ", "ГиБ", "ТиБ")
+_UNITS = ("B", "KiB", "MiB", "GiB", "TiB")
 _EMPTY = "—"
 _DATE_FORMATS = {
     "ru": "%d.%m.%Y %H:%M",
@@ -17,15 +17,15 @@ _DATE_FORMATS = {
 
 def _unit(unit: str) -> str:
     """The localized unit label; explicit calls keep them extractable."""
-    if unit == "Б":
-        return _("Б")
-    if unit == "КиБ":
-        return _("КиБ")
-    if unit == "МиБ":
-        return _("МиБ")
-    if unit == "ГиБ":
-        return _("ГиБ")
-    return _("ТиБ")
+    if unit == "B":
+        return _("B")
+    if unit == "KiB":
+        return _("KiB")
+    if unit == "MiB":
+        return _("MiB")
+    if unit == "GiB":
+        return _("GiB")
+    return _("TiB")
 
 
 def _decimal(value: float) -> str:
@@ -41,7 +41,7 @@ def format_size(size: int | None) -> str:
     value = float(size)
     for unit in _UNITS:
         if value < 1024 or unit == _UNITS[-1]:
-            if unit == "Б":
+            if unit == "B":
                 return f"{int(value)} {_unit(unit)}"
             return f"{_decimal(value)} {_unit(unit)}"
         value /= 1024
@@ -58,8 +58,7 @@ def format_folder_size(size: int, *, approximate: bool) -> str:
 def folder_size_tooltip(max_depth: int) -> str:
     """Why an approximate directory size is not its complete content."""
     return _(
-        "Примерно: учтены доступные файлы до глубины %(depth)d "
-        "и без перехода на другие тома"
+        "Approximately: available files up to depth %(depth)d are counted, without crossing into other volumes"
     ) % {"depth": max_depth}
 
 
@@ -69,13 +68,13 @@ def format_counters(counters: Counters, *, approximate: bool = False) -> str:
     if approximate:
         size = f"~{size}"
     folders = ngettext(
-        "%(count)d папка",
-        "%(count)d папки",
+        "%(count)d folder",
+        "%(count)d folders",
         counters.folders,
     ) % {"count": counters.folders}
     files = ngettext(
-        "%(count)d файл",
-        "%(count)d файлы",
+        "%(count)d file",
+        "%(count)d files",
         counters.files,
     ) % {"count": counters.files}
     return _("%(folders)s · %(files)s (%(size)s)") % {

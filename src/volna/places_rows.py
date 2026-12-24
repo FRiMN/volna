@@ -45,7 +45,7 @@ def device_rows() -> tuple[Place, ...]:
             device.path,
             "drive",
             summary=(
-                _("%(path)s · свободно %(free)s из %(total)s")
+                _("%(path)s · %(free)s free of %(total)s")
                 % {
                     "path": device.path,
                     "free": format_size(device.free),
@@ -66,7 +66,7 @@ def unmounted_rows(volumes: Iterable[RemovableVolume]) -> tuple[VolumePlace, ...
     rows: list[VolumePlace] = []
     for volume in volumes:
         detail = " · ".join(part for part in (volume.drive, volume.device) if part)
-        summary = _("%(label)s · не смонтирован") % {"label": volume.label}
+        summary = _("%(label)s · not mounted") % {"label": volume.label}
         if detail:
             summary = f"{summary} · {detail}"
 
@@ -105,7 +105,7 @@ def network_rows() -> tuple[Place, ...]:
                 summary=_("%(point)s · %(fs)s")
                 % {
                     "point": mount.point,
-                    "fs": mount.fstype or _("Подключено"),
+                    "fs": mount.fstype or _("Connected"),
                 },
             )
         )

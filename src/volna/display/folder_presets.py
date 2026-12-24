@@ -45,11 +45,11 @@ class BindingResolution:
 
 def _utf8_text(raw: object) -> str:
     if not isinstance(raw, str):
-        raise FolderBindingError(_("Нужна строка"))
+        raise FolderBindingError(_("A string is required"))
     try:
         raw.encode("utf-8")
     except UnicodeEncodeError as exc:
-        raise FolderBindingError(_("Строка не в UTF-8")) from exc
+        raise FolderBindingError(_("String is not UTF-8")) from exc
 
     return raw
 
@@ -64,21 +64,21 @@ def normalize_path(raw: str | Path) -> str:
     try:
         text = _utf8_text(os.fspath(raw) if isinstance(raw, Path) else raw)
     except TypeError as exc:
-        raise FolderBindingError(_("Нужен путь")) from exc
+        raise FolderBindingError(_("A path is required")) from exc
 
     if not text or "\x00" in text:
-        raise FolderBindingError(_("Путь пустой или содержит NUL"))
+        raise FolderBindingError(_("Path is empty or contains NUL"))
     if is_trash_location(Path(raw)) or is_trash_location(Path(text)):
-        raise FolderBindingError(_("Корзину нельзя привязать к пресету"))
+        raise FolderBindingError(_("The trash cannot be bound to a preset"))
     if not os.path.isabs(text):
-        raise FolderBindingError(_("Нужен абсолютный путь"))
+        raise FolderBindingError(_("An absolute path is required"))
 
     normalized = os.path.normpath(text)
     # POSIX keeps a leading double slash in normpath; the app has one root.
     if normalized.startswith("//"):
         normalized = "/" + normalized.lstrip("/")
     if is_trash_location(Path(normalized)):
-        raise FolderBindingError(_("Корзину нельзя привязать к пресету"))
+        raise FolderBindingError(_("The trash cannot be bound to a preset"))
 
     return normalized
 
@@ -104,7 +104,7 @@ def single_line_path(path: str) -> str:
 def _valid_preset_id(raw: object) -> str:
     text = _utf8_text(raw)
     if not text or "\x00" in text:
-        raise FolderBindingError(_("Нужен id пресета"))
+        raise FolderBindingError(_("A preset id is required"))
 
     return text
 

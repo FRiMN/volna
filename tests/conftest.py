@@ -24,8 +24,8 @@ from typing import NoReturn
 
 import pytest
 
-# The UI source language is Russian and the existing widget tests assert its
-# texts; keep the test process deterministic regardless of the host locale.
+# The widget tests assert the Russian texts; the default process locale would
+# make them depend on the host environment, so fix it for the test session.
 os.environ["LC_ALL"] = "ru_RU.UTF-8"
 os.environ["LC_MESSAGES"] = "ru_RU.UTF-8"
 os.environ["LANG"] = "ru_RU.UTF-8"

@@ -15,9 +15,9 @@ from ..controls import radio_row  # noqa: E402
 from .base import ChangeCallback, SettingFeature, SettingsSection  # noqa: E402
 
 _ROWS: tuple[tuple[SortKey, str], ...] = (
-    (SortKey.MTIME, _("Дата изменения")),
-    (SortKey.SIZE, _("Размер")),
-    (SortKey.NAME, _("Имя")),
+    (SortKey.MTIME, _("Modification date")),
+    (SortKey.SIZE, _("Size")),
+    (SortKey.NAME, _("Name")),
 )
 
 

@@ -27,6 +27,7 @@ from volna.display import (  # noqa: E402
     LowSpaceThreshold,
     PlacesState,
 )
+from volna.i18n import _  # noqa: E402
 from volna.places import Place  # noqa: E402
 from volna.size import px  # noqa: E402
 
@@ -3613,7 +3614,7 @@ def _theme_groups(settings: object) -> list[str]:
 
 def _choose_theme(settings: object, theme: object) -> None:
     for label in _by_class(settings, "volna-theme-item-name"):
-        if label.get_text() == theme.label:
+        if label.get_text() == _(theme.label):
             row = label.get_parent().get_parent()
             settings._theme_list.emit("row-activated", row)
             return
@@ -3644,8 +3645,8 @@ def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) ->
         assert settings is not None
         assert settings.get_visible()
         menu = _theme_menu(settings)
-        dark = [theme.label for theme in THEMES if theme.is_dark]
-        light = [theme.label for theme in THEMES if not theme.is_dark]
+        dark = [_(theme.label) for theme in THEMES if theme.is_dark]
+        light = [_(theme.label) for theme in THEMES if not theme.is_dark]
         assert _theme_labels(settings) == dark + light
         assert _theme_groups(settings) == ["Тёмные", "Светлые"]
 
@@ -3653,7 +3654,7 @@ def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) ->
         groups = _by_class(settings, "volna-theme-group-row")
         assert [row.get_activatable() for row in groups] == [False, False]
 
-        assert settings._theme_name.get_text() == DEFAULT_THEME.label
+        assert settings._theme_name.get_text() == _(DEFAULT_THEME.label)
         assert menu.get_popover() is not None
         assert not settings._theme_popover.get_visible()
 
@@ -3815,7 +3816,7 @@ def test_switching_to_light_theme_applies_and_persists(
         reopened = window._settings_window
         assert reopened is not None
         assert reopened._theme is THEMES_BY_ID["light"]
-        assert reopened._theme_name.get_text() == THEMES_BY_ID["light"].label
+        assert reopened._theme_name.get_text() == _(THEMES_BY_ID["light"].label)
     finally:
         _close(window)
         manager.apply(DEFAULT_THEME)
@@ -3858,7 +3859,7 @@ def test_an_inspired_palette_shows_its_source(gtk_display, tmp_path: Path) -> No
         assert row.get_visible()
         link = _by_class(settings, "volna-theme-source-link")[0]
         assert link.get_uri() == source.url
-        assert link.get_label() == THEMES_BY_ID["bebop"].label
+        assert link.get_label() == _(THEMES_BY_ID["bebop"].label)
         author = _by_class(settings, "volna-theme-source-author")[0]
         assert author.get_text() == f"— {source.author}"
     finally:

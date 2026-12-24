@@ -308,8 +308,10 @@ sudo apt install volna
   ([решение](design/decisions/platform/system-dependencies.md)).
 - **`volna --version`** (и версия в «О программе») — иначе шаг 12 процесса нечем проверить.
 - **Локализация UI:** строки интерфейса вынесены в gettext, исходные тексты —
-  русские, каталоги лежат в `locale/<lang>/LC_MESSAGES/volna.{po,mo}`. `ru` сохраняет
-  русские тексты, `en` обязателен для приёмки в Flathub. `make install` ставит
+  английские (язык по умолчанию), каталоги лежат в
+  `locale/<lang>/LC_MESSAGES/volna.{po,mo}`. `en` сохраняет исходные тексты,
+  `ru` содержит русские переводы; английский каталог обязателен для приёмки в
+  Flathub. `make install` ставит
   `.mo` в `$PREFIX/share/locale/`; установленная команда находит их через
   `VOLNA_LOCALEDIR` из launcher или стандартные пути. Язык выбирается по
   `LC_ALL`/`LC_MESSAGES`/`LANG`, затем `LANGUAGE`; неподдерживаемая или C-локаль

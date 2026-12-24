@@ -27,7 +27,7 @@ from ..transfer_dnd import DragSession, install_fixed_zone  # noqa: E402
 from ..widgets import dismiss_on_outside_click  # noqa: E402
 from .model import MAX_LABEL_LENGTH, Bookmark  # noqa: E402
 
-_MENU_HINT = _("Правый клик — переименовать или удалить")
+_MENU_HINT = _("Right-click to rename or remove")
 
 
 class BookmarksPanel:
@@ -106,12 +106,12 @@ class BookmarksPanel:
         row.set_tooltip_text(f"{shown_path}\n{_MENU_HINT}")
         if current:
             row.add_css_class("is-current")
-        accessible = _("Открыть закладку: %(label)s, %(path)s") % {
+        accessible = _("Open bookmark: %(label)s, %(path)s") % {
             "label": bookmark.label,
             "path": shown_path,
         }
         if current:
-            accessible += _(" (текущий каталог)")
+            accessible += _(" (current directory)")
         row.update_property([Gtk.AccessibleProperty.LABEL], [accessible])
 
         content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
@@ -151,7 +151,7 @@ class BookmarksPanel:
         box.set_valign(Gtk.Align.CENTER)
         box.set_vexpand(True)
 
-        heading = Gtk.Label(label=_("Закладок нет"))
+        heading = Gtk.Label(label=_("No bookmarks"))
         heading.add_css_class("volna-bookmark-empty-title")
         heading.set_halign(Gtk.Align.CENTER)
         box.append(heading)
@@ -159,8 +159,7 @@ class BookmarksPanel:
         hint = Gtk.Label(
             label=(
                 _(
-                    "Звезда в тулбаре редактора добавляет каталог в закладки "
-                    "и убирает его. Добавить можно и по Ctrl+B."
+                    "The star in the editor toolbar adds the directory to bookmarks and removes it. You can also add it with Ctrl+B."
                 )
             )
         )
@@ -207,13 +206,9 @@ class BookmarksPanel:
 
         items = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
         items.add_css_class("volna-menu-box")
-        items.append(
-            self._menu_item(_("Открыть"), lambda: self._on_open(bookmark.path))
-        )
-        items.append(
-            self._menu_item(_("Переименовать…"), lambda: self._open_rename(bookmark))
-        )
-        items.append(self._menu_item(_("Удалить"), lambda: self._remove(bookmark)))
+        items.append(self._menu_item(_("Open"), lambda: self._on_open(bookmark.path)))
+        items.append(self._menu_item(_("Rename…"), lambda: self._open_rename(bookmark)))
+        items.append(self._menu_item(_("Delete"), lambda: self._remove(bookmark)))
         popover.set_child(items)
         popover.connect("closed", self._on_menu_closed)
 
@@ -283,12 +278,12 @@ class _RenameDialog:
         self._destroyed = False
         self._root, card = dialog_card(parent)
 
-        heading = Gtk.Label(label=_("Переименовать закладку"))
+        heading = Gtk.Label(label=_("Rename bookmark"))
         heading.set_halign(Gtk.Align.START)
         heading.add_css_class("volna-preset-dialog-title")
         card.append(heading)
 
-        caption = Gtk.Label(label=_("Название закладки"))
+        caption = Gtk.Label(label=_("Bookmark name"))
         caption.set_halign(Gtk.Align.START)
         caption.add_css_class("volna-preset-dialog-label")
         card.append(caption)
@@ -297,7 +292,7 @@ class _RenameDialog:
         self._entry.add_css_class("volna-preset-dialog-entry")
         self._entry.set_max_length(MAX_LABEL_LENGTH)
         self._entry.update_property(
-            [Gtk.AccessibleProperty.LABEL], [_("Название закладки")]
+            [Gtk.AccessibleProperty.LABEL], [_("Bookmark name")]
         )
         self._entry.connect("activate", lambda _entry: self._confirm())
         escape_cancels(self._entry, self.cancel)
@@ -313,9 +308,9 @@ class _RenameDialog:
 
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
         buttons.set_halign(Gtk.Align.END)
-        cancel = dialog_button(_("Отмена"), "is-cancel")
+        cancel = dialog_button(_("Cancel"), "is-cancel")
         cancel.connect("clicked", lambda _button: self.cancel())
-        self._save_button = dialog_button(_("Сохранить"), "is-primary")
+        self._save_button = dialog_button(_("Save"), "is-primary")
         self._save_button.connect("clicked", lambda _button: self._confirm())
         buttons.append(cancel)
         buttons.append(self._save_button)

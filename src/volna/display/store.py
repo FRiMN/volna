@@ -49,11 +49,11 @@ MAX_DOCUMENT_BYTES = 1 << 20
 
 _LOG = logging.getLogger("volna.display.store")
 
-_READ_FAILED = _("Не удалось прочитать настройки, используются значения по умолчанию")
-_CORRUPT = _("Файл настроек повреждён, используются значения по умолчанию")
-_NEWER = _("Настройки созданы более новой версией, используются значения по умолчанию")
-_NOT_A_FILE = _("Настройки не прочитаны: это не обычный файл")
-_TOO_LARGE = _("Файл настроек слишком большой и не прочитан")
+_READ_FAILED = _("Failed to read settings, using defaults")
+_CORRUPT = _("The settings file is corrupted; using defaults")
+_NEWER = _("Settings were created by a newer version; defaults are used")
+_NOT_A_FILE = _("Settings were not read: not a regular file")
+_TOO_LARGE = _("The settings file is too large and was not read")
 
 
 @dataclass(frozen=True, slots=True)
@@ -415,7 +415,7 @@ class JsonViewSettingsStore:
 def create_store(paths: SettingsPaths | None) -> ViewSettingsStore:
     if paths is None:
         return MemoryViewSettingsStore(
-            issues=(_("Каталог настроек недоступен, изменения не сохраняются"),)
+            issues=(_("Settings directory is unavailable; changes are not saved"),)
         )
 
     return JsonViewSettingsStore(paths)

@@ -10,16 +10,16 @@ from __future__ import annotations
 from ..i18n import _
 
 SOURCE_LABELS: dict[str, str] = {
-    "app": _("Волна"),
-    "devices": _("Устройства"),
-    "files": _("Файлы"),
-    "journal": _("Журнал"),
-    "launch": _("Запуск"),
-    "network": _("Сеть"),
-    "preview": _("Превью"),
-    "scan": _("Каталог"),
-    "settings": _("Настройки"),
-    "trash": _("Корзина"),
+    "app": _("Volna"),
+    "devices": _("Devices"),
+    "files": _("Files"),
+    "journal": _("Journal"),
+    "launch": _("Launch"),
+    "network": _("Network"),
+    "preview": _("Preview"),
+    "scan": _("Directory"),
+    "settings": _("Settings"),
+    "trash": _("Trash"),
 }
 
 

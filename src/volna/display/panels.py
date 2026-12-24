@@ -25,12 +25,12 @@ from ..i18n import _
 # is the rail order; an unknown id in the file falls back to «Места», so a file
 # written by a build with more sections still starts.
 LEFT_SECTIONS: dict[str, str] = {
-    "places": _("Места"),
-    "files": _("Файлы"),
-    "bookmarks": _("Закладки"),
-    "history": _("История"),
-    "devices": _("Устройства"),
-    "network": _("Сеть"),
+    "places": _("Places"),
+    "files": _("Files"),
+    "bookmarks": _("Bookmarks"),
+    "history": _("History"),
+    "devices": _("Devices"),
+    "network": _("Network"),
 }
 
 DEFAULT_LEFT_SECTION = "places"

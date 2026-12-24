@@ -123,7 +123,7 @@ class VolnaApplication(Gtk.Application):
             tb: TracebackType | None,
         ) -> None:
             detail = "".join(traceback.format_exception(exc_type, exc, tb))
-            journal.record(Level.ERROR, "app", _("Внутренняя ошибка"), detail)
+            journal.record(Level.ERROR, "app", _("Internal error"), detail)
             previous(exc_type, exc, tb)
 
         sys.excepthook = hook

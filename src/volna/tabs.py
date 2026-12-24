@@ -56,7 +56,7 @@ class TabButton(Gtk.Box):
         self.close.add_css_class("volna-tab-close")
         self.close.set_child(icon("close", px(12)))
         self.close.set_valign(Gtk.Align.CENTER)
-        self.close.set_tooltip_text(_("Закрыть вкладку"))
+        self.close.set_tooltip_text(_("Close tab"))
         self.close.connect("clicked", lambda _button: on_close(tab))
         self.append(self.close)
 

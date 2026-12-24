@@ -148,14 +148,14 @@ def _launch_detail(path: Path, reason: str) -> str:
 
 def _status_text(state: ScanState, *, trash: bool = False) -> str:
     if state is ScanState.SCANNING:
-        return _("Сканирование…")
+        return _("Scanning…")
     if state is ScanState.ERROR:
         return (
-            _("Не удалось прочитать корзину")
+            _("Failed to read the Trash")
             if trash
-            else _("Не удалось прочитать каталог")
+            else _("Failed to read the directory")
         )
-    return _("Готово.")
+    return _("Done.")
 
 
 def _inside_entry(widget: Gtk.Widget) -> bool:
@@ -695,7 +695,7 @@ class MainWindow(Gtk.ApplicationWindow):
             return
 
         if self._transfers.copy_text(tab.location_label):
-            self._show_status_note(_("Путь скопирован"))
+            self._show_status_note(_("Path copied"))
 
     def _nav_current_path(self) -> Path | None:
         tab = self._active_tab
@@ -762,34 +762,30 @@ class MainWindow(Gtk.ApplicationWindow):
         """
         result = self._launcher(path, directory)
         if result.kind is LaunchKind.RAN:
-            self._show_status_note(_("Запущен: %(name)s") % {"name": path.name})
+            self._show_status_note(_("Started: %(name)s") % {"name": path.name})
         elif result.kind is LaunchKind.OPEN_FAILED:
             self._journal.record(
                 Level.ERROR,
                 "launch",
-                _("Не удалось открыть: %(name)s") % {"name": path.name},
+                _("Failed to open: %(name)s") % {"name": path.name},
                 _launch_detail(path, result.detail),
             )
-            self._show_status_note(
-                _("Не удалось открыть: %(name)s") % {"name": path.name}
-            )
+            self._show_status_note(_("Failed to open: %(name)s") % {"name": path.name})
         elif result.kind is LaunchKind.RUN_FAILED:
             self._journal.record(
                 Level.ERROR,
                 "launch",
-                _("Не удалось запустить: %(name)s") % {"name": path.name},
+                _("Failed to start: %(name)s") % {"name": path.name},
                 _launch_detail(path, result.detail),
             )
-            self._show_status_note(
-                _("Не удалось запустить: %(name)s") % {"name": path.name}
-            )
+            self._show_status_note(_("Failed to start: %(name)s") % {"name": path.name})
 
     def _record_scan_error(self, tab: DirectoryTab, error: BaseException) -> None:
         """One failed read is one journal row; the status bar stays generic."""
         if is_trash_location(tab.path):
-            message = _("Не удалось прочитать корзину")
+            message = _("Failed to read the Trash")
         else:
-            message = _("Не удалось прочитать каталог: %(path)s") % {
+            message = _("Failed to read the directory: %(path)s") % {
                 "path": tab.location_label
             }
         self._journal.record(Level.ERROR, "scan", message, str(error))
@@ -1227,27 +1223,27 @@ class MainWindow(Gtk.ApplicationWindow):
         self._counts_label.set_margin_start(px(12))
         editor_header.append(self._counts_label)
 
-        restore_all = Gtk.Button(label=_("Восстановить всё"))
+        restore_all = Gtk.Button(label=_("Restore everything"))
         restore_all.add_css_class("volna-trash-action")
         restore_all.set_valign(Gtk.Align.CENTER)
         restore_all.set_margin_end(px(8))
-        restore_all.set_tooltip_text(_("Восстановить все объекты из корзины"))
+        restore_all.set_tooltip_text(_("Restore all objects from the Trash"))
         restore_all.update_property(
             [Gtk.AccessibleProperty.LABEL],
-            [_("Восстановить все объекты из корзины")],
+            [_("Restore all objects from the Trash")],
         )
         restore_all.set_visible(False)
         editor_header.append(restore_all)
 
-        empty_trash = Gtk.Button(label=_("Очистить корзину"))
+        empty_trash = Gtk.Button(label=_("Empty Trash"))
         empty_trash.add_css_class("volna-trash-action")
         empty_trash.add_css_class("is-danger")
         empty_trash.set_valign(Gtk.Align.CENTER)
         empty_trash.set_margin_end(px(8))
-        empty_trash.set_tooltip_text(_("Удалить все объекты из корзины безвозвратно"))
+        empty_trash.set_tooltip_text(_("Delete all objects from the Trash permanently"))
         empty_trash.update_property(
             [Gtk.AccessibleProperty.LABEL],
-            [_("Удалить все объекты из корзины безвозвратно")],
+            [_("Delete all objects from the Trash permanently")],
         )
         empty_trash.set_visible(False)
         editor_header.append(empty_trash)
@@ -1302,7 +1298,7 @@ class MainWindow(Gtk.ApplicationWindow):
         status.add_css_class("volna-statusbar")
         status.set_size_request(-1, px(28))
 
-        status_text = label(_("Готово."), "volna-status", ellipsize=True)
+        status_text = label(_("Done."), "volna-status", ellipsize=True)
         status_text.set_hexpand(True)
         self._status_label = status_text
         status.append(status_text)
@@ -1570,16 +1566,16 @@ class MainWindow(Gtk.ApplicationWindow):
         self._trash.sync(tab)
 
         if self._deletes.busy:
-            self._status_label.set_text(_("Удаление…"))
+            self._status_label.set_text(_("Deleting…"))
             return
         if self._transfers.busy:
-            self._status_label.set_text(_("Копирование и перенос…"))
+            self._status_label.set_text(_("Copying and moving…"))
             return
         if self._trash.restoring:
-            self._status_label.set_text(_("Восстановление…"))
+            self._status_label.set_text(_("Restoring…"))
             return
         if self._trash.emptying:
-            self._status_label.set_text(_("Очистка…"))
+            self._status_label.set_text(_("Emptying…"))
             return
         volume = self._volumes.job
         if volume is not None:
@@ -1730,7 +1726,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 self._status_free.set_visible(False)
             else:
                 self._status_free.set_text(
-                    _("свободно %(free)s") % {"free": format_size(free)}
+                    _("%(free)s free") % {"free": format_size(free)}
                 )
                 self._status_free.set_visible(True)
 
@@ -1788,8 +1784,8 @@ class MainWindow(Gtk.ApplicationWindow):
             self._journal.record(
                 Level.WARNING,
                 "settings",
-                _("Не удалось сохранить настройки"),
-                _("изменения останутся только в памяти"),
+                _("Failed to save settings"),
+                _("changes will only stay in memory"),
             )
 
     def _hairline(self, *, strong: bool = False) -> Gtk.Box:

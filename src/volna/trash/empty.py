@@ -136,14 +136,14 @@ def _is_not_found(exc: GLib.Error) -> bool:
 def empty_summary(results: Sequence[EmptyResult]) -> str:
     """One-line result for the status bar after emptying the trash."""
     if not results:
-        return _("Корзина уже пуста")
+        return _("Trash is already empty")
 
     removed = sum(1 for result in results if result.removed)
     if removed == len(results):
-        return _("Корзина очищена: %(count)d") % {"count": removed}
+        return _("Trash emptied: %(count)d") % {"count": removed}
     if removed:
-        return _("Удалено: %(done)d из %(total)d") % {
+        return _("Deleted: %(done)d of %(total)d") % {
             "done": removed,
             "total": len(results),
         }
-    return _("Не удалось очистить корзину: %(count)d") % {"count": len(results)}
+    return _("Failed to empty the Trash: %(count)d") % {"count": len(results)}

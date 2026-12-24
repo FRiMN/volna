@@ -12,8 +12,8 @@ from importlib.metadata import version as distribution_version
 from .i18n import _
 
 APP_ID = "io.github.frimn.volna"
-APP_NAME = _("Волна")
-APP_DESCRIPTION = _("Плотный файловый менеджер для Linux-десктопа.")
+APP_NAME = _("Volna")
+APP_DESCRIPTION = _("A dense file manager for the Linux desktop.")
 APP_WEBSITE = "https://github.com/FRiMN/volna"
 APP_WEBSITE_LABEL = "github.com/FRiMN/volna"
 APP_COPYRIGHT = "© 2026 Nikolay Volkov"

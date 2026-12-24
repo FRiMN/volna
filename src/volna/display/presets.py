@@ -21,9 +21,9 @@ from .settings import ViewCapabilities, ViewMode, ViewSettings
 MAX_NAME_LENGTH = 64
 DEFAULT_PRESET_ID = "default"
 
-ERR_EMPTY_NAME = _("Имя пресета не может быть пустым")
-ERR_NAME_TAKEN = _("Пресет с таким именем уже существует")
-ERR_BUILTIN_READONLY = _("Встроенный пресет нельзя изменить")
+ERR_EMPTY_NAME = _("Preset name cannot be empty")
+ERR_NAME_TAKEN = _("A preset with this name already exists")
+ERR_BUILTIN_READONLY = _("A built-in preset cannot be changed")
 
 
 class PresetError(ValueError):
@@ -46,7 +46,7 @@ class Preset:
 BUILTIN_PRESETS: tuple[Preset, ...] = (
     Preset(
         DEFAULT_PRESET_ID,
-        "По умолчанию",
+        "Default",
         ViewSettings(
             view_mode=ViewMode.COLUMNS,
             grouping=Grouping.DATE,
@@ -59,7 +59,7 @@ BUILTIN_PRESETS: tuple[Preset, ...] = (
     ),
     Preset(
         "large-icons",
-        "Крупные значки",
+        "Large icons",
         ViewSettings(
             view_mode=ViewMode.ICONS,
             grouping=Grouping.DATE,
@@ -71,7 +71,7 @@ BUILTIN_PRESETS: tuple[Preset, ...] = (
     ),
     Preset(
         "no-grouping",
-        "Без группировки",
+        "No grouping",
         ViewSettings(
             view_mode=ViewMode.COLUMNS,
             grouping=Grouping.NONE,

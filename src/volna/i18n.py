@@ -1,7 +1,7 @@
 """Interface localization with gettext (issue #138).
 
-The source strings are Russian; ``locale/ru`` keeps them and ``locale/en``
-holds the English translation. The language is chosen from the process
+The source strings are English; ``locale/en`` keeps them and ``locale/ru``
+holds the Russian translation. The language is chosen from the process
 environment on startup, the same variables GNU gettext uses; an unsupported
 or C locale falls back to English so the application is usable without a
 matching translation.

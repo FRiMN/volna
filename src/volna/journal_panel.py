@@ -31,41 +31,41 @@ from .widgets import dismiss_on_outside_click, hbox, icon_button, label, vbox  #
 
 _LEVEL_TEXT = {
     Level.INFO: "",
-    Level.WARNING: _("Внимание"),
-    Level.ERROR: _("Ошибка"),
+    Level.WARNING: _("Warning"),
+    Level.ERROR: _("Error"),
 }
 
 # The filter's checkboxes, in severity order; the labels are the words the rows
 # already use, so a checkbox and an event read the same.
 _LEVEL_OPTIONS: tuple[tuple[Level, str], ...] = (
-    (Level.INFO, _("Информация")),
-    (Level.WARNING, _("Внимание")),
-    (Level.ERROR, _("Ошибки")),
+    (Level.INFO, _("Information")),
+    (Level.WARNING, _("Warning")),
+    (Level.ERROR, _("Errors")),
 )
 _ALL_LEVELS = frozenset(level for level, _text in _LEVEL_OPTIONS)
-_LAST_LEVEL_TOOLTIP = _("Хотя бы один уровень должен оставаться включённым")
+_LAST_LEVEL_TOOLTIP = _("At least one level must stay enabled")
 
 
 def levels_label(levels: AbstractSet[Level]) -> str:
     """The filter's caption: which levels the feed currently shows."""
     chosen = frozenset(levels)
     if chosen == _ALL_LEVELS:
-        return _("Все уровни")
+        return _("All levels")
 
     if chosen == {Level.ERROR}:
-        return _("Только ошибки")
+        return _("Errors only")
     if chosen == {Level.WARNING}:
-        return _("Только внимание")
+        return _("Warnings only")
     if chosen == {Level.INFO}:
-        return _("Только информация")
+        return _("Information only")
     if chosen == {Level.WARNING, Level.ERROR}:
-        return _("Внимание и ошибки")
+        return _("Warnings and errors")
     if chosen == {Level.INFO, Level.ERROR}:
-        return _("Без внимания")
+        return _("Without warnings")
     if chosen == {Level.INFO, Level.WARNING}:
-        return _("Без ошибок")
+        return _("Without errors")
 
-    return _("Ничего")
+    return _("Nothing")
 
 
 class _LevelsMenu(Gtk.MenuButton):
@@ -166,10 +166,10 @@ class _LevelsMenu(Gtk.MenuButton):
     def _sync(self) -> None:
         caption = levels_label(self._levels)
         self._caption.set_text(caption)
-        self.set_tooltip_text(_("Уровни: %(caption)s") % {"caption": caption})
+        self.set_tooltip_text(_("Levels: %(caption)s") % {"caption": caption})
         self.update_property(
             [Gtk.AccessibleProperty.LABEL],
-            [_("Уровни событий: %(caption)s") % {"caption": caption}],
+            [_("Event levels: %(caption)s") % {"caption": caption}],
         )
 
         for level, button in self._buttons.items():
@@ -187,11 +187,11 @@ class _LevelsMenu(Gtk.MenuButton):
 
 
 def _events_text(count: int) -> str:
-    return ngettext("%(count)d событие", "%(count)d события", count) % {"count": count}
+    return ngettext("%(count)d event", "%(count)d events", count) % {"count": count}
 
 
 def _errors_text(count: int) -> str:
-    return ngettext("%(count)d ошибка", "%(count)d ошибки", count) % {"count": count}
+    return ngettext("%(count)d error", "%(count)d errors", count) % {"count": count}
 
 
 class JournalRow(GObject.Object):
@@ -251,10 +251,10 @@ class _JournalFilter:
 
         self.entry = Gtk.SearchEntry()
         self.entry.add_css_class("volna-journal-search")
-        self.entry.set_placeholder_text(_("Поиск по журналу"))
+        self.entry.set_placeholder_text(_("Search the journal"))
         self.entry.set_size_request(px(200), px(26))
         self.entry.update_property(
-            [Gtk.AccessibleProperty.LABEL], [_("Поиск по журналу")]
+            [Gtk.AccessibleProperty.LABEL], [_("Search the journal")]
         )
         self.entry.connect("search-changed", self._on_search_changed)
         self.entry.connect("stop-search", self._on_search_stopped)
@@ -308,7 +308,7 @@ class _ClearDialog:
         self._root, card = dialog_card(parent)
         self._on_confirm: Callable[[], None] | None = None
 
-        title = Gtk.Label(label=_("Очистить журнал?"))
+        title = Gtk.Label(label=_("Clear journal?"))
         title.set_halign(Gtk.Align.START)
         title.set_wrap(True)
         title.add_css_class("volna-preset-dialog-title")
@@ -324,9 +324,9 @@ class _ClearDialog:
 
         buttons = hbox(px(8))
         buttons.set_halign(Gtk.Align.END)
-        self._cancel = dialog_button(_("Отмена"), "is-cancel")
+        self._cancel = dialog_button(_("Cancel"), "is-cancel")
         self._cancel.connect("clicked", lambda _button: self.close())
-        self._confirm = dialog_button(_("Очистить"), "is-danger")
+        self._confirm = dialog_button(_("Clear"), "is-danger")
         self._confirm.connect("clicked", lambda _button: self._confirm_clicked())
         buttons.append(self._cancel)
         buttons.append(self._confirm)
@@ -342,7 +342,7 @@ class _ClearDialog:
     def open(self, count: int, on_confirm: Callable[[], None]) -> None:
         self._on_confirm = on_confirm
         self._text.set_text(
-            _("Будет удалено %(events)s. Это действие нельзя отменить.")
+            _("%(events)s will be deleted. This action cannot be undone.")
             % {"events": _events_text(count)}
         )
         # «Отмена» is the safe default and holds the focus.
@@ -454,7 +454,7 @@ class _JournalContextMenu:
         menu.add_css_class("volna-menu-box")
         button = Gtk.Button()
         button.add_css_class("volna-menu-item")
-        text = Gtk.Label(label=_("Копировать"), xalign=0)
+        text = Gtk.Label(label=_("Copy"), xalign=0)
         text.add_css_class("volna-menu-label")
         button.set_child(text)
         button.connect("clicked", lambda _button: self._copy_from_menu(journal_row))
@@ -507,7 +507,7 @@ class JournalPanel:
         self._view = Gtk.ListView(model=self._selection, factory=self._factory())
         self._view.add_css_class("volna-journal-list")
         self._view.update_property(
-            [Gtk.AccessibleProperty.LABEL], [_("Журнал событий и ошибок")]
+            [Gtk.AccessibleProperty.LABEL], [_("Event and error journal")]
         )
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self._on_key)
@@ -530,9 +530,7 @@ class JournalPanel:
         self._new_button.set_valign(Gtk.Align.END)
         self._new_button.set_margin_end(px(12))
         self._new_button.set_margin_bottom(px(8))
-        self._new_button.set_tooltip_text(
-            _("Возобновить следование за новыми сообщениями")
-        )
+        self._new_button.set_tooltip_text(_("Resume following new messages"))
         self._new_button.connect("clicked", lambda _button: self._jump_to_end())
         self._new_button.set_visible(False)
 
@@ -541,9 +539,9 @@ class JournalPanel:
         overlay.set_child(self._scrolled)
         overlay.add_overlay(self._new_button)
 
-        self._empty_label = label(_("Событий пока нет."), "volna-journal-empty")
+        self._empty_label = label(_("No events yet."), "volna-journal-empty")
         self._empty_label.set_halign(Gtk.Align.CENTER)
-        self._reset_button = Gtk.Button(label=_("Сбросить фильтр"))
+        self._reset_button = Gtk.Button(label=_("Reset filter"))
         self._reset_button.add_css_class("volna-journal-reset")
         self._reset_button.connect("clicked", lambda _button: self._filters.reset())
         # A stack page fills the stack's allocation; an expanding descendant
@@ -564,7 +562,7 @@ class JournalPanel:
 
         self._clear = icon_button(
             "trash",
-            _("Очистить журнал"),
+            _("Clear journal"),
             self._request_clear,
             size=px(28),
             icon_size=px(16),
@@ -603,7 +601,7 @@ class JournalPanel:
 
     def _clear_journal(self) -> None:
         if not self._journal.clear():
-            self._on_message(_("Не удалось очистить журнал"))
+            self._on_message(_("Failed to clear the journal"))
             return
 
         # The marker is the feedback for the action; a stale query would hide it
@@ -664,7 +662,7 @@ class JournalPanel:
         shown = self._filters.model.get_n_items()
         if self._filters.is_active():
             self._count_label.set_text(
-                _("%(shown)d из %(total)d") % {"shown": shown, "total": total}
+                _("%(shown)d of %(total)d") % {"shown": shown, "total": total}
             )
             return
 
@@ -687,10 +685,10 @@ class JournalPanel:
             return
 
         if total == 0:
-            self._empty_label.set_text(_("Событий пока нет."))
+            self._empty_label.set_text(_("No events yet."))
             self._reset_button.set_visible(False)
         else:
-            self._empty_label.set_text(_("Ничего не найдено"))
+            self._empty_label.set_text(_("Nothing found"))
             self._reset_button.set_visible(True)
         self._content.set_visible_child_name("empty")
 
@@ -724,9 +722,9 @@ class JournalPanel:
     def _update_resume_button(self) -> None:
         """Label the way back into the tail and show it."""
         self._new_button.set_label(
-            _("Новых: %(count)d ↓") % {"count": self._unseen}
+            _("New: %(count)d ↓") % {"count": self._unseen}
             if self._unseen
-            else _("Следовать ↓")
+            else _("Follow ↓")
         )
         self._new_button.set_visible(True)
 

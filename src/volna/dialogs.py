@@ -109,7 +109,7 @@ class ConfirmDialog:
 
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         buttons.set_halign(Gtk.Align.END)
-        self._cancel_button = dialog_button(_("Отмена"), "is-cancel")
+        self._cancel_button = dialog_button(_("Cancel"), "is-cancel")
         self._cancel_button.connect("clicked", lambda _button: self.cancel())
         self._confirm_button = dialog_button(confirm_label, confirm_class)
         self._confirm_button.connect("clicked", lambda _button: self._confirm())

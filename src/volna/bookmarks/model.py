@@ -28,15 +28,16 @@ def clean_label(raw: str) -> str:
     """Validate a user-typed bookmark name and return it as one clean line."""
     label = " ".join(raw.split())
     if not label:
-        raise BookmarkError(_("Название не может быть пустым"))
+        raise BookmarkError(_("Bookmark name cannot be empty"))
     if len(label) > MAX_LABEL_LENGTH:
         raise BookmarkError(
-            _("Название длиннее %(length)d символов") % {"length": MAX_LABEL_LENGTH}
+            _("Name is longer than %(length)d characters")
+            % {"length": MAX_LABEL_LENGTH}
         )
     # ``split`` already folded whitespace; anything still below U+0020 is a
     # control character that would break the row's single line.
     if any(ord(character) < 32 or ord(character) == 127 for character in label):
-        raise BookmarkError(_("В названии есть непечатаемый символ"))
+        raise BookmarkError(_("Name contains an unprintable character"))
 
     return label
 
@@ -44,11 +45,11 @@ def clean_label(raw: str) -> str:
 def local_directory(path: Path) -> Path:
     """Validate that ``path`` can be bookmarked and return it unchanged."""
     if is_trash_location(path):
-        raise BookmarkError(_("Корзину нельзя добавить в закладки"))
+        raise BookmarkError(_("The trash cannot be bookmarked"))
     if not path.is_absolute():
-        raise BookmarkError(_("Нужен абсолютный путь"))
+        raise BookmarkError(_("An absolute path is required"))
     if "\x00" in str(path):
-        raise BookmarkError(_("Путь содержит недопустимый символ"))
+        raise BookmarkError(_("Path contains an invalid character"))
 
     return path
 
@@ -64,7 +65,7 @@ def default_label(path: Path) -> str:
     if not label:
         label = _single_line(str(path))
 
-    return (label or _("Каталог"))[:MAX_LABEL_LENGTH]
+    return (label or _("Directory"))[:MAX_LABEL_LENGTH]
 
 
 def _single_line(text: str) -> str:
@@ -157,7 +158,7 @@ class BookmarkBook:
         existing = self.find(target)
         if existing is not None:
             raise BookmarkError(
-                _("Уже в закладках: %(label)s") % {"label": existing.label}
+                _("Already bookmarked: %(label)s") % {"label": existing.label}
             )
 
         name = default_label(target) if label is None else clean_label(label)
@@ -170,7 +171,7 @@ class BookmarkBook:
         """Give the bookmark at ``path`` a new label."""
         existing = self.find(path)
         if existing is None:
-            raise BookmarkError(_("Закладка не найдена"))
+            raise BookmarkError(_("Bookmark not found"))
 
         renamed = Bookmark(existing.path, clean_label(label))
         self._items[self._items.index(existing)] = renamed

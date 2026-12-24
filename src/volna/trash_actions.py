@@ -179,8 +179,8 @@ class TrashActions:
 
         items = vbox(px(2))
         items.add_css_class("volna-menu-box")
-        items.append(self._menu_item(_("Открыть корзину"), self.open))
-        self._menu_empty = self._menu_item(_("Очистить корзину"), self.confirm_empty)
+        items.append(self._menu_item(_("Open Trash"), self.open))
+        self._menu_empty = self._menu_item(_("Empty Trash"), self.confirm_empty)
         items.append(self._menu_empty)
         popover.set_child(items)
         self.menu = popover
@@ -292,7 +292,7 @@ class TrashActions:
             and tab.model.state is ScanState.READY
             and not tab.model.all_entries()
         ):
-            self._host.note(_("Корзина уже пуста"))
+            self._host.note(_("Trash is already empty"))
             return
 
         self.empty_dialog.open(on_confirm=self._start_empty)
@@ -384,7 +384,7 @@ class TrashActions:
             self._journal.record(
                 Level.WARNING,
                 "app",
-                _("Не удалось следить за корзиной"),
+                _("Failed to watch the Trash"),
                 exc.message,
             )
             return
@@ -581,8 +581,7 @@ class TrashActions:
                 self._journal.record(
                     Level.ERROR,
                     "trash",
-                    _("Не удалось восстановить: %(name)s")
-                    % {"name": result.target.name},
+                    _("Failed to restore: %(name)s") % {"name": result.target.name},
                     result.error or "",
                 )
 
@@ -602,16 +601,16 @@ class TrashActions:
         failures = [result for result in results if not result.restored]
         if not results:
             state = OperationState.FAILED
-            status = _("Не удалось")
+            status = _("Failed")
         elif not failures:
             state = OperationState.DONE
-            status = _("Готово")
+            status = _("Done")
         elif len(failures) < len(results):
             state = OperationState.PARTIAL
-            status = _("Частично")
+            status = _("Partial")
         else:
             state = OperationState.FAILED
-            status = _("Не удалось")
+            status = _("Failed")
 
         detail = note
         reasons = "\n".join(result.error or "" for result in failures if result.error)
@@ -625,7 +624,7 @@ class TrashActions:
         if self._job is not None or self._host.closing:
             return
 
-        operation = self._operations.add("trash", _("Очистка корзины"), total=1)
+        operation = self._operations.add("trash", _("Emptying Trash"), total=1)
         self._job = _Job.EMPTY
         self._operations.start(operation.id)
         self._host.update_status()
@@ -643,7 +642,7 @@ class TrashActions:
             results = tuple(self._emptier(self._uri))
         except Exception as exc:  # noqa: BLE001 — surfaced as a status note
             _LOG.exception("empty trash failed")
-            note = _("Не удалось очистить корзину")
+            note = _("Failed to empty the Trash")
             results = None
             failure = str(exc)
         else:
@@ -693,8 +692,7 @@ class TrashActions:
                     self._journal.record(
                         Level.ERROR,
                         "trash",
-                        _("Не удалось удалить: %(name)s")
-                        % {"name": result.target.name},
+                        _("Failed to delete: %(name)s") % {"name": result.target.name},
                         result.error or "",
                     )
 
@@ -716,7 +714,7 @@ class TrashActions:
             self._operations.finish(
                 operation_id,
                 OperationState.FAILED,
-                status=_("Не удалось"),
+                status=_("Failed"),
                 detail=failure or note,
             )
             return
@@ -724,13 +722,13 @@ class TrashActions:
         failures = [result for result in results if not result.removed]
         if not failures:
             state = OperationState.DONE
-            status = _("Готово")
+            status = _("Done")
         elif len(failures) < len(results):
             state = OperationState.PARTIAL
-            status = _("Частично")
+            status = _("Partial")
         else:
             state = OperationState.FAILED
-            status = _("Не удалось")
+            status = _("Failed")
 
         detail = note
         reasons = "\n".join(result.error or "" for result in failures if result.error)

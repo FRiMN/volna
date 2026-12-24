@@ -57,9 +57,9 @@ class CreateDialog:
 
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(8))
         buttons.set_halign(Gtk.Align.END)
-        cancel = dialog_button(_("Отмена"), "is-cancel")
+        cancel = dialog_button(_("Cancel"), "is-cancel")
         cancel.connect("clicked", lambda _button: self.cancel())
-        self._submit_button = dialog_button(_("Создать"), "is-primary")
+        self._submit_button = dialog_button(_("Create"), "is-primary")
         self._submit_button.connect("clicked", lambda _button: self._confirm())
         buttons.append(cancel)
         buttons.append(self._submit_button)
@@ -80,12 +80,12 @@ class CreateDialog:
     def open(self, kind: CreateKind, on_submit: Callable[[str], str | None]) -> None:
         self._on_submit = on_submit
         if kind is CreateKind.FILE:
-            title, caption, default = _("Создать файл"), _("Имя файла"), _("Новый файл")
+            title, caption, default = _("Create file"), _("File name"), _("New file")
         else:
             title, caption, default = (
-                _("Создать папку"),
-                _("Имя папки"),
-                _("Новая папка"),
+                _("Create folder"),
+                _("Folder name"),
+                _("New folder"),
             )
 
         self._title.set_text(title)

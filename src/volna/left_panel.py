@@ -100,7 +100,7 @@ class LeftPanel:
             on_begin=self._on_splitter_begin,
             on_update=self._on_splitter_update,
             on_end=self._on_splitter_end,
-            tooltip=_("Изменить ширину левой панели"),
+            tooltip=_("Resize the left panel"),
         )
         self._splitter.set_visible(open_)
         self._splitter.set_resizable(open_)
@@ -194,11 +194,11 @@ class LeftPanel:
         self.actions_box = hbox(px(8))
         self.locate_button = icon_button(
             "locate",
-            _("Показать активный каталог в дереве"),
+            _("Show the active directory in the tree"),
             self.focus_active_directory,
         )
         self.actions_box.append(self.locate_button)
-        self.hide_button = icon_button("min", _("Скрыть панель"), self.hide)
+        self.hide_button = icon_button("min", _("Hide panel"), self.hide)
         self.actions_box.append(self.hide_button)
         # Section actions belong to the sections, which are built later; they
         # are created by _build_actions and placed before «скрыть».
@@ -274,14 +274,14 @@ class LeftPanel:
             self._journal.record(
                 Level.WARNING,
                 "devices",
-                _("Живое обновление томов недоступно"),
+                _("Live volume updates are unavailable"),
                 self._devices_watch.problem,
             )
         if not self._devices_watch.volumes_available:
             self._journal.record(
                 Level.WARNING,
                 "devices",
-                _("Список несмонтированных томов недоступен"),
+                _("The unmounted volume list is unavailable"),
                 self._devices_watch.volumes_problem,
             )
 
@@ -558,7 +558,7 @@ class LeftPanel:
     def _device_error(self, message: str) -> None:
         """The mount table is unreadable: the page is empty, the journal says why."""
         self._journal.record(
-            Level.WARNING, "devices", message, _("/proc/mounts недоступен для чтения")
+            Level.WARNING, "devices", message, _("/proc/mounts is not readable")
         )
 
     def _network_error(self, text: str) -> None:

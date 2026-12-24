@@ -104,14 +104,14 @@ class FilesSection(LeftSection):
             LeftAction(
                 "toggle-hidden",
                 "eye",
-                _("Скрыть скрытые каталоги"),
+                _("Hide hidden directories"),
                 self.toggle_hidden,
                 self.hidden_state,
             ),
             LeftAction(
                 "refresh",
                 "refresh",
-                _("Обновить дерево"),
+                _("Refresh tree"),
                 self.panel.reload_loaded,
             ),
         )
@@ -128,9 +128,9 @@ class FilesSection(LeftSection):
         filtered out (R-STATE-CONTRAST: the state reads without colour).
         """
         if self.panel.show_hidden():
-            return "eye", _("Скрыть скрытые каталоги")
+            return "eye", _("Hide hidden directories")
 
-        return "eye-off", _("Показывать скрытые каталоги")
+        return "eye-off", _("Show hidden directories")
 
     def set_active(self, tab: DirectoryTab | None) -> None:
         """Mark the active tab's directory without moving the tree."""
@@ -151,6 +151,6 @@ class FilesSection(LeftSection):
         """
         if not self.panel.show_hidden() and has_hidden_component(path):
             self.panel.set_show_hidden(True)
-            _LOG.info(_("файлы: скрытые каталоги показаны, чтобы найти %s"), path)
+            _LOG.info(_("files: hidden directories shown to find %s"), path)
 
         return self.panel.reveal(path, focus=focus)

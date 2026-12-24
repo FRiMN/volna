@@ -26,13 +26,15 @@ MAX_DOCUMENT_BYTES = 1 << 20
 
 _LOG = logging.getLogger("volna.display.folder_presets_store")
 
-_READ_FAILED = _("Не удалось прочитать привязки папок")
-_CORRUPT = _("Файл привязок папок повреждён, привязки не загружены")
-_SKIPPED = _("Часть привязок папок повреждена и пропущена")
-_NEWER = _("Привязки папок созданы более новой версией, изменения не сохраняются")
-_NO_DIRECTORY = _("Каталог настроек недоступен, привязки папок не сохранятся")
-_NOT_A_FILE = _("Привязки папок не прочитаны: это не обычный файл")
-_TOO_LARGE = _("Файл привязок папок слишком большой и не прочитан")
+_READ_FAILED = _("Failed to read folder bindings")
+_CORRUPT = _("The folder bindings file is corrupted; bindings were not loaded")
+_SKIPPED = _("Some folder bindings are corrupted and were skipped")
+_NEWER = _("Folder bindings were created by a newer version; changes are not saved")
+_NO_DIRECTORY = _(
+    "Settings directory is unavailable; folder bindings will not be saved"
+)
+_NOT_A_FILE = _("Folder bindings were not read: not a regular file")
+_TOO_LARGE = _("The folder bindings file is too large and was not read")
 
 
 @dataclass(frozen=True, slots=True)

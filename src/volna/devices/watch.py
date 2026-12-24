@@ -80,7 +80,7 @@ class DeviceWatcher:
             monitor, _platform_monitor, "mount-table monitor"
         )
         if self._monitor is None:
-            self.problem = self.problem or _("Gio.UnixMountMonitor недоступен")
+            self.problem = self.problem or _("Gio.UnixMountMonitor is unavailable")
             _LOG.warning("the mount table will not be watched; the list stays as is")
         else:
             self._connect(self._monitor, ("mounts-changed",))
@@ -90,7 +90,7 @@ class DeviceWatcher:
         )
         if self._volume_monitor is None:
             self.volumes_problem = self.volumes_problem or _(
-                "Gio.VolumeMonitor недоступен"
+                "Gio.VolumeMonitor is unavailable"
             )
             _LOG.warning("the volumes will not be watched; the list stays as is")
         else:

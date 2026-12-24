@@ -111,7 +111,7 @@ class BookmarkActions:
         button.set_visible(True)
         marked = self.is_bookmarked(tab.path)
         button.set_child(icon("star-filled" if marked else "star", px(16)))
-        text = _("Удалить из закладок") if marked else _("Добавить в закладки")
+        text = _("Remove from bookmarks") if marked else _("Add to bookmarks")
         button.set_tooltip_text(text)
         button.update_property([Gtk.AccessibleProperty.LABEL], [text])
         if marked:
@@ -165,7 +165,7 @@ class BookmarkActions:
         menu = vbox(px(2))
         menu.add_css_class("volna-menu-box")
         marked = self.is_bookmarked(tab.path)
-        text = _("Удалить из закладок") if marked else _("Добавить в закладки")
+        text = _("Remove from bookmarks") if marked else _("Add to bookmarks")
         button = Gtk.Button()
         button.add_css_class("volna-menu-item")
         button.set_child(label(text, "volna-menu-label"))
@@ -212,6 +212,6 @@ class BookmarkActions:
             Level.WARNING,
             "bookmarks",
             text,
-            _("изменения останутся только в памяти"),
+            _("changes will only stay in memory"),
         )
         self._host.note(text)

@@ -26,7 +26,7 @@ from stat import S_ISREG
 
 from .i18n import _
 
-HOME_LABEL = _("Домашняя папка")
+HOME_LABEL = _("Home folder")
 
 # ``user-dirs.dirs`` is a handful of lines; anything larger is not that file.
 _MAX_USER_DIRS_BYTES = 64 * 1024
@@ -43,9 +43,9 @@ class PlaceGroup:
 
 # The fixed group order; the settings only switch groups on and off.
 PLACE_GROUPS: tuple[PlaceGroup, ...] = (
-    PlaceGroup("bookmarks", _("Закладки"), _("Закладок пока нет")),
-    PlaceGroup("devices", _("Устройства"), _("Нет доступных устройств")),
-    PlaceGroup("network", _("Сеть"), _("Нет подключённых сетевых расположений")),
+    PlaceGroup("bookmarks", _("Bookmarks"), _("No bookmarks yet")),
+    PlaceGroup("devices", _("Devices"), _("No devices available")),
+    PlaceGroup("network", _("Network"), _("No connected network locations")),
 )
 
 PLACE_GROUP_IDS: tuple[str, ...] = tuple(group.id for group in PLACE_GROUPS)

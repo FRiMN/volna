@@ -15,8 +15,8 @@ from ..controls import segmented  # noqa: E402
 from .base import ChangeCallback, SettingFeature, SettingsSection  # noqa: E402
 
 _ROWS: tuple[tuple[bool, str], ...] = (
-    (True, _("По убыванию")),
-    (False, _("По возрастанию")),
+    (True, _("Descending")),
+    (False, _("Ascending")),
 )
 
 

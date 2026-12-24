@@ -140,7 +140,7 @@ def _view_is(window: object, preset: Preset) -> bool:
 
 def _assert_preset(window: object, preset: Preset) -> None:
     assert _view_is(window, preset), (
-        f"expected {preset.name}, got {window._active_tab.view_settings}"
+        f"expected {preset.display_name}, got {window._active_tab.view_settings}"
     )
 
 
@@ -567,11 +567,11 @@ def test_binding_action_binds_the_active_preset_and_shows_the_row(
     _expand_binding(window)
     assert _binding_labels(window) == ["Привязать папку к пресету"]
     bind = _binding_button(window, "Привязать папку к пресету")
-    assert P0.name in (bind.get_tooltip_text() or "")
+    assert P0.display_name in (bind.get_tooltip_text() or "")
 
     _click_binding(window, "Привязать папку к пресету")
 
-    assert _binding_text(window) == f"Папка и вложенные: «{P0.name}» · временно"
+    assert _binding_text(window) == f"Папка и вложенные: «{P0.display_name}» · временно"
     assert folders.saved == (FolderBinding(normalize_path(paths["p"]), P0.id),)
     assert window._view_panel.popover.get_visible()
     status = _by_class(window, "volna-status")[0].get_text()
@@ -620,7 +620,7 @@ def test_keyboard_replacing_the_binding_keeps_focus_in_the_block(
     _apply_preset(window, P2.id)
     _open_panel(window)
     _expand_binding(window)
-    replace_label = f"Заменить на «{P2.name}»"
+    replace_label = f"Заменить на «{P2.display_name}»"
     assert _binding_labels(window) == [replace_label, "Снять привязку"]
     replace = _binding_button(window, replace_label)
     replace.grab_focus()
@@ -738,20 +738,26 @@ def test_inherited_binding_can_be_overridden_and_unbound(
     _open_panel(window)
 
     origin = normalize_path(paths["a"])
-    assert _binding_text(window) == f"Наследуется от {origin}: «{P1.name}» · временно"
+    assert (
+        _binding_text(window)
+        == f"Наследуется от {origin}: «{P1.display_name}» · временно"
+    )
     _expand_binding(window)
-    assert _binding_labels(window) == [f"Закрепить «{P1.name}» для этой папки"]
+    assert _binding_labels(window) == [f"Закрепить «{P1.display_name}» для этой папки"]
 
-    _click_binding(window, f"Закрепить «{P1.name}» для этой папки")
+    _click_binding(window, f"Закрепить «{P1.display_name}» для этой папки")
     assert folders.saved is not None
     assert any(
         binding.path == normalize_path(paths["ab"]) and binding.preset_id == P1.id
         for binding in folders.saved
     )
-    assert _binding_text(window) == f"Папка и вложенные: «{P1.name}» · временно"
+    assert _binding_text(window) == f"Папка и вложенные: «{P1.display_name}» · временно"
 
     _click_binding(window, "Снять привязку")
-    assert _binding_text(window) == f"Наследуется от {origin}: «{P1.name}» · временно"
+    assert (
+        _binding_text(window)
+        == f"Наследуется от {origin}: «{P1.display_name}» · временно"
+    )
     _navigate(window, paths["x"])
     _assert_preset(window, P2)
 
@@ -774,7 +780,7 @@ def test_unbinding_the_active_rule_recalculates_immediately(
 
     _assert_preset(window, P1)
     assert _binding_text(window) == (
-        f"Наследуется от {normalize_path(paths['a'])}: «{P1.name}» · временно"
+        f"Наследуется от {normalize_path(paths['a'])}: «{P1.display_name}» · временно"
     )
 
     _navigate(window, paths["a"])
@@ -976,7 +982,7 @@ def test_a_builtin_id_binding_resolves_through_an_override_and_back(
         grouping=P1.settings.grouping,
         zoom=90,
     )
-    override = window._presets.book.save(P2.name, override_settings)
+    override = window._presets.book.save(P2.display_name, override_settings)
     window._presets.persist()
     _pump(0.03)
     _navigate(window, paths["a"])

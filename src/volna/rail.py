@@ -74,7 +74,7 @@ class Rail(Gtk.Box):
 
         self.trash_button = icon_button(
             "trash",
-            _("Открыть корзину"),
+            _("Open Trash"),
             on_trash,
             size=px(32),
             icon_size=px(20),
@@ -119,10 +119,10 @@ class Rail(Gtk.Box):
         for button_section, button in self._buttons.items():
             title = LEFT_SECTIONS[button_section]
             if button_section != section:
-                text = _("Открыть панель «%(title)s»") % {"title": title}
+                text = _("Open the “%(title)s” panel") % {"title": title}
             else:
-                action = _("Скрыть") if open_ else _("Показать")
-                text = _("%(action)s панель «%(title)s»") % {
+                action = _("Hide") if open_ else _("Show")
+                text = _("%(action)s the “%(title)s” panel") % {
                     "action": action,
                     "title": title,
                 }

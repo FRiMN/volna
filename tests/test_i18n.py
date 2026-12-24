@@ -1,6 +1,6 @@
 """Interface localization: language selection, catalogs and live UI switching.
 
-The source strings are Russian; the catalogs live in ``locale/<lang>/LC_MESSAGES``.
+The source strings are English; the catalogs live in ``locale/<lang>/LC_MESSAGES``.
 The UI tests run a child process with an explicit locale because the language
 is chosen once at process startup, like any gettext application (issue #138).
 """
@@ -92,29 +92,25 @@ def _source_messages() -> dict[str, str | None]:
                 ):
                     found[node.args[0].value] = node.args[1].value
 
+    own_themes = {
+        "dark",
+        "light",
+        "terracotta",
+        "terracotta-loft",
+        "terracotta-indigo",
+    }
     data = tomllib.loads(MANIFEST.read_text(encoding="utf-8"))
     for theme in data["theme"]:
-        label = theme["label"]
-        if _has_cyrillic(label):
-            found[label] = None
+        if theme["id"] in own_themes:
+            found[theme["label"]] = None
     return found
 
 
 def _unwrapped_cyrillic() -> set[str]:
     """Cyrillic strings outside ``_()``/``ngettext`` that are not data."""
     allowed = {
-        # Filesystem names and unit symbols are data, translated at use.
+        # The Russian directory name is filesystem data, not a UI string.
         "Загрузки",
-        "Б",
-        "КиБ",
-        "МиБ",
-        "ГиБ",
-        "ТиБ",
-        # Built-in preset names are stable Russian keys; display_name
-        # translates them at display time.
-        "По умолчанию",
-        "Крупные значки",
-        "Без группировки",
     }
     found: set[str] = set()
     for path in (ROOT / "src" / "volna").rglob("*.py"):
@@ -190,33 +186,60 @@ def test_language_selection(environ: dict[str, str], expected: str) -> None:
     assert select_language(environ) == expected
 
 
+def test_the_catalogs_cover_the_source_strings() -> None:
+    source = _source_messages()
+    for language in ("en", "ru"):
+        entries = _po_entries(language)
+        assert entries
+        catalog = {msgid: plural for msgid, plural, _forms in entries}
+        for msgid, plural in source.items():
+            assert msgid in catalog, (language, msgid)
+            assert catalog[msgid] == plural, (language, msgid)
+
+
 def test_the_english_catalog_is_complete() -> None:
     entries = _po_entries("en")
 
-    assert entries
-    catalog = {msgid: plural for msgid, plural, _forms in entries}
-    for msgid, plural in _source_messages().items():
-        assert msgid in catalog, msgid
-        assert catalog[msgid] == plural, msgid
     for msgid, plural, forms in entries:
         assert forms, msgid
         assert all(form for form in forms), msgid
         for form in forms:
             assert not _has_cyrillic(form), (msgid, form)
-        if plural is not None:
-            assert len(forms) == 2, msgid
+        if plural is None:
+            assert forms == [msgid], msgid
+        else:
+            assert forms == [msgid, plural], msgid
 
 
 def test_the_russian_catalog_keeps_the_current_texts() -> None:
     entries = _po_entries("ru")
+    russian = {msgid: forms for msgid, _plural, forms in entries}
 
     for msgid, plural, forms in entries:
         assert forms, msgid
         assert all(form for form in forms), msgid
-        if plural is None:
-            assert forms[0] == msgid, msgid
-        else:
+        if plural is not None:
             assert len(forms) == 3, msgid
+
+    assert russian["About"] == ["О программе"]
+    assert russian["Version %(version)s"] == ["Версия %(version)s"]
+    assert russian["File icons"] == ["Иконки файлов"]
+    assert russian["Size"] == ["Размер"]
+    assert russian["Journal cleared"] == ["Журнал очищен"]
+    assert russian["Delete objects?"] == ["Удалить объекты?"]
+    assert russian["Open Trash"] == ["Открыть корзину"]
+    assert russian["Default"] == ["По умолчанию"]
+    assert russian["Dark"] == ["Тёмная"]
+    assert russian["Deleting: %(count)d object"] == [
+        "Удаление: %(count)d объект",
+        "Удаление: %(count)d объекта",
+        "Удаление: %(count)d объектов",
+    ]
+    assert russian["%(count)d folder"] == [
+        "%(count)d папок",
+        "%(count)d папок",
+        "%(count)d папок",
+    ]
 
 
 def test_the_source_has_no_unwrapped_cyrillic_ui_strings() -> None:
@@ -274,7 +297,7 @@ def _run_python(
 
 def test_unsupported_locale_falls_back_to_english() -> None:
     result = _run_python(
-        "import volna.i18n as i; print(i.language(), i._('О программе'))",
+        "import volna.i18n as i; print(i.language(), i._('About'))",
         language="de",
         locale="de_DE.UTF-8",
     )
@@ -289,14 +312,14 @@ def test_a_corrupt_catalog_does_not_prevent_startup(tmp_path: Path) -> None:
     catalog.write_bytes(b"not a compiled catalog")
 
     result = _run_python(
-        "import volna.i18n as i; print(i._('О программе'))",
+        "import volna.i18n as i; print(i._('About'))",
         language="en",
         locale="en_US.UTF-8",
         extra_env={"VOLNA_LOCALEDIR": str(tmp_path)},
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "О программе"
+    assert result.stdout.strip() == "About"
 
 
 def test_formatting_and_pluralization_switch_with_language() -> None:
@@ -309,7 +332,7 @@ print(format_size(0))
 print(format_counters(Counters(1, 4, 2500)))
 print(format_date(0.0))
 print(' | '.join(
-    ngettext('%(count)d событие', '%(count)d события', count) % {'count': count}
+    ngettext('%(count)d event', '%(count)d events', count) % {'count': count}
     for count in (1, 3, 5)
 ))
 """
@@ -346,7 +369,7 @@ print("|".join(preset.id for preset in BUILTIN_PRESETS))
     assert english.returncode == 0, english.stderr
     assert english.stdout.splitlines() == [
         "Default|Large icons|No grouping",
-        "По умолчанию|Крупные значки|Без группировки",
+        "Default|Large icons|No grouping",
         "default|large-icons|no-grouping",
     ]
 
@@ -354,7 +377,7 @@ print("|".join(preset.id for preset in BUILTIN_PRESETS))
     assert russian.returncode == 0, russian.stderr
     assert russian.stdout.splitlines() == [
         "По умолчанию|Крупные значки|Без группировки",
-        "По умолчанию|Крупные значки|Без группировки",
+        "Default|Large icons|No grouping",
         "default|large-icons|no-grouping",
     ]
 

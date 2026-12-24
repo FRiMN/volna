@@ -38,11 +38,11 @@ class SettingsSection(StrEnum):
     injected features may still declare a custom section title.
     """
 
-    view_mode = _("Режим просмотра")
-    grouping = _("Группировка")
-    sorting = _("Сортировка")
-    params = _("Параметры")
-    zoom = _("Масштаб")
+    view_mode = _("View mode")
+    grouping = _("Grouping")
+    sorting = _("Sorting")
+    params = _("Options")
+    zoom = _("Zoom")
 
 
 class SettingFeature:

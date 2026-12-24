@@ -66,7 +66,7 @@ class BottomPanel:
             on_begin=self._on_splitter_begin,
             on_update=self._on_splitter_update,
             on_end=self._on_splitter_end,
-            tooltip=_("Изменить высоту нижней панели"),
+            tooltip=_("Resize the bottom panel"),
         )
         self._splitter.set_resizable(open_)
 
@@ -105,10 +105,10 @@ class BottomPanel:
         header.set_size_request(-1, px(40))
 
         tabs = hbox(0)
-        self.operations_tab = self._tab(_("Операции"), "ops", active=True)
+        self.operations_tab = self._tab(_("Operations"), "ops", active=True)
         tabs.append(self.operations_tab)
-        tabs.append(self._tab(_("Журнал"), "journal"))
-        self.selection_tab = self._tab(_("Выделение"), "selection")
+        tabs.append(self._tab(_("Journal"), "journal"))
+        self.selection_tab = self._tab(_("Selection"), "selection")
         tabs.append(self.selection_tab)
         header.set_start_widget(tabs)
 
@@ -123,7 +123,7 @@ class BottomPanel:
         actions.append(selection_controls)
         self.clear_button = icon_button(
             "trash",
-            _("Очистить завершённые"),
+            _("Clear finished"),
             self._on_clear_operations,
             size=px(28),
             icon_size=px(16),
@@ -190,9 +190,9 @@ class BottomPanel:
         that the tab is still there and explains what it is for.
         """
         text = (
-            _("Выделение (%(count)d)") % {"count": count}
+            _("Selection (%(count)d)") % {"count": count}
             if count >= LIST_FROM
-            else _("Выделение")
+            else _("Selection")
         )
         if self.selection_tab.get_label() != text:
             self.selection_tab.set_label(text)
@@ -217,9 +217,9 @@ class BottomPanel:
     def _toggle_state(self) -> tuple[str, str]:
         """Glyph and label of the collapse toggle for the current state."""
         if self._open:
-            return "min", _("Свернуть панель")
+            return "min", _("Collapse panel")
 
-        return "max", _("Развернуть панель")
+        return "max", _("Expand panel")
 
     def _sync_actions(self) -> None:
         """Show each tab's own header actions; a collapsed panel shows none."""
@@ -237,7 +237,9 @@ class BottomPanel:
             not operation.finished for operation in self._operations.operations()
         )
         self.operations_tab.set_label(
-            _("Операции (%(count)d)") % {"count": active} if active else _("Операции")
+            _("Operations (%(count)d)") % {"count": active}
+            if active
+            else _("Operations")
         )
 
     def _on_splitter_begin(self) -> None:

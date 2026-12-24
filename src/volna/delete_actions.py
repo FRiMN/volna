@@ -249,7 +249,7 @@ class DeleteActions:
                 self._journal.record(
                     Level.ERROR,
                     "files",
-                    _("Не удалось удалить: %(name)s") % {"name": result.target.name},
+                    _("Failed to delete: %(name)s") % {"name": result.target.name},
                     result.error or "",
                 )
 
@@ -270,16 +270,16 @@ class DeleteActions:
         failures = [result for result in results if not result.done]
         if not results:
             state = OperationState.FAILED
-            status = _("Не удалось")
+            status = _("Failed")
         elif not failures:
             state = OperationState.DONE
-            status = _("Удалено") if permanent else _("В корзину")
+            status = _("Deleted") if permanent else _("To Trash")
         elif len(failures) < len(results):
             state = OperationState.PARTIAL
-            status = _("Частично")
+            status = _("Partial")
         else:
             state = OperationState.FAILED
-            status = _("Не удалось")
+            status = _("Failed")
 
         detail = "\n".join(result.error or "" for result in failures if result.error)
         self._operations.finish(operation_id, state, status=status, detail=detail)

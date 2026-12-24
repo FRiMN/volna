@@ -33,13 +33,13 @@ from gi.repository import Gio, GLib  # noqa: E402
 _LOG = logging.getLogger("volna.volumes")
 
 #: What the user sees when the credential dialog was closed without mounting.
-MOUNT_CANCELLED = _("Подключение отменено")
+MOUNT_CANCELLED = _("Mounting cancelled")
 
 #: What the user sees when an unmount was stopped before udisks finished.
-UNMOUNT_CANCELLED = _("Отмонтирование отменено")
+UNMOUNT_CANCELLED = _("Unmounting cancelled")
 
 #: What the user sees when a drive stop was cancelled before udisks finished.
-STOP_CANCELLED = _("Извлечение отменено")
+STOP_CANCELLED = _("Removal cancelled")
 
 #: The volume monitor signals that can add, remove or change a row. Mount
 #: events are not here: the mount table has its own monitor (devices/watch.py).
@@ -169,12 +169,12 @@ def unmount_volume(
     """
     volume = _find_mounted(volume_id, monitor)
     if volume is None:
-        on_done(_("Том уже отключён"))
+        on_done(_("The volume is already unmounted"))
         return
 
     mount = volume.get_mount()
     if mount is None:
-        on_done(_("Том уже отключён"))
+        on_done(_("The volume is already unmounted"))
         return
 
     mount.unmount_with_operation(
@@ -200,7 +200,7 @@ def _unmounted(
             on_done(UNMOUNT_CANCELLED)
         else:
             on_done(
-                _("Не удалось отмонтировать «%(name)s»: %(reason)s")
+                _("Failed to unmount “%(name)s”: %(reason)s")
                 % {"name": volume.get_name(), "reason": _message(exc)}
             )
         return
@@ -250,12 +250,12 @@ def stop_drive(
     """
     volume = _find_mounted_by_path(path, monitor)
     if volume is None:
-        on_done(_("Том уже отключён"))
+        on_done(_("The volume is already unmounted"))
         return
 
     drive = volume.get_drive()
     if drive is None or not drive.can_stop():
-        on_done(_("Диск не поддерживает безопасное извлечение"))
+        on_done(_("The drive does not support safe removal"))
         return
 
     drive.stop(
@@ -276,7 +276,7 @@ def _stopped(
             on_done(STOP_CANCELLED)
         else:
             on_done(
-                _("Не удалось извлечь «%(name)s»: %(reason)s")
+                _("Failed to remove “%(name)s”: %(reason)s")
                 % {"name": target.get_name(), "reason": _message(exc)}
             )
         return
@@ -313,7 +313,7 @@ def mount_volume(
     """
     volume = _find(volume_id, monitor)
     if volume is None:
-        on_done(None, _("Том больше не подключён"))
+        on_done(None, _("The volume is no longer mounted"))
         return
 
     volume.mount(
@@ -338,7 +338,7 @@ def _mounted(
         else:
             on_done(
                 None,
-                _("Не удалось подключить «%(name)s»: %(reason)s")
+                _("Failed to mount “%(name)s”: %(reason)s")
                 % {"name": target.get_name(), "reason": _message(exc)},
             )
         return
@@ -347,7 +347,7 @@ def _mounted(
     root = mount.get_root() if mount is not None else None
     path = root.get_path() if root is not None else None
     if path is None:
-        on_done(None, _("Том подключён, но локального пути нет"))
+        on_done(None, _("The volume is mounted but has no local path"))
         return
 
     on_done(Path(path), "")

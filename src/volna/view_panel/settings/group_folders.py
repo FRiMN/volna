@@ -20,10 +20,9 @@ from ...display import Grouping, ViewCapabilities, ViewSettings  # noqa: E402
 from ..controls import checkbox_row  # noqa: E402
 from .base import ChangeCallback, SettingFeature, SettingsSection  # noqa: E402
 
-_NO_GROUPING_TOOLTIP = _("Не применяется без группировки")
+_NO_GROUPING_TOOLTIP = _("Does not apply without grouping")
 _EXPLANATION_TOOLTIP = _(
-    "Папки собираются в отдельную группу «Папки» сверху. Если выключено, "
-    "папки попадают в группы даты или размера (у каталога размер — размер inode)."
+    "Folders are collected into a separate “Folders” group at the top. When disabled, folders go into date or size groups (a directory's size is its inode size)."
 )
 
 
@@ -39,7 +38,7 @@ class GroupFoldersSetting(SettingFeature):
         return capabilities.grouping
 
     def widget(self) -> Gtk.Widget:
-        self._button = checkbox_row(_("Папки отдельной группой"))
+        self._button = checkbox_row(_("Folders in a separate group"))
         self._button.connect("toggled", self._on_toggled)
 
         return self._button

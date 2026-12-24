@@ -209,29 +209,33 @@ def test_install_installs_the_compiled_catalogs(tmp_path: Path) -> None:
         )
         assert catalog.is_file(), catalog
 
-    env = {
-        "PATH": "/usr/bin:/bin",
-        "HOME": str(tmp_path),
-        "PYTHONPATH": str(dest / "usr" / "lib" / "python3" / "dist-packages"),
-        "VOLNA_LOCALEDIR": str(dest / "usr" / "share" / "locale"),
-        "LC_ALL": "en_US.UTF-8",
-        "LANGUAGE": "en",
-    }
-    result = subprocess.run(
-        [
-            str(SYSTEM_PYTHON),
-            "-c",
-            (
-                "import volna.i18n as i; "
-                "assert i.language() == 'en'; "
-                "print(i._('О программе'))"
-            ),
-        ],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "About"
+    for language, locale, translated in (
+        ("en", "en_US.UTF-8", "About"),
+        ("ru", "ru_RU.UTF-8", "О программе"),
+    ):
+        env = {
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "PYTHONPATH": str(dest / "usr" / "lib" / "python3" / "dist-packages"),
+            "VOLNA_LOCALEDIR": str(dest / "usr" / "share" / "locale"),
+            "LC_ALL": locale,
+            "LANGUAGE": language,
+        }
+        result = subprocess.run(
+            [
+                str(SYSTEM_PYTHON),
+                "-c",
+                (
+                    "import volna.i18n as i; "
+                    f"assert i.language() == {language!r}; "
+                    "print(i._('About'))"
+                ),
+            ],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == translated

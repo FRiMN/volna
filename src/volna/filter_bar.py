@@ -23,7 +23,7 @@ from gi.repository import Gtk, Pango  # noqa: E402
 from .filtering import MAX_NAME_LENGTH, FilterMode, FilterQuery  # noqa: E402
 from .size import px  # noqa: E402
 
-_FUZZY_HINT = _("Нечёткое совпадение: символы запроса по порядку, как в fzf")
+_FUZZY_HINT = _("Fuzzy match: query characters in order, like fzf")
 
 
 class FilterBar(Gtk.Box):
@@ -48,7 +48,7 @@ class FilterBar(Gtk.Box):
 
         self.entry = Gtk.SearchEntry()
         self.entry.add_css_class("volna-filter-entry")
-        self.entry.set_placeholder_text(_("Фильтр…"))
+        self.entry.set_placeholder_text(_("Filter…"))
         # Gtk.SearchEntry does not expose Gtk.Entry's max-length; its Editable
         # delegate does, and that gate also truncates programmatic set_text.
         delegate = self.entry.get_delegate()
@@ -59,9 +59,12 @@ class FilterBar(Gtk.Box):
         # icon then fits inside that minimum, so typing does not widen the window.
         self.entry.set_size_request(px(100), px(24))
         self.entry.set_hexpand(True)
-        self.entry.set_tooltip_text(_("Фильтр по имени в текущем каталоге (Ctrl+F)"))
+        self.entry.set_tooltip_text(
+            _("Filter by name in the current directory (Ctrl+F)")
+        )
         self.entry.update_property(
-            [Gtk.AccessibleProperty.LABEL], [_("Фильтр по имени в текущем каталоге")]
+            [Gtk.AccessibleProperty.LABEL],
+            [_("Filter by name in the current directory")],
         )
         self.entry.connect("search-changed", self._on_text_changed)
         self.entry.connect("stop-search", self._on_stop_search)
@@ -70,9 +73,9 @@ class FilterBar(Gtk.Box):
         self._case = Gtk.ToggleButton(label="Aa")
         self._case.add_css_class("volna-filter-case")
         self._case.set_valign(Gtk.Align.CENTER)
-        self._case.set_tooltip_text(_("Учитывать регистр"))
+        self._case.set_tooltip_text(_("Case sensitive"))
         self._case.update_property(
-            [Gtk.AccessibleProperty.LABEL], [_("Учитывать регистр")]
+            [Gtk.AccessibleProperty.LABEL], [_("Case sensitive")]
         )
         self._case.connect("toggled", self._on_case_toggled)
         self.append(self._case)
@@ -132,9 +135,9 @@ class FilterBar(Gtk.Box):
             return
 
         text = (
-            _("… из %(total)d") % {"total": total}
+            _("… of %(total)d") % {"total": total}
             if shown is None
-            else _("%(shown)d из %(total)d") % {"shown": shown, "total": total}
+            else _("%(shown)d of %(total)d") % {"shown": shown, "total": total}
         )
         if self._count.get_visible() and self._count.get_text() == text:
             return
@@ -142,7 +145,7 @@ class FilterBar(Gtk.Box):
         self._count.set_visible(True)
         self._count.update_property(
             [Gtk.AccessibleProperty.LABEL],
-            [_("Показано: %(text)s") % {"text": text}],
+            [_("Shown: %(text)s") % {"text": text}],
         )
 
     def focus(self) -> None:

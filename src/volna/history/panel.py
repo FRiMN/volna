@@ -71,9 +71,9 @@ class HistoryPanel:
         row.set_tooltip_text(location_label(path))
         if current:
             row.add_css_class("is-current")
-        accessible = _("Перейти: %(path)s") % {"path": location_label(path)}
+        accessible = _("Go to: %(path)s") % {"path": location_label(path)}
         if current:
-            accessible += _(" (текущий каталог)")
+            accessible += _(" (current directory)")
         row.update_property([Gtk.AccessibleProperty.LABEL], [accessible])
 
         content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))

@@ -32,11 +32,11 @@ from .model import DeviceEntry  # noqa: E402
 
 def _volume_summary(volume: RemovableVolume) -> list[str]:
     """Tooltip body of an unmounted volume: why it has no number and what it is."""
-    lines = [_("Не смонтирован")]
+    lines = [_("Not mounted")]
     if volume.drive:
-        lines.append(_("Диск %(drive)s") % {"drive": volume.drive})
+        lines.append(_("Drive %(drive)s") % {"drive": volume.drive})
     if volume.device:
-        lines.append(_("Устройство %(device)s") % {"device": volume.device})
+        lines.append(_("Device %(device)s") % {"device": volume.device})
     return lines
 
 
@@ -49,22 +49,22 @@ def _summary(device: DeviceEntry, *, low: bool, threshold_gib: int) -> list[str]
     free = format_size(device.free)
     total = format_size(device.total)
     lines = [
-        _("Мало места: свободно %(free)s из %(total)s") % {"free": free, "total": total}
+        _("Low space: %(free)s free of %(total)s") % {"free": free, "total": total}
         if low
-        else _("Свободно %(free)s из %(total)s") % {"free": free, "total": total},
-        _("Занято %(used)s (%(usage).0f %%)")
+        else _("%(free)s free of %(total)s") % {"free": free, "total": total},
+        _("Used %(used)s (%(usage).0f %%)")
         % {"used": format_size(device.used), "usage": device.usage},
     ]
     if low:
         lines.append(
-            _("Порог — не больше %(threshold)d ГиБ") % {"threshold": threshold_gib}
+            _("Threshold — at most %(threshold)d GiB") % {"threshold": threshold_gib}
         )
     if device.readonly:
-        lines.append(_("Только чтение"))
+        lines.append(_("Read-only"))
     if device.device:
         suffix = f" · {device.fstype}" if device.fstype else ""
         lines.append(
-            _("Устройство %(device)s%(suffix)s")
+            _("Device %(device)s%(suffix)s")
             % {"device": device.device, "suffix": suffix}
         )
     return lines
@@ -157,11 +157,11 @@ class DevicesPanel:
         stoppable = self._on_stop is not None and device.path in self._stoppable
         hints = []
         if unmountable:
-            hints.append(_("отмонтировать"))
+            hints.append(_("unmount"))
         if stoppable:
-            hints.append(_("безопасно извлечь"))
+            hints.append(_("safely remove"))
         if hints:
-            summary = [*summary, _("Правый клик — ") + _(" или ").join(hints)]
+            summary = [*summary, _("Right-click — ") + _(" or ").join(hints)]
         row = Gtk.Button()
         row.add_css_class("volna-device-row")
         row.set_halign(Gtk.Align.FILL)
@@ -172,7 +172,7 @@ class DevicesPanel:
         row.update_property(
             [Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
             [
-                _("Перейти: %(path)s") % {"path": device.path},
+                _("Go to: %(path)s") % {"path": device.path},
                 f"{device.path}. " + " · ".join(summary),
             ],
         )
@@ -244,18 +244,17 @@ class DevicesPanel:
         if unmount is not None:
             items.append(
                 self._menu_item(
-                    _("Отмонтировать"),
-                    _("Освободить том. Диск останется подключённым."),
+                    _("Unmount"),
+                    _("Release the volume. The drive stays connected."),
                     lambda: unmount(path),
                 )
             )
         if stop is not None:
             items.append(
                 self._menu_item(
-                    _("Безопасно извлечь"),
+                    _("Safely remove"),
                     _(
-                        "Отмонтировать все тома привода и снять питание. "
-                        "После этого диск можно отключить."
+                        "Unmount all volumes of the drive and cut its power. The drive can be disconnected afterwards."
                     ),
                     lambda: stop(path),
                 )
@@ -317,7 +316,7 @@ class DevicesPanel:
         row.update_property(
             [Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
             [
-                _("Смонтировать: %(label)s") % {"label": volume.label},
+                _("Mount: %(label)s") % {"label": volume.label},
                 f"{volume.label}. " + " · ".join(summary),
             ],
         )

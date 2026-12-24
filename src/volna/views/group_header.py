@@ -170,8 +170,8 @@ class GroupHeader(Gtk.Box):
     # -- construction ----------------------------------------------------
 
     def _sync_state(self) -> None:
-        verb = _("Развернуть") if self._collapsed else _("Свернуть")
-        text = _("%(verb)s группу") % {"verb": verb}
+        verb = _("Expand") if self._collapsed else _("Collapse")
+        text = _("%(verb)s group") % {"verb": verb}
         self._chevron.update_property([Gtk.AccessibleProperty.LABEL], [text])
         self._chevron.set_tooltip_text(text)
         if self._collapsed:
@@ -192,15 +192,15 @@ class GroupHeader(Gtk.Box):
         items = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
         items.add_css_class("volna-menu-box")
 
-        self._collapse_others = self._menu_item(_("Свернуть остальные"))
+        self._collapse_others = self._menu_item(_("Collapse others"))
         self._collapse_others.connect(
             "clicked", self._on_menu_action, GroupAction.COLLAPSE_OTHERS
         )
-        self._collapse_all = self._menu_item(_("Свернуть все"))
+        self._collapse_all = self._menu_item(_("Collapse all"))
         self._collapse_all.connect(
             "clicked", self._on_menu_action, GroupAction.COLLAPSE_ALL
         )
-        self._expand_all = self._menu_item(_("Развернуть все"))
+        self._expand_all = self._menu_item(_("Expand all"))
         self._expand_all.connect(
             "clicked", self._on_menu_action, GroupAction.EXPAND_ALL
         )

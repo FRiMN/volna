@@ -90,9 +90,9 @@ class OperationRow:
         self._cancel.set_child(icon("close", px(12)))
         self._cancel.set_size_request(px(20), px(20))
         self._cancel.set_valign(Gtk.Align.CENTER)
-        self._cancel.set_tooltip_text(_("Отменить операцию"))
+        self._cancel.set_tooltip_text(_("Cancel operation"))
         self._cancel.update_property(
-            [Gtk.AccessibleProperty.LABEL], [_("Отменить операцию")]
+            [Gtk.AccessibleProperty.LABEL], [_("Cancel operation")]
         )
         self._cancel.connect("clicked", self._on_cancel)
         self.widget.append(self._cancel)
@@ -149,7 +149,7 @@ class OperationsPanel:
         self._scroller.set_child(self._list)
         self._scroller.add_css_class("volna-op-scroll")
 
-        self._empty = label(_("Операций пока нет."), "volna-op-empty")
+        self._empty = label(_("No operations yet."), "volna-op-empty")
         self._empty.set_halign(Gtk.Align.CENTER)
         self._empty.set_valign(Gtk.Align.CENTER)
 

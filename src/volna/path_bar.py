@@ -90,10 +90,10 @@ class PathContextMenu(_PathMenu):
     def _row(self) -> Gtk.Button:
         button = Gtk.Button()
         button.add_css_class("volna-menu-item")
-        button.set_tooltip_text(_("Скопировать текущий путь"))
+        button.set_tooltip_text(_("Copy current path"))
 
         row = hbox(px(8))
-        row.append(label(_("Копировать путь"), "volna-menu-label"))
+        row.append(label(_("Copy path"), "volna-menu-label"))
         button.set_child(row)
         button.connect("clicked", lambda *_args: self._on_row_clicked())
         return button
@@ -140,14 +140,14 @@ class PathBar(Gtk.Box):
         location.add_controller(context_gesture)
         display.append(location)
 
-        self.edit_button = icon_stub("pencil", tooltip=_("Изменить путь"))
+        self.edit_button = icon_stub("pencil", tooltip=_("Edit path"))
         make_clickable(self.edit_button, self.start_edit)
         display.append(self.edit_button)
 
         self.entry = Gtk.Entry()
         self.entry.add_css_class("volna-path-entry")
         self.entry.set_hexpand(True)
-        self.entry.set_tooltip_text(_("Введите путь и нажмите Enter"))
+        self.entry.set_tooltip_text(_("Enter a path and press Enter"))
         self.entry.connect("activate", self._commit)
         key_controller = Gtk.EventControllerKey()
         key_controller.connect("key-pressed", self._on_key_pressed)
@@ -240,6 +240,6 @@ class PathBar(Gtk.Box):
             self.cancel_edit()
         if path is None:
             self.set_invalid(True)
-            self._host.note(_("Путь недоступен"))
+            self._host.note(_("Path unavailable"))
             return
         self._host.navigate(path)

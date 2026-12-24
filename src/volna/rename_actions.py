@@ -165,7 +165,7 @@ class RenameActions:
             result = RenameResult(
                 request.target,
                 RenameKind.FAILED,
-                error=_("Не удалось переименовать"),
+                error=_("Failed to rename"),
                 detail=str(exc),
             )
 
@@ -191,7 +191,7 @@ class RenameActions:
             detail,
         )
         if not result.done:
-            self.window.show_error(result.error or _("Не удалось переименовать"))
+            self.window.show_error(result.error or _("Failed to rename"))
             return False
 
         self._request = None

@@ -151,10 +151,10 @@ def delete_tree(file: Gio.File) -> None:
 def delete_title(targets: Sequence[DeleteTarget]) -> str:
     """The operation row's name: one entry by name, a set by its count."""
     if len(targets) == 1:
-        return _("Удаление %(name)s") % {"name": one_line(targets[0].name)}
+        return _("Deleting %(name)s") % {"name": one_line(targets[0].name)}
     return ngettext(
-        "Удаление: %(count)d объект",
-        "Удаление: %(count)d объекта",
+        "Deleting: %(count)d object",
+        "Deleting: %(count)d objects",
         len(targets),
     ) % {"count": len(targets)}
 
@@ -165,28 +165,28 @@ def delete_summary(
 ) -> str:
     """One-line result for the status bar after a delete."""
     if not results:
-        return _("Нечего удалять")
+        return _("Nothing to delete")
 
     done = sum(1 for result in results if result.done)
     if len(results) == 1:
         result = results[0]
         name = one_line(result.target.name)
         if result.kind is DeleteKind.TRASHED:
-            return _("В корзину: %(name)s") % {"name": name}
+            return _("To Trash: %(name)s") % {"name": name}
         if result.kind is DeleteKind.REMOVED:
-            return _("Удалено: %(name)s") % {"name": name}
-        return _("Не удалось удалить: %(name)s") % {"name": name}
+            return _("Deleted: %(name)s") % {"name": name}
+        return _("Failed to delete: %(name)s") % {"name": name}
 
-    verb = _("Удалено") if permanent else _("В корзину")
+    verb = _("Deleted") if permanent else _("To Trash")
     if done == len(results):
         return _("%(verb)s: %(done)d") % {"verb": verb, "done": done}
     if done:
-        return _("%(verb)s: %(done)d из %(total)d") % {
+        return _("%(verb)s: %(done)d of %(total)d") % {
             "verb": verb,
             "done": done,
             "total": len(results),
         }
-    return _("Не удалось удалить: %(count)d") % {"count": len(results)}
+    return _("Failed to delete: %(count)d") % {"count": len(results)}
 
 
 def _move_to_trash(file: Gio.File) -> bool:

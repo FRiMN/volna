@@ -228,9 +228,9 @@ class PresetActions:
         self.folder_book.bind(normalized, active.id)
         self._host.folder_rules_changed(force=True)
         done = (
-            _("Привязка заменена: «%(name)s»") % {"name": active.display_name}
+            _("Binding replaced: “%(name)s”") % {"name": active.display_name}
             if was_own
-            else _("Папка привязана: «%(name)s»") % {"name": active.display_name}
+            else _("Folder bound: “%(name)s”") % {"name": active.display_name}
         )
         self._report_bindings(done)
 
@@ -243,7 +243,7 @@ class PresetActions:
             return
 
         self._host.folder_rules_changed(force=False)
-        self._report_bindings(_("Привязка снята"))
+        self._report_bindings(_("Binding removed"))
 
     def unbind_folder(self, path: str) -> None:
         """Remove an own rule from «Настройки → Папки»."""
@@ -251,7 +251,7 @@ class PresetActions:
             return
 
         self._host.folder_rules_changed(force=False)
-        self._report_bindings(_("Привязка снята"))
+        self._report_bindings(_("Binding removed"))
 
     def rebase_folder_bindings(self, old: Path, new: Path) -> int:
         """A directory was renamed: move rules under it and save."""
@@ -300,9 +300,9 @@ class PresetActions:
         current = self._host.current_settings()
         active = self.book.preset_for(current, self._capabilities)
         suggested = (
-            _("%(name)s (копия)") % {"name": active.display_name}
+            _("%(name)s (copy)") % {"name": active.display_name}
             if active is not None
-            else _("Мой вид")
+            else _("My view")
         )
         existing = [preset.display_name for preset in self.book.presets()]
         self.save_dialog.open(
@@ -341,8 +341,8 @@ class PresetActions:
             self._journal.record(
                 Level.WARNING,
                 "settings",
-                _("Не удалось сохранить пресеты"),
-                _("изменения останутся только в памяти"),
+                _("Failed to save presets"),
+                _("changes will only stay in memory"),
             )
         return saved
 
@@ -352,8 +352,8 @@ class PresetActions:
             self._journal.record(
                 Level.WARNING,
                 "settings",
-                _("Не удалось сохранить привязки папок"),
-                _("изменения останутся только в памяти"),
+                _("Failed to save folder bindings"),
+                _("changes will only stay in memory"),
             )
         return saved
 
@@ -365,7 +365,7 @@ class PresetActions:
 
         self._host.sync_view_panel()
         self._report_saved(
-            _("Пресет переименован: %(name)s") % {"name": renamed.display_name}
+            _("Preset renamed: %(name)s") % {"name": renamed.display_name}
         )
         return None
 
@@ -376,9 +376,7 @@ class PresetActions:
             return str(exc)
 
         self._host.sync_view_panel()
-        self._report_saved(
-            _("Пресет сохранён: %(name)s") % {"name": saved.display_name}
-        )
+        self._report_saved(_("Preset saved: %(name)s") % {"name": saved.display_name})
         return None
 
     def _delete_preset(self, preset_id: str) -> None:
@@ -402,17 +400,17 @@ class PresetActions:
         else:
             folder_saved = False
 
-        done = _("Пресет удалён: %(name)s") % {"name": preset.display_name}
+        done = _("Preset deleted: %(name)s") % {"name": preset.display_name}
         if presets_saved and folder_saved:
             self._host.note(done)
         elif presets_saved:
             self._host.note(
-                _("%(done)s (не сохранено: привязки изменены только в памяти)")
+                _("%(done)s (not saved: bindings changed only in memory)")
                 % {"done": done}
             )
         else:
             self._host.note(
-                _("%(done)s (не сохранено: изменения только в памяти)") % {"done": done}
+                _("%(done)s (not saved: changes only in memory)") % {"done": done}
             )
 
     def _current_rule_uses_preset(self, preset_id: str) -> bool:
@@ -458,7 +456,7 @@ class PresetActions:
             return
 
         self._host.note(
-            _("%(done)s (не сохранено: изменения только в памяти)") % {"done": done}
+            _("%(done)s (not saved: changes only in memory)") % {"done": done}
         )
 
     def _report_bindings(self, done: str) -> None:
@@ -467,5 +465,5 @@ class PresetActions:
             return
 
         self._host.note(
-            _("%(done)s (не сохранено: изменения только в памяти)") % {"done": done}
+            _("%(done)s (not saved: changes only in memory)") % {"done": done}
         )

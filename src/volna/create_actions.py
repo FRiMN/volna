@@ -84,29 +84,29 @@ class CreateActions:
 
     def _create(self, directory: Path, kind: CreateKind, name: str) -> str | None:
         if self._host.closing:
-            return _("Окно закрывается")
+            return _("The window is closing")
 
         tab = self._host.active_tab()
         if tab is None or tab.path != directory or is_trash_location(directory):
             # The modal dialog cannot normally see navigation behind it, but a
             # stale request must not create in a directory the user left.
-            return _("Каталог больше недоступен")
+            return _("The directory is no longer available")
 
         result = create_entry(directory, name, kind)
         if not result.created:
-            error = result.error or _("Не удалось создать")
+            error = result.error or _("Failed to create")
             self._journal.record(
                 Level.WARNING,
                 "files",
-                _("Не удалось создать: %(name)s") % {"name": one_line(name)},
+                _("Failed to create: %(name)s") % {"name": one_line(name)},
                 error,
             )
             return error
 
         if kind is CreateKind.FILE:
-            note = _("Создан файл: %(name)s") % {"name": one_line(name)}
+            note = _("File created: %(name)s") % {"name": one_line(name)}
         else:
-            note = _("Создана папка: %(name)s") % {"name": one_line(name)}
+            note = _("Folder created: %(name)s") % {"name": one_line(name)}
 
         for tab in self._host.tabs():
             if tab.path == directory:

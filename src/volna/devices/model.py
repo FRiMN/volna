@@ -146,7 +146,7 @@ def read_devices() -> DeviceList:
     """
     mounts = _mounts()
     if mounts is None:
-        return DeviceList(error=_("Не удалось прочитать список томов"))
+        return DeviceList(error=_("Failed to read the volume list"))
 
     points = [mount.point for mount in mounts]
     entries: list[DeviceEntry] = []

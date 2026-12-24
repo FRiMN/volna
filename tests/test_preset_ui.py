@@ -30,6 +30,7 @@ from volna.display.presets_store import JsonPresetStore, MemoryPresetStore  # no
 from volna.display.store import SettingsPaths  # noqa: E402
 
 BUILTIN_NAMES = [preset.name for preset in BUILTIN_PRESETS]
+BUILTIN_DISPLAY_NAMES = [preset.display_name for preset in BUILTIN_PRESETS]
 
 
 def _unmanaged_label() -> str:
@@ -234,7 +235,7 @@ def test_the_list_shows_the_four_builtin_presets(window_factory) -> None:
     _open_panel(window)
     _open_menu(window)
 
-    assert _menu_names(window) == BUILTIN_NAMES
+    assert _menu_names(window) == BUILTIN_DISPLAY_NAMES
 
 
 def test_the_field_is_the_menu_trigger(window_factory) -> None:
@@ -392,7 +393,7 @@ def test_a_saved_preset_is_offered_in_the_list(window_factory) -> None:
     _open_panel(window)
     _open_menu(window)
 
-    assert _menu_names(window) == [*BUILTIN_NAMES, "Мой вид"]
+    assert _menu_names(window) == [*BUILTIN_DISPLAY_NAMES, "Мой вид"]
 
 
 def test_save_is_disabled_for_an_empty_name(window_factory) -> None:
@@ -427,7 +428,7 @@ def test_saving_with_a_builtin_name_overrides_it_in_the_list(window_factory) -> 
     _open_panel(window)
     _open_menu(window)
 
-    assert _menu_names(window) == BUILTIN_NAMES  # same slot, custom behind it
+    assert _menu_names(window) == BUILTIN_DISPLAY_NAMES  # same slot, custom behind it
     assert window._presets.book.find(DEFAULT_PRESET_ID) is not None
     assert window._presets.book.find("large-icons") is None
 
@@ -1023,7 +1024,7 @@ def test_the_menu_lists_every_preset_without_a_height_cap(window_factory) -> Non
     _open_panel(window)
     _open_menu(window)
 
-    assert _menu_names(window) == [*BUILTIN_NAMES, *names]
+    assert _menu_names(window) == [*BUILTIN_DISPLAY_NAMES, *names]
 
 
 def test_the_panel_does_not_grow_when_the_menu_opens(window_factory) -> None:

@@ -24,7 +24,7 @@ class ShowHiddenSetting(SettingFeature):
         self._button: Gtk.CheckButton | None = None
 
     def widget(self) -> Gtk.Widget:
-        self._button = checkbox_row(_("Показывать скрытые файлы"))
+        self._button = checkbox_row(_("Show hidden files"))
         self._button.connect("toggled", self._on_toggled)
 
         return self._button

@@ -128,7 +128,7 @@ class PlacesPanel:
             row.add_css_class("volna-places-group-row")
         row.set_halign(Gtk.Align.FILL)
         row.set_tooltip_text(label)
-        action = _("Смонтировать") if isinstance(place, VolumePlace) else _("Перейти")
+        action = _("Mount") if isinstance(place, VolumePlace) else _("Go")
         row.update_property([Gtk.AccessibleProperty.LABEL], [f"{action}: {label}"])
 
         content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=px(6))
@@ -164,12 +164,12 @@ class PlacesPanel:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
         box.add_css_class("volna-places-empty")
 
-        title = Gtk.Label(label=_("Все места скрыты"))
+        title = Gtk.Label(label=_("All places are hidden"))
         title.add_css_class("volna-places-empty-title")
         title.set_halign(Gtk.Align.START)
         box.append(title)
 
-        hint = Gtk.Label(label=_("Включите их в «Настройках»."))
+        hint = Gtk.Label(label=_("Enable them in Settings."))
         hint.add_css_class("volna-places-empty-hint")
         hint.set_halign(Gtk.Align.START)
         hint.set_wrap(True)

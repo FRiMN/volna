@@ -30,7 +30,7 @@ from ...display import (  # noqa: E402
 from ...size import px  # noqa: E402
 from .base import ChangeCallback, SettingFeature, SettingsSection  # noqa: E402
 
-_TABLE_TOOLTIP = _("Не применяется к таблице")
+_TABLE_TOOLTIP = _("Does not apply to the table")
 
 
 class ZoomSetting(SettingFeature):
@@ -68,7 +68,7 @@ class ZoomSetting(SettingFeature):
         scale.set_format_value_func(
             lambda _scale, value: f"{snap_zoom(round(value))} %"
         )
-        scale.update_property([Gtk.AccessibleProperty.LABEL], [_("Масштаб")])
+        scale.update_property([Gtk.AccessibleProperty.LABEL], [_("Zoom")])
         scale.connect("value-changed", self._on_value_changed)
         row.append(scale)
 

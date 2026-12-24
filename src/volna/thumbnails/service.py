@@ -116,15 +116,17 @@ class FailureReason(StrEnum):
 
 
 _REASON_TEXT: dict[FailureReason, str] = {
-    FailureReason.UNRECOGNIZED: _("формат не распознан или для него нет декодера"),
-    FailureReason.UNREADABLE: _("файл повреждён или не читается"),
-    FailureReason.TOO_LARGE: _("изображение слишком большое для превью"),
-    FailureReason.NOT_MEDIA: _("тип файла не считается медиа"),
-    FailureReason.VIDEO_GENERATOR_MISSING: _("не установлен ffmpegthumbnailer"),
-    FailureReason.VIDEO_FAILED: _("ffmpegthumbnailer не смог открыть файл"),
-    FailureReason.VIDEO_TIMEOUT: _("ffmpegthumbnailer не уложился в таймаут"),
-    FailureReason.CACHE_UNWRITABLE: _("не удалось записать превью в общий кэш"),
-    FailureReason.DIRECTORY_UNREADABLE: _("папка не читается или недоступна"),
+    FailureReason.UNRECOGNIZED: _("format not recognized or no decoder available"),
+    FailureReason.UNREADABLE: _("file is corrupted or unreadable"),
+    FailureReason.TOO_LARGE: _("image is too large for a preview"),
+    FailureReason.NOT_MEDIA: _("file type is not treated as media"),
+    FailureReason.VIDEO_GENERATOR_MISSING: _("ffmpegthumbnailer is not installed"),
+    FailureReason.VIDEO_FAILED: _("ffmpegthumbnailer could not open the file"),
+    FailureReason.VIDEO_TIMEOUT: _("ffmpegthumbnailer timed out"),
+    FailureReason.CACHE_UNWRITABLE: _(
+        "failed to write the preview to the shared cache"
+    ),
+    FailureReason.DIRECTORY_UNREADABLE: _("folder is unreadable or unavailable"),
 }
 
 
@@ -1096,8 +1098,8 @@ class Thumbnailer:
             journal.record(
                 Level.WARNING,
                 _JOURNAL_SOURCE,
-                _("Ошибок превью больше предела"),
-                _("больше %(limit)d за сессию, дальше только в лог")
+                _("Preview errors exceeded the limit"),
+                _("more than %(limit)d per session; further errors go to the log only")
                 % {"limit": _REPORT_LIMIT},
             )
             return
@@ -1105,7 +1107,7 @@ class Thumbnailer:
         journal.record(
             Level.WARNING,
             _JOURNAL_SOURCE,
-            _("Не удалось создать превью: %(name)s") % {"name": Path(job.path).name},
+            _("Failed to create preview: %(name)s") % {"name": Path(job.path).name},
             f"{_REASON_TEXT[reason]}\n{job.path}",
         )
 
@@ -1123,8 +1125,8 @@ class Thumbnailer:
         journal.record(
             Level.WARNING,
             _JOURNAL_SOURCE,
-            _("Слишком много запросов превью"),
-            _("часть плиток осталась без превью; они появятся при следующей прокрутке"),
+            _("Too many preview requests"),
+            _("some tiles have no preview; they will appear on the next scroll"),
         )
 
     def _report_cache(self) -> None:
@@ -1142,11 +1144,8 @@ class Thumbnailer:
         journal.record(
             Level.WARNING,
             _JOURNAL_SOURCE,
-            _("Превью не сохраняются в кэш"),
-            _(
-                "каталог общего кэша недоступен для записи: превью будут "
-                "создаваться заново"
-            ),
+            _("Previews are not saved to the cache"),
+            _("the shared cache directory is not writable: previews will be recreated"),
         )
 
     def _remember_failure(self, job: _Job) -> None:

@@ -192,9 +192,7 @@ class TransferActions:
         if not self._system.copy_names(target.name for target in targets):
             return
         self.clipboard = None
-        self._note = (
-            _("Имя скопировано") if len(targets) == 1 else _("Имена скопированы")
-        )
+        self._note = _("Name copied") if len(targets) == 1 else _("Names copied")
         self._host.update_status()
 
     def copy_text(self, text: str) -> bool:
@@ -233,10 +231,10 @@ class TransferActions:
             return
         if read.error is not None:
             self._journal.record(
-                Level.WARNING, "files", _("Буфер обмена не прочитан"), read.error
+                Level.WARNING, "files", _("Clipboard was not read"), read.error
             )
             return
-        self._note_ignored(read.ignored, _("буфер обмена"))
+        self._note_ignored(read.ignored, _("clipboard"))
         if not read.paths or is_trash_location(destination):
             return
 
@@ -278,7 +276,7 @@ class TransferActions:
         """
         if self._host.closing or not request.paths:
             return
-        self._note_ignored(request.ignored, _("перетаскивание"))
+        self._note_ignored(request.ignored, _("drag and drop"))
 
         if request.targets and request.source is not None:
             entries = tuple(
@@ -427,10 +425,10 @@ class TransferActions:
             return
         if read.error is not None:
             self._journal.record(
-                Level.WARNING, "files", _("Буфер обмена не прочитан"), read.error
+                Level.WARNING, "files", _("Clipboard was not read"), read.error
             )
             return
-        self._note_ignored(read.ignored, _("буфер обмена"))
+        self._note_ignored(read.ignored, _("clipboard"))
         if not read.paths:
             return
         self.clipboard = Clipboard(
@@ -449,7 +447,7 @@ class TransferActions:
             self._journal.record(
                 Level.WARNING,
                 "files",
-                _("Пропущено путей: %(count)d") % {"count": count},
+                _("Paths skipped: %(count)d") % {"count": count},
                 where,
             )
 
@@ -564,7 +562,7 @@ class TransferActions:
                 self._journal.record(
                     Level.ERROR,
                     "files",
-                    _("Не удалось: %(name)s") % {"name": one_line(result.target.name)},
+                    _("Failed: %(name)s") % {"name": one_line(result.target.name)},
                     result.error or "",
                 )
 
@@ -610,13 +608,13 @@ class TransferActions:
     ) -> None:
         failures = [result for result in results if not result.done]
         if cancelled:
-            state, status = OperationState.CANCELLED, _("Отменено")
+            state, status = OperationState.CANCELLED, _("Cancelled")
         elif not failures:
-            state, status = OperationState.DONE, _("Готово")
+            state, status = OperationState.DONE, _("Done")
         elif len(failures) < len(results):
-            state, status = OperationState.PARTIAL, _("Частично")
+            state, status = OperationState.PARTIAL, _("Partial")
         else:
-            state, status = OperationState.FAILED, _("Не удалось")
+            state, status = OperationState.FAILED, _("Failed")
 
         detail = "\n".join(
             f"{result.target.name}: {result.error}"

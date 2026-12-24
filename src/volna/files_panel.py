@@ -215,7 +215,7 @@ class FilesPanel:
         self._view.add_css_class("volna-files-list")
         self._view.set_single_click_activate(True)
         self._view.update_property(
-            [Gtk.AccessibleProperty.LABEL], [_("Дерево каталогов")]
+            [Gtk.AccessibleProperty.LABEL], [_("Directory tree")]
         )
         self._view.connect("activate", self._on_activated)
         self._pending_scroll: int | None = None
@@ -544,7 +544,7 @@ class FilesPanel:
 
         name: Gtk.Label = node_row._volna_name
         accessible = (
-            _("%(name)s (активный каталог)") % {"name": name.get_text()}
+            _("%(name)s (active directory)") % {"name": name.get_text()}
             if active
             else name.get_text()
         )
@@ -625,7 +625,7 @@ class FilesPanel:
             else:
                 twisty.remove_css_class("is-collapsed")
 
-        label = _("Развернуть") if collapsed else _("Свернуть")
+        label = _("Expand") if collapsed else _("Collapse")
         if getattr(twisty, "_volna_label", None) != label:
             twisty._volna_label = label
             twisty.update_property([Gtk.AccessibleProperty.LABEL], [label])

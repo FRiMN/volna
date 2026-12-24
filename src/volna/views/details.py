@@ -293,16 +293,16 @@ class DetailsView(ListingView):
         self._resize_base: float | None = None
         self._cursor_handle = False
 
-        self._add_name_column(_("Имя"))
+        self._add_name_column(_("Name"))
         self._add_numeric_column(
-            _("Размер"),
+            _("Size"),
             lambda row: row.size_text,
             base_width=DEFAULT_SIZE_WIDTH,
             key="size",
             tooltip=lambda row: row.size_tooltip,
         )
         self._add_numeric_column(
-            _("Дата"),
+            _("Date"),
             lambda row: row.date_text,
             base_width=DEFAULT_DATE_WIDTH,
             key="date",

@@ -84,8 +84,8 @@ class GroupOutline:
         button.add_css_class("volna-menu-button")
         button.set_size_request(px(24), px(24))
         button.set_valign(Gtk.Align.CENTER)
-        button.set_tooltip_text(_("Оглавление групп"))
-        button.update_property([Gtk.AccessibleProperty.LABEL], [_("Оглавление групп")])
+        button.set_tooltip_text(_("Group outline"))
+        button.update_property([Gtk.AccessibleProperty.LABEL], [_("Group outline")])
         # Icon-only: the glyph carries the meaning, the label lives in the
         # tooltip and the accessible name.
         button.set_child(icon("outline", px(16)))

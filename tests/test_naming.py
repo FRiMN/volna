@@ -54,7 +54,7 @@ def test_window_title_is_the_full_location_plus_the_app_name() -> None:
     assert window_title(Path("/home/user/Downloads")) == "/home/user/Downloads — Волна"
     assert window_title(Path.home()) == f"{Path.home()} — Волна"
     assert window_title(Path("/")) == "/ — Волна"
-    assert window_title(TRASH_LOCATION) == f"{TRASH_URI} — Волна"
+    assert window_title(TRASH_LOCATION) == "Корзина — Волна"
 
 
 def test_window_title_keeps_spaces_and_unicode_intact() -> None:

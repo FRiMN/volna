@@ -41,9 +41,11 @@ def window_title(path: Path) -> str:
 
     Unlike ``tab_title`` this is never shortened to a basename: the task
     switcher and the window list are the only places that read it, and they
-    need the path to tell two Volna windows apart.
+    need the path to tell two Volna windows apart. The trash keeps its
+    friendly name: ``trash:///`` is a URI, not a place the user sees.
     """
-    return f"{location_label(path)} — {APP_NAME}"
+    location = _TRASH_TITLE if is_trash_location(path) else location_label(path)
+    return f"{location} — {APP_NAME}"
 
 
 def tab_icon(path: Path) -> str:

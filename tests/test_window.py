@@ -7197,15 +7197,15 @@ def test_window_title_follows_closing_the_active_tab(
         _close(window)
 
 
-def test_window_title_shows_the_trash_uri_for_the_trash(
+def test_window_title_shows_the_trash_name_for_the_trash(
     gtk_display, tmp_path: Path
 ) -> None:
-    from volna.trash import TRASH_LOCATION, TRASH_URI
+    from volna.trash import TRASH_LOCATION
 
     window = _main_window(tmp_path)
     try:
         window._navigate_active_tab(TRASH_LOCATION)
-        assert window.get_title() == f"{TRASH_URI} — Волна"
+        assert window.get_title() == "Корзина — Волна"
     finally:
         _close(window)
 

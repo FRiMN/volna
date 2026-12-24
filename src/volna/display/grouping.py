@@ -259,7 +259,7 @@ class SizeGrouping(GroupingStrategy):
         return bucket_for
 
     def _bucket_for(self, entry: Entry) -> Bucket:
-        size = entry.size
+        size = entry.measured_size
         if size is None:
             return self._NO_SIZE
 

@@ -2448,6 +2448,55 @@ window.volna-rename-window .volna-preset-dialog {
   font-size: 0.8571em;
 }
 
+/* The numeric depth field is a Gtk.SpinButton. Its default entry/button
+   surfaces come from the host theme; these rules give it the app's field
+   palette and keep the owned up/down glyphs without an icon-theme lookup. */
+/* The depth field belongs to the checkbox above it, not to a separate
+   setting: an indented rule with a hairline reads as a dependent block. */
+.volna-settings-dependent {
+  margin-left: 0.2857em;
+  padding-left: 1.1429em;
+  border-left: 1px solid @volna_line;
+}
+
+.volna-settings-spin {
+  min-width: 4em;
+  min-height: 2em;
+  padding: 0 0.2857em;
+  background-color: @volna_bg_field;
+  border: 1px solid @volna_line;
+  border-radius: 4px;
+  color: @volna_text_primary;
+}
+
+.volna-settings-spin:focus-within {
+  border-color: @volna_accent;
+}
+
+.volna-settings-spin > text {
+  min-height: 0;
+  padding: 0 0.2857em;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: inherit;
+}
+
+.volna-settings-spin > button {
+  min-width: 1.2857em;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  color: @volna_icon_primary;
+}
+
+.volna-settings-spin > button:hover {
+  background-color: @volna_hover;
+}
+
 /* The settings window has two scopes: app-wide appearance and the «Места»
    panel. The tab strip follows the app's tabs: secondary labels, the current
    one primary with a 3 px accent underline. */

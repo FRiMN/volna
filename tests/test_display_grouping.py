@@ -297,6 +297,20 @@ def test_a_folder_lands_in_the_folders_group_when_requested() -> None:
     assert [group.key for group in groups] == ["folders"]
 
 
+def test_size_grouping_uses_the_measured_folder_size() -> None:
+    folder = Entry(
+        "docs",
+        "/d/docs",
+        Kind.DIR,
+        size=4096,
+        folder_size=3 * _MIB,
+    )
+
+    groups = SizeGrouping().groups([folder], now=_NOW)
+
+    assert [group.key for group in groups] == ["size:large"]
+
+
 def test_size_grouping_mixes_folders_into_size_bands_by_default() -> None:
     entries = [
         make("folder", kind=Kind.DIR, size=5),

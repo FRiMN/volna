@@ -160,6 +160,14 @@ class DirModel:
                 total += entry.size
         self._counters = Counters(self._counters.folders, self._counters.files, total)
 
+    def reorder(self) -> None:
+        """Re-sort the loaded listing after a display-layer size update.
+
+        No scan or generation bump: the entries are the same, only an optional
+        measured size changed. Emits ``ORDER_CHANGED`` like any sort change.
+        """
+        self._flush_order()
+
     def _flush_order(self) -> None:
         sort_entries(
             self._entries,

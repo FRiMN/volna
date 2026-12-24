@@ -79,6 +79,8 @@ class VolnaApplication(Gtk.Application):
             file_icons=document.file_icons,
             folder_icons=document.folder_icons,
             low_space_gib=document.low_space_gib,
+            folder_size_enabled=document.folder_size_enabled,
+            folder_size_depth=document.folder_size_depth,
             startup_directory=document.startup_directory,
             window=document.window,
             issues=document.issues,

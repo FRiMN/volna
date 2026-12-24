@@ -224,6 +224,8 @@ def _main_window(
     theme=None,
     file_icons=DEFAULT_FILE_ICONS,
     folder_icons=DEFAULT_FOLDER_ICONS,
+    folder_size_enabled=False,
+    folder_size_depth=None,
     theme_manager=None,
     bookmark_store=None,
     places=None,
@@ -231,7 +233,12 @@ def _main_window(
     watch_factory=None,
     settings=None,
 ):
-    from volna.display import MemoryViewSettingsStore, PanelState, ViewSettings
+    from volna.display import (
+        DEFAULT_FOLDER_SIZE_DEPTH,
+        MemoryViewSettingsStore,
+        PanelState,
+        ViewSettings,
+    )
     from volna.launch import LaunchKind, LaunchResult
     from volna.trash import TRASH_URI
     from volna.window import MainWindow, WindowServices, WindowSnapshot
@@ -247,6 +254,12 @@ def _main_window(
             theme=DEFAULT_THEME if theme is None else theme,
             file_icons=file_icons,
             folder_icons=folder_icons,
+            folder_size_enabled=folder_size_enabled,
+            folder_size_depth=(
+                folder_size_depth
+                if folder_size_depth is not None
+                else DEFAULT_FOLDER_SIZE_DEPTH
+            ),
             issues=tuple(startup_issues),
             places=places,
             places_state=places_state or PlacesState(),
@@ -1341,6 +1354,7 @@ def test_directory_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> Non
             "Вырезать",
             "Копировать имя",
             "Добавить в закладки",
+            "Пересчитать размер",
             "Переименовать…",
             "Удалить",
         ]
@@ -1355,6 +1369,7 @@ def test_directory_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> Non
             "Вырезать",
             "Копировать имя",
             "Удалить из закладок",
+            "Пересчитать размер",
             "Переименовать…",
             "Удалить",
         ]
@@ -4993,6 +5008,7 @@ def test_context_menu_opens_a_directory(gtk_display, tmp_path: Path) -> None:
             "Вырезать",
             "Копировать имя",
             "Добавить в закладки",
+            "Пересчитать размер",
             "Переименовать…",
             "Удалить",
         ]
@@ -5156,6 +5172,7 @@ def test_a_selection_of_directories_bookmarks_all_of_them(
             "Вырезать",
             "Копировать имена",
             "Добавить в закладки",
+            "Пересчитать размеры",
             "Удалить",
         ]
         _by_class(tab._context_popover, "volna-menu-item")[3].emit("clicked")
@@ -5172,6 +5189,7 @@ def test_a_selection_of_directories_bookmarks_all_of_them(
             "Вырезать",
             "Копировать имена",
             "Удалить из закладок",
+            "Пересчитать размеры",
             "Удалить",
         ]
         _by_class(tab._context_popover, "volna-menu-item")[3].emit("clicked")
@@ -5204,6 +5222,7 @@ def test_a_partly_bookmarked_selection_adds_only_the_missing_directories(
             "Вырезать",
             "Копировать имена",
             "Добавить в закладки",
+            "Пересчитать размеры",
             "Удалить",
         ]
         _by_class(tab._context_popover, "volna-menu-item")[3].emit("clicked")
@@ -6088,6 +6107,99 @@ def test_settings_window_offers_startup_directory_choice(
         assert reopened is not None
         assert reopened._startup_directory is StartupDirectory.LAST
         assert reopened._startup_directory_select.current is StartupDirectory.LAST
+    finally:
+        _close(window)
+
+
+def test_settings_window_controls_folder_size_calculation(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.display import (
+        DEFAULT_FOLDER_SIZE_DEPTH,
+        FolderSizeDepth,
+        MemoryViewSettingsStore,
+    )
+
+    store = MemoryViewSettingsStore()
+    window = _main_window(tmp_path, settings_store=store)
+    try:
+        window.present()
+        _pump_seconds(0.1)
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+
+        settings = window._settings_window
+        assert settings is not None
+        settings._settings_tabs.set_visible_child_name("behavior")
+        _pump_seconds(0.05)
+
+        check = settings._folder_size_check
+        spin = settings._folder_size_depth_spin
+        assert settings._folder_size_depth_title.get_text() == "Глубина вложенности"
+        assert "приблизительн" not in settings._folder_size_hint.get_text()
+        assert "сортировке" in settings._folder_size_hint.get_text()
+        dependent = settings._folder_size_depth_title.get_parent()
+        assert dependent.has_css_class("volna-settings-dependent")
+        assert settings._folder_size_depth_spin.get_parent() is dependent
+        assert spin.get_value_as_int() == 3
+        assert spin.get_adjustment().get_lower() == 1
+        assert spin.get_adjustment().get_upper() == 5
+        assert not check.get_active()
+        assert not spin.get_sensitive()
+        assert "включ" in settings._folder_size_depth_hint.get_text()
+
+        check.set_active(True)
+        _pump_seconds(0.05)
+        assert window._folder_size_enabled is True
+        assert window._folder_size_depth is DEFAULT_FOLDER_SIZE_DEPTH
+        assert spin.get_sensitive()
+        assert store.load().folder_size_enabled is True
+
+        spin.set_value(5)
+        _pump_seconds(0.05)
+        assert window._folder_size_depth is FolderSizeDepth.FIVE
+        assert store.load().folder_size_depth is FolderSizeDepth.FIVE
+        tab = _ready_tab(window)
+        assert tab._folder_size_enabled is True
+        assert tab._folder_size_depth == 5
+
+        check.set_active(False)
+        _pump_seconds(0.05)
+        assert not window._folder_size_enabled
+        assert not spin.get_sensitive()
+        _pump_seconds(0.05)
+        assert store.load().folder_size_enabled is False
+
+        settings.close()
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.05)
+        reopened = window._settings_window
+        assert reopened is not None
+        assert not reopened._folder_size_check.get_active()
+        assert reopened._folder_size_depth_spin.get_value_as_int() == 5
+    finally:
+        _close(window)
+
+
+def test_folder_size_settings_reach_existing_and_new_tabs(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.display import FolderSizeDepth
+
+    window = _main_window(
+        tmp_path,
+        folder_size_enabled=True,
+        folder_size_depth=FolderSizeDepth.FIVE,
+    )
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        assert tab._folder_size_enabled is True
+        assert tab._folder_size_depth == 5
+
+        second = window._open_tab(tmp_path)
+        assert second._folder_size_enabled is True
+        assert second._folder_size_depth == 5
     finally:
         _close(window)
 

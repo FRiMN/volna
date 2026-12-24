@@ -25,6 +25,7 @@ from ..thumbnails import Thumbnailer  # noqa: E402
 from .item import ListingItem  # noqa: E402
 from .name_label import NameLabel  # noqa: E402
 from .preview import show as show_preview  # noqa: E402
+from .tooltip import install_tooltip, set_tooltip  # noqa: E402
 
 # Name budget for the column's natural width: 28 chars at the reference
 # content size keep the column within the design's 190..300 base px (GTK CSS
@@ -75,6 +76,7 @@ class ColumnRow(Gtk.Box):
         size = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
         size.set_hexpand(True)
         size.add_css_class("volna-col-meta")
+        install_tooltip(size)
         text.append(size)
 
         date = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
@@ -136,6 +138,7 @@ class ColumnRow(Gtk.Box):
 
         if self.volna_size.get_text() != entry.size_text:
             self.volna_size.set_text(entry.size_text)
+        set_tooltip(self.volna_size, entry.size_tooltip)
         if self.volna_date.get_text() != entry.date_text:
             self.volna_date.set_text(entry.date_text)
         self.volna_item = entry

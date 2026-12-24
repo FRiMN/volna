@@ -24,16 +24,19 @@ from .places import PlacesState
 from .settings import (
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
+    DEFAULT_FOLDER_SIZE_DEPTH,
     DEFAULT_LOW_SPACE_THRESHOLD,
     DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
     FileIcons,
     FolderIcons,
+    FolderSizeDepth,
     StartupDirectory,
     Theme,
     ViewSettings,
     file_icons_from_value,
     folder_icons_from_value,
+    folder_size_depth_from_value,
     low_space_threshold_from_value,
     startup_directory_from_value,
     theme_from_value,
@@ -107,6 +110,11 @@ class SettingsDocument:
     # The active tab's path at close time, used only when startup_directory is
     # LAST and the directory still exists. Stored as text; not a GIO location.
     last_directory: str | None = None
+    # Optional directory-size layer: off by default, with a bounded depth.
+    # Application-wide, like the startup choice: a preset must not start
+    # background walks. Both keys are additive and old files read as off/3.
+    folder_size_enabled: bool = False
+    folder_size_depth: FolderSizeDepth = DEFAULT_FOLDER_SIZE_DEPTH
     # The main window's size and screen position
     # (design/decisions/platform/window-geometry.md).
     window: WindowGeometry = field(default_factory=WindowGeometry)
@@ -129,11 +137,13 @@ class ViewSettingsStore(Protocol):
         startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
         last_directory: str | None = None,
         window: WindowGeometry | None = None,
+        folder_size_enabled: bool = False,
+        folder_size_depth: FolderSizeDepth = DEFAULT_FOLDER_SIZE_DEPTH,
     ) -> bool:
         """Persist the last view, the column widths, the panel layout, the
         theme, both icon modes, the device threshold, the hidden places,
-        the startup choice and the window geometry; ``False`` means the
-        caller stays in memory."""
+        the startup choice, the folder-size choice and the window geometry;
+        ``False`` means the caller stays in memory."""
         ...
 
 
@@ -155,6 +165,8 @@ class MemoryViewSettingsStore:
         startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
         last_directory: str | None = None,
         window: WindowGeometry | None = None,
+        folder_size_enabled: bool = False,
+        folder_size_depth: FolderSizeDepth = DEFAULT_FOLDER_SIZE_DEPTH,
     ) -> None:
         self._view = view
         self._columns = columns or ColumnWidths()
@@ -168,6 +180,8 @@ class MemoryViewSettingsStore:
         self._startup_directory = startup_directory
         self._last_directory = last_directory
         self._window = window if window is not None else WindowGeometry()
+        self._folder_size_enabled = folder_size_enabled
+        self._folder_size_depth = folder_size_depth
 
     def load(self) -> SettingsDocument:
         return SettingsDocument(
@@ -182,6 +196,8 @@ class MemoryViewSettingsStore:
             startup_directory=self._startup_directory,
             last_directory=self._last_directory,
             window=self._window,
+            folder_size_enabled=self._folder_size_enabled,
+            folder_size_depth=self._folder_size_depth,
             issues=self._issues,
         )
 
@@ -198,6 +214,8 @@ class MemoryViewSettingsStore:
         startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
         last_directory: str | None = None,
         window: WindowGeometry | None = None,
+        folder_size_enabled: bool = False,
+        folder_size_depth: FolderSizeDepth = DEFAULT_FOLDER_SIZE_DEPTH,
     ) -> bool:
         self._view = view
         self._columns = columns
@@ -210,6 +228,8 @@ class MemoryViewSettingsStore:
         self._startup_directory = startup_directory
         self._last_directory = last_directory
         self._window = window if window is not None else WindowGeometry()
+        self._folder_size_enabled = folder_size_enabled
+        self._folder_size_depth = folder_size_depth
         return True
 
 
@@ -267,6 +287,8 @@ class JsonViewSettingsStore:
         startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
         last_directory: str | None = None,
         window: WindowGeometry | None = None,
+        folder_size_enabled: bool = False,
+        folder_size_depth: FolderSizeDepth = DEFAULT_FOLDER_SIZE_DEPTH,
     ) -> bool:
         if self._read_only:
             _LOG.warning("settings are read-only: %s", self._paths.file)
@@ -284,6 +306,8 @@ class JsonViewSettingsStore:
             startup_directory,
             last_directory,
             window if window is not None else WindowGeometry(),
+            folder_size_enabled,
+            folder_size_depth,
         )
         if payload == self._last_payload:
             return True
@@ -338,6 +362,8 @@ class JsonViewSettingsStore:
         last_directory = raw.get("last_directory")
         if not isinstance(last_directory, str):
             last_directory = None
+        folder_size_enabled = raw.get("folder_size_enabled") is True
+        folder_size_depth = folder_size_depth_from_value(raw.get("folder_size_depth"))
         window = WindowGeometry.from_mapping(raw.get("window"))
         view_raw = raw.get("view")
         if not isinstance(view_raw, Mapping):
@@ -351,6 +377,8 @@ class JsonViewSettingsStore:
                 low_space_gib=low_space_gib,
                 startup_directory=startup_directory,
                 last_directory=last_directory,
+                folder_size_enabled=folder_size_enabled,
+                folder_size_depth=folder_size_depth,
                 window=window,
             )
 
@@ -365,6 +393,8 @@ class JsonViewSettingsStore:
             low_space_gib=low_space_gib,
             startup_directory=startup_directory,
             last_directory=last_directory,
+            folder_size_enabled=folder_size_enabled,
+            folder_size_depth=folder_size_depth,
             window=window,
         )
 
@@ -402,6 +432,8 @@ def _encode(
     startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
     last_directory: str | None = None,
     window: WindowGeometry | None = None,
+    folder_size_enabled: bool = False,
+    folder_size_depth: FolderSizeDepth = DEFAULT_FOLDER_SIZE_DEPTH,
 ) -> str:
     if last_directory is not None:
         try:
@@ -427,6 +459,8 @@ def _encode(
         "places": places.to_mapping(),
         "startup_directory": startup_directory.value,
         "last_directory": last_directory,
+        "folder_size_enabled": folder_size_enabled,
+        "folder_size_depth": int(folder_size_depth),
         "window": (window if window is not None else WindowGeometry()).to_mapping(),
     }
 

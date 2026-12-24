@@ -53,6 +53,7 @@ from .display import (  # noqa: E402
     DEFAULT_CAPABILITIES,
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
+    DEFAULT_FOLDER_SIZE_DEPTH,
     DEFAULT_LOW_SPACE_THRESHOLD,
     DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
@@ -61,6 +62,7 @@ from .display import (  # noqa: E402
     FolderIcons,
     FolderPresetBook,
     FolderPresetsStore,
+    FolderSizeDepth,
     MemoryFolderPresetsStore,
     MemoryPresetStore,
     PanelState,
@@ -82,6 +84,7 @@ from .files.delete import (  # noqa: E402
 from .files.rename import rename_target  # noqa: E402
 from .filter_bar import FilterBar  # noqa: E402
 from .filtering import FilterQuery  # noqa: E402
+from .folder_size_cache import FolderSizeCache  # noqa: E402
 from .glyph import icon  # noqa: E402
 from .group_outline import GroupOutline  # noqa: E402
 from .journal import Journal, Level, MemoryJournalStore  # noqa: E402
@@ -203,6 +206,8 @@ class WindowSnapshot:
     file_icons: FileIcons = DEFAULT_FILE_ICONS
     folder_icons: FolderIcons = DEFAULT_FOLDER_ICONS
     low_space_gib: int = DEFAULT_LOW_SPACE_THRESHOLD.value
+    folder_size_enabled: bool = False
+    folder_size_depth: FolderSizeDepth = DEFAULT_FOLDER_SIZE_DEPTH
     startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY
     # The main window's remembered size and screen position (platform/window-geometry).
     window: WindowGeometry = field(default_factory=WindowGeometry)
@@ -298,6 +303,11 @@ class MainWindow(Gtk.ApplicationWindow):
         # the listing's landmark (design/decisions/view/folder-icons.md).
         self._folder_icons = snapshot.folder_icons
         self._low_space_gib = snapshot.low_space_gib
+        # Directory sizes are application-wide and off by default: the
+        # settings window toggles the background layer and its bounded depth
+        # (design/decisions/core/folder-size-settings.md).
+        self._folder_size_enabled = snapshot.folder_size_enabled
+        self._folder_size_depth = snapshot.folder_size_depth
         # «Папка при запуске» is application-wide: the settings window flips
         # it and the choice is persisted with the window state
         # (product/startup-directory.md).
@@ -315,6 +325,10 @@ class MainWindow(Gtk.ApplicationWindow):
         # One generator for the whole application: every tab and both views
         # share its queue and its cached previews (R-COMPOSE).
         self._thumbnails = services.thumbnails
+        # Session-only cache of measured folder sizes: shared by every tab of
+        # this window and dropped when the window closes
+        # (design/decisions/core/folder-size-cache.md).
+        self._folder_size_cache = FolderSizeCache()
         self._closing = False
         self._paste_action: Gio.SimpleAction | None = None
         self._journal = services.journal or Journal(MemoryJournalStore())
@@ -508,6 +522,10 @@ class MainWindow(Gtk.ApplicationWindow):
                 on_folder_icons_change=self._apply_folder_icons,
                 low_space_gib=self._low_space_gib,
                 on_low_space_change=self._apply_low_space,
+                folder_size_enabled=self._folder_size_enabled,
+                on_folder_size_enabled_change=self._apply_folder_size_enabled,
+                folder_size_depth=self._folder_size_depth,
+                on_folder_size_depth_change=self._apply_folder_size_depth,
                 startup_directory=self._startup_directory,
                 on_startup_directory_change=self._apply_startup_directory,
                 places=self._places,
@@ -524,6 +542,8 @@ class MainWindow(Gtk.ApplicationWindow):
                 self._folder_icons,
                 self._places_state,
                 low_space_gib=self._low_space_gib,
+                folder_size_enabled=self._folder_size_enabled,
+                folder_size_depth=self._folder_size_depth,
                 startup_directory=self._startup_directory,
             )
             self._settings_window.sync_folders(self._folder_rule_rows())
@@ -575,6 +595,35 @@ class MainWindow(Gtk.ApplicationWindow):
         self._left.set_low_space(gib)
         if self._active_tab is not None:
             self._save_settings()
+
+    def _apply_folder_size_enabled(self, enabled: bool) -> None:
+        """Start or stop the background folder-size layer and persist it."""
+        if enabled == self._folder_size_enabled:
+            return
+
+        self._folder_size_enabled = enabled
+        _LOG.info("folder sizes: %s", "on" if enabled else "off")
+        self._broadcast_folder_size_settings()
+        if self._active_tab is not None:
+            self._save_settings()
+
+    def _apply_folder_size_depth(self, depth: FolderSizeDepth) -> None:
+        """Change the walk's depth and restart the sizing layer for every tab."""
+        if depth == self._folder_size_depth:
+            return
+
+        self._folder_size_depth = depth
+        _LOG.info("folder-size depth: %s", int(depth))
+        self._broadcast_folder_size_settings()
+        if self._active_tab is not None:
+            self._save_settings()
+
+    def _broadcast_folder_size_settings(self) -> None:
+        for tab in self._tabs:
+            tab.apply_folder_size_settings(
+                enabled=self._folder_size_enabled,
+                depth=int(self._folder_size_depth),
+            )
 
     def _apply_startup_directory(self, mode: StartupDirectory) -> None:
         """Remember the startup choice and persist it immediately."""
@@ -1406,6 +1455,9 @@ class MainWindow(Gtk.ApplicationWindow):
             thumbnails=self._thumbnails,
             file_icons=self._file_icons,
             folder_icons=self._folder_icons,
+            folder_size_cache=self._folder_size_cache,
+            folder_size_enabled=self._folder_size_enabled,
+            folder_size_depth=int(self._folder_size_depth),
             watcher_factory=self._watch_factory,
             on_watch_error=self._record_watch_error,
         )
@@ -1592,7 +1644,10 @@ class MainWindow(Gtk.ApplicationWindow):
         """
         tab = self._active_tab
         entries = tuple(tab.selected_entries()) if tab is not None else ()
-        self._selection_panel.update(entries)
+        self._selection_panel.update(
+            entries,
+            folder_size_enabled=(tab.folder_size_enabled if tab is not None else False),
+        )
         self._bottom.update_selection(len(entries))
 
     def _sync_filter_controls(self, tab: DirectoryTab) -> None:
@@ -1708,6 +1763,8 @@ class MainWindow(Gtk.ApplicationWindow):
             self._startup_directory,
             self._last_directory,
             window=self._window_geometry,
+            folder_size_enabled=self._folder_size_enabled,
+            folder_size_depth=self._folder_size_depth,
         ):
             _LOG.warning("cannot save the window state; the session keeps it")
             self._journal.record(

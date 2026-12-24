@@ -24,10 +24,15 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gdk, Gio, Gtk  # noqa: E402
 
-from .core import Entry, SortKey, counters_of, sort_entries  # noqa: E402
+from .core import Counters, Entry, SortKey, counters_of, sort_entries  # noqa: E402
 from .glyph import adapt_icon, icon, texture  # noqa: E402
 from .size import px  # noqa: E402
-from .views.format import format_counters, format_date, format_size  # noqa: E402
+from .views.format import (  # noqa: E402
+    format_counters,
+    format_date,
+    format_folder_size,
+    format_size,
+)
 from .views.item import ListingItem  # noqa: E402
 from .widgets import dismiss_on_outside_click, hbox, label, vbox  # noqa: E402
 
@@ -287,6 +292,7 @@ class SelectionPanel:
     def __init__(self, *, on_remove: Callable[[str], None] | None = None) -> None:
         self._on_remove = on_remove or (lambda _path: None)
         self._entries: tuple[Entry, ...] = ()
+        self._folder_size_enabled = False
         self._key = SortKey.NAME
         self._reverse = False
 
@@ -355,17 +361,39 @@ class SelectionPanel:
             if item is not None
         )
 
-    def update(self, entries: Sequence[Entry]) -> None:
+    def update(
+        self,
+        entries: Sequence[Entry],
+        *,
+        folder_size_enabled: bool = False,
+    ) -> None:
         """Show ``entries`` in the panel's own order, from two of them."""
         self._entries = tuple(entries)
+        self._folder_size_enabled = folder_size_enabled
         self._update_summary()
         shown = len(self._entries) >= LIST_FROM
         self._content.set_visible_child_name("list" if shown else "empty")
         self._rebuild()
 
     def _update_summary(self) -> None:
-        """Folders, files and the files' total size, as the listing counts them."""
-        self._summary.set_text(format_counters(counters_of(self._entries)))
+        """Count folders/files; add measured folder sizes when the layer is on."""
+        counters = counters_of(self._entries)
+        if not self._folder_size_enabled:
+            self._summary.set_text(format_counters(counters))
+            return
+
+        total = counters.total_size
+        approximate = False
+        for entry in self._entries:
+            if not entry.is_dir:
+                continue
+            if entry.folder_size is None or entry.folder_size_approximate:
+                approximate = True
+            if entry.folder_size is not None:
+                total += entry.folder_size
+
+        summary = Counters(counters.folders, counters.files, total)
+        self._summary.set_text(format_counters(summary, approximate=approximate))
 
     def _rebuild(self) -> None:
         if len(self._entries) < LIST_FROM:
@@ -374,11 +402,13 @@ class SelectionPanel:
             return
 
         # A flat list of the selected objects: folders are not hoisted, the
-        # chosen key decides where they land. A folder shows no size, so the
-        # st_size of its inode must not decide its place among the files: it
-        # sorts with the valueless rows, last in either direction.
+        # chosen key decides where they land. A folder with no measured
+        # content size has no display value, so its inode size must not decide
+        # its place; a measured folder sorts by that value like a file.
         ordered = [
-            replace(entry, size=None) if entry.is_dir else entry
+            replace(entry, size=None, folder_size=None)
+            if entry.is_dir and entry.folder_size is None
+            else entry
             for entry in self._entries
         ]
         sort_entries(ordered, key=self._key, reverse=self._reverse, folders_first=False)
@@ -463,10 +493,22 @@ class SelectionPanel:
 
 def _row_item(entry: Entry) -> ListingItem:
     """One selected object as a row: the same format the listing uses."""
+    if entry.is_dir:
+        size_text = (
+            "—"
+            if entry.folder_size is None
+            else format_folder_size(
+                entry.folder_size,
+                approximate=entry.folder_size_approximate,
+            )
+        )
+    else:
+        size_text = format_size(entry.size)
+
     return ListingItem(
         entry.name,
         entry.path,
-        "—" if entry.is_dir else format_size(entry.size),
+        size_text,
         format_date(entry.mtime),
         entry.is_dir,
         entry.is_executable,

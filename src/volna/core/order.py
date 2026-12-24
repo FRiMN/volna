@@ -50,7 +50,7 @@ def _folder_rank(entry: Entry) -> int:
 
 def _present_value(entry: Entry, key: SortKey) -> tuple[bool, float]:
     if key is SortKey.SIZE:
-        size = entry.size
+        size = entry.measured_size
         if size is None or size <= 0:
             return False, 0.0
         return True, float(size)

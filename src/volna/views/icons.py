@@ -36,6 +36,7 @@ from .group_header import GroupHeader  # noqa: E402
 from .item import ListingItem  # noqa: E402
 from .name_label import NameLabel  # noqa: E402
 from .preview import show as show_preview  # noqa: E402
+from .tooltip import install_tooltip, set_tooltip  # noqa: E402
 
 # ``GtkGridView:max-columns`` is both a layout cap and the multiplier of its
 # row pool (``30 * cap + 2 * cap + 1``). The flat grid therefore keeps the cap
@@ -957,6 +958,7 @@ def _make_tile(icon_size: int) -> Gtk.Box:
 
     size = Gtk.Label(xalign=0.5, ellipsize=Pango.EllipsizeMode.END)
     size.add_css_class("volna-icons-meta")
+    install_tooltip(size)
     tile.append(size)
 
     date = Gtk.Label(xalign=0.5, ellipsize=Pango.EllipsizeMode.END)
@@ -979,6 +981,7 @@ def _fill_tile(
     name.set_lines(4 if full_names else 2)
     name.set_name(entry.name)
     size.set_text(entry.size_text)
+    set_tooltip(size, entry.size_tooltip)
     date.set_text(entry.date_text)
 
 

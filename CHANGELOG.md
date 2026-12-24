@@ -5,6 +5,32 @@ All notable changes to Volna. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). User-facing release notes
 are written separately (see RELEASING.md §4).
 
+## [0.2.0-rc.1] — 2026-12-25
+
+### Added
+
+- **core:** Show background folder sizes in listings
+- **core:** Cache folder sizes for the session
+- **core:** Make folder sizes optional and sortable
+- **settings:** Use numeric spinner for folder-size depth
+- **settings:** Group folder-size depth with its switch
+- **selection:** Show measured folder sizes
+- **selection:** Include folder sizes in header total
+- **theme:** Add Terracotta, Loft and Indigo palettes
+- **window:** Show active tab path in window title
+- **window:** Use the friendly trash name in the window title
+- **i18n:** Localize the interface with gettext
+- **settings:** Add interface language selector
+
+### Changed
+
+- **i18n:** Make English the source string language
+
+### Fixed
+
+- **files:** Open the listing context menu only on selection
+- **files:** Select the right-click target before the menu
+
 ## [0.1.0-rc.1] — 2026-12-20
 
 ### Added

@@ -1,0 +1,66 @@
+/* Terracotta — own palette for «Волна», chosen by the owner on 2026-12-24
+   from the terracotta interior reference. Warm plaster, classic clay, linen
+   states and a deep espresso ink.
+   Values are the roles of theme.css; no external source, no artwork. */
+
+/* Surfaces */
+@define-color volna_bg_canvas #F6EFE4;
+@define-color volna_bg_chrome #EFE4D3;
+@define-color volna_bg_inset #E7D9C4;
+@define-color volna_bg_field #FDFAF3;
+
+/* States */
+@define-color volna_hover #E8DAC4;
+@define-color volna_hover_strong #B7A48D;
+@define-color volna_hover_subtle #F0E6D7;
+@define-color volna_hover_inset #E0D2BD;
+@define-color volna_tab_hover #E3D3BD;
+@define-color volna_selected #D8BF9F;
+@define-color volna_selected_soft #EBDCC7;
+
+/* Lines */
+@define-color volna_line #DCCDB8;
+@define-color volna_line_gap #E6D8C4;
+@define-color volna_line_hover #B9A58C;
+
+/* Text and icons */
+@define-color volna_text_primary #2B2119;
+@define-color volna_text_secondary #6A5A4C;
+@define-color volna_text_muted #8C7B69;
+@define-color volna_text_on_accent #FFFFFF;
+@define-color volna_icon_primary #4A3B2F;
+@define-color volna_control_border #A89782;
+
+/* Accents and semantics */
+@define-color volna_accent #B5532F;
+@define-color volna_accent_hover #9F4727;
+@define-color volna_accent_soft #F0D7C5;
+@define-color volna_accent_text_hover #8F3F23;
+@define-color volna_error #A83E32;
+@define-color volna_warning_text #8A5C00;
+@define-color volna_success #3F7A45;
+
+/* Bars and scrollbars */
+@define-color volna_bar_track #E3D4BE;
+@define-color volna_scrollbar #C2B19C;
+@define-color volna_scrollbar_hover #A8957D;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #EFE4D3;
+@define-color volna_bg_toolbar_field #FDFAF3;
+@define-color volna_bg_toolbar_invalid #F3DAD2;
+@define-color volna_toolbar_text #2B2119;
+@define-color volna_toolbar_icon #4A3B2F;
+@define-color volna_toolbar_hover #E8DAC4;
+@define-color volna_toolbar_line #DCCDB8;
+
+/* Neutral glyphs ship as #ced0d6 ink; this brings that ink down to
+   the palette's icon token. The saturated folder keeps its colours. */
+image.volna-icon-on-light {
+  filter: brightness(0.36);
+}
+
+/* On the red close-button hover the ink filter must give way to white. */
+.volna-win-close:hover image {
+  filter: brightness(0) invert(1);
+}

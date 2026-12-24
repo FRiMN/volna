@@ -18,6 +18,16 @@ _TOKEN_DEF = re.compile(r"@define-color\s+(volna_[a-z0-9_]+)")
 _TOKEN_REF = re.compile(r"@(volna_[a-z0-9_]+)")
 _COLOUR_DEF = re.compile(r"@define-color\s+(volna_[a-z0-9_]+)\s+#([0-9a-fA-F]{6});")
 
+# A palette without a source is one we wrote ourselves. Any other unattributed
+# palette has lost its attribution, which the settings window must show.
+_OWN_THEME_IDS = {
+    "dark",
+    "light",
+    "terracotta",
+    "terracotta-loft",
+    "terracotta-indigo",
+}
+
 
 def _palette_path(theme: Theme) -> Path:
     return SRC / "themes" / f"{theme.id}.css"
@@ -98,7 +108,7 @@ def test_borrowed_palettes_carry_their_source() -> None:
     """Attribution is part of the palette: the settings window links it."""
     for theme in THEMES:
         if theme.source is None:
-            assert theme.id in ("dark", "light"), theme.id
+            assert theme.id in _OWN_THEME_IDS, theme.id
             continue
 
         source = theme.source

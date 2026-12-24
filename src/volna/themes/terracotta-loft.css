@@ -1,0 +1,54 @@
+/* Terracotta Loft — own dark palette for «Волна», the counterpart of
+   Terracotta. Charcoal brick and rusted clay, with cream ink and black metal.
+   Values are the roles of theme.css; no external source, no artwork. */
+
+/* Surfaces */
+@define-color volna_bg_canvas #1E1B19;
+@define-color volna_bg_chrome #26221F;
+@define-color volna_bg_inset #2C2622;
+@define-color volna_bg_field #221E1B;
+
+/* States */
+@define-color volna_hover #332C27;
+@define-color volna_hover_strong #4A3F37;
+@define-color volna_hover_subtle #2E2824;
+@define-color volna_hover_inset #2A2420;
+@define-color volna_tab_hover #2D2622;
+@define-color volna_selected #43352C;
+@define-color volna_selected_soft #362B24;
+
+/* Lines */
+@define-color volna_line #3A322C;
+@define-color volna_line_gap #1E1B19;
+@define-color volna_line_hover #554940;
+
+/* Text and icons */
+@define-color volna_text_primary #E9DFD1;
+@define-color volna_text_secondary #A69685;
+@define-color volna_text_muted #7C7064;
+@define-color volna_text_on_accent #1C130E;
+@define-color volna_icon_primary #C9BCAC;
+@define-color volna_control_border #7A6C5E;
+
+/* Accents and semantics */
+@define-color volna_accent #D4703F;
+@define-color volna_accent_hover #BE5E32;
+@define-color volna_accent_soft #3B2A21;
+@define-color volna_accent_text_hover #E89065;
+@define-color volna_error #E06A5A;
+@define-color volna_warning_text #E8B25C;
+@define-color volna_success #7FAE6F;
+
+/* Bars and scrollbars */
+@define-color volna_bar_track #3D342D;
+@define-color volna_scrollbar #5F544A;
+@define-color volna_scrollbar_hover #7A6C5E;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #26221F;
+@define-color volna_bg_toolbar_field #2C2622;
+@define-color volna_bg_toolbar_invalid #3D2B2A;
+@define-color volna_toolbar_text #E9DFD1;
+@define-color volna_toolbar_icon #C9BCAC;
+@define-color volna_toolbar_hover #332C27;
+@define-color volna_toolbar_line #3A322C;

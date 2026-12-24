@@ -8,6 +8,7 @@ from volna.naming import (
     location_label,
     tab_icon,
     tab_title,
+    window_title,
 )
 from volna.trash import TRASH_LOCATION, TRASH_URI
 
@@ -45,6 +46,20 @@ def test_virtual_trash_is_named_and_glyphed() -> None:
 def test_location_label_uses_the_full_trash_uri() -> None:
     assert location_label(TRASH_LOCATION) == TRASH_URI
     assert location_label(Path("/tmp")) == "/tmp"
+
+
+def test_window_title_is_the_full_location_plus_the_app_name() -> None:
+    # The window title carries the full path, not the friendly tab name:
+    # the task switcher must tell two «Волна» windows apart (issue #148).
+    assert window_title(Path("/home/user/Downloads")) == "/home/user/Downloads — Волна"
+    assert window_title(Path.home()) == f"{Path.home()} — Волна"
+    assert window_title(Path("/")) == "/ — Волна"
+    assert window_title(TRASH_LOCATION) == f"{TRASH_URI} — Волна"
+
+
+def test_window_title_keeps_spaces_and_unicode_intact() -> None:
+    path = Path("/tmp/пробелы и ＝uniкод")
+    assert window_title(path) == f"{path} — Волна"
 
 
 def test_filesystem_root_is_named_by_its_path() -> None:

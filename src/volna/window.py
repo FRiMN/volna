@@ -92,6 +92,7 @@ from .journal_panel import JournalPanel  # noqa: E402
 from .launch import Launcher, LaunchKind  # noqa: E402
 from .launch import activate as launch_entry  # noqa: E402
 from .left_panel import LeftPanel  # noqa: E402
+from .naming import window_title  # noqa: E402
 from .operations import OperationBook  # noqa: E402
 from .operations.panel import OperationsPanel  # noqa: E402
 from .path_bar import PathBar  # noqa: E402
@@ -258,7 +259,7 @@ class MainWindow(Gtk.ApplicationWindow):
         application: Gtk.Application | None = None,
     ) -> None:
         super().__init__(application=application)
-        self.set_title("Волна")
+        self.set_title(window_title(Path.home()))
         self.set_decorated(False)
         self._window_geometry = snapshot.window.normalized()
         self.set_default_size(
@@ -1038,6 +1039,7 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         self._remember_directory(tab)
         self._path.show_location(tab.location_label)
+        self.set_title(window_title(tab.path))
         self._refresh_tab_widget(tab)
         self._sync_filter_controls(tab)
         self._bookmarks.refresh()
@@ -1498,6 +1500,10 @@ class MainWindow(Gtk.ApplicationWindow):
         tab.set_active(True)
         self._bookmarks.refresh()
         self._path.show_location(tab.location_label)
+        # The window title follows the active tab (issue #148): the task
+        # switcher reads it, and two «Волна» windows are only tellable apart
+        # by the path they show.
+        self.set_title(window_title(tab.path))
         self._tab_bar.set_active(tab)
         tab.ensure_loaded()
         self._sync_filter_controls(tab)

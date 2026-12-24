@@ -233,9 +233,11 @@ def _main_window(
     places_state=None,
     watch_factory=None,
     settings=None,
+    language=None,
 ):
     from volna.display import (
         DEFAULT_FOLDER_SIZE_DEPTH,
+        DEFAULT_INTERFACE_LANGUAGE,
         MemoryViewSettingsStore,
         PanelState,
         ViewSettings,
@@ -261,6 +263,7 @@ def _main_window(
                 if folder_size_depth is not None
                 else DEFAULT_FOLDER_SIZE_DEPTH
             ),
+            language=(DEFAULT_INTERFACE_LANGUAGE if language is None else language),
             issues=tuple(startup_issues),
             places=places,
             places_state=places_state or PlacesState(),
@@ -3567,6 +3570,53 @@ def _gear_button(window: object) -> object:
         if widget.get_has_tooltip() and widget.get_tooltip_text() == "Настройки":
             return widget
     raise AssertionError("the settings gear button is missing")
+
+
+def test_language_setting_is_saved_and_asks_for_restart(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.display import InterfaceLanguage, MemoryViewSettingsStore
+
+    store = MemoryViewSettingsStore()
+    window = _main_window(tmp_path, settings_store=store)
+    try:
+        window.present()
+        _pump_seconds(0.1)
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+
+        settings = window._settings_window
+        assert settings is not None
+        select = settings._language_select
+        assert select.current is InterfaceLanguage.SYSTEM
+        assert select.value.get_text() == "Системный"
+        assert select.hint.get_text() == "Следовать языку системной локали."
+        assert [
+            label.get_text()
+            for label in _by_class(select.list, "volna-select-item-name")
+        ] == ["Системный", "Русский", "English"]
+        assert "Новый язык применяется после перезапуска." in [
+            label.get_text() for label in _by_class(settings, "volna-settings-hint")
+        ]
+
+        row = next(
+            row for row, mode in select.rows.items() if mode is InterfaceLanguage.RU
+        )
+        select.list.emit("row-activated", row)
+        _pump_seconds(0.05)
+
+        assert store.load().language is InterfaceLanguage.RU
+        assert window._language is InterfaceLanguage.RU
+        assert _status_text(window) == "Язык интерфейса изменится после перезапуска."
+
+        settings.close()
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.05)
+        reopened = window._settings_window
+        assert reopened is not None
+        assert reopened._language_select.current is InterfaceLanguage.RU
+    finally:
+        _close(window)
 
 
 def test_a_main_popup_dismisses_the_settings_window(

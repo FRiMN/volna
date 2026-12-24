@@ -56,6 +56,7 @@ from .display import (  # noqa: E402
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
     DEFAULT_FOLDER_SIZE_DEPTH,
+    DEFAULT_INTERFACE_LANGUAGE,
     DEFAULT_LOW_SPACE_THRESHOLD,
     DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
@@ -65,6 +66,7 @@ from .display import (  # noqa: E402
     FolderPresetBook,
     FolderPresetsStore,
     FolderSizeDepth,
+    InterfaceLanguage,
     MemoryFolderPresetsStore,
     MemoryPresetStore,
     PanelState,
@@ -214,6 +216,7 @@ class WindowSnapshot:
     folder_size_enabled: bool = False
     folder_size_depth: FolderSizeDepth = DEFAULT_FOLDER_SIZE_DEPTH
     startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY
+    language: InterfaceLanguage = DEFAULT_INTERFACE_LANGUAGE
     # The main window's remembered size and screen position (platform/window-geometry).
     window: WindowGeometry = field(default_factory=WindowGeometry)
     issues: tuple[str, ...] = ()
@@ -317,6 +320,10 @@ class MainWindow(Gtk.ApplicationWindow):
         # it and the choice is persisted with the window state
         # (product/startup-directory.md).
         self._startup_directory = snapshot.startup_directory
+        # «Язык интерфейса» is application-wide and saved immediately; it
+        # takes effect on the next launch because the UI is built in one
+        # language.
+        self._language = snapshot.language
         # «Последняя папка» remembers the last real directory; the virtual
         # trash is not one, so closing there keeps the previous path instead of
         # erasing it (product/startup-directory.md).
@@ -533,6 +540,8 @@ class MainWindow(Gtk.ApplicationWindow):
                 on_folder_size_depth_change=self._apply_folder_size_depth,
                 startup_directory=self._startup_directory,
                 on_startup_directory_change=self._apply_startup_directory,
+                language=self._language,
+                on_language_change=self._apply_language,
                 places=self._places,
                 places_state=self._places_state,
                 on_place_change=self._apply_place_visibility,
@@ -550,6 +559,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 folder_size_enabled=self._folder_size_enabled,
                 folder_size_depth=self._folder_size_depth,
                 startup_directory=self._startup_directory,
+                language=self._language,
             )
             self._settings_window.sync_folders(self._folder_rule_rows())
         self._settings_window.open()
@@ -639,6 +649,17 @@ class MainWindow(Gtk.ApplicationWindow):
         _LOG.info("startup directory: %s", mode.value)
         if self._active_tab is not None:
             self._save_settings()
+
+    def _apply_language(self, language: InterfaceLanguage) -> None:
+        """Remember the interface language; it takes effect after restart."""
+        if language == self._language:
+            return
+
+        self._language = language
+        _LOG.info("interface language: %s", language.value)
+        if self._active_tab is not None:
+            self._save_settings()
+        self._show_status_note(_("The interface language will change after restart."))
 
     def _apply_place_visibility(self, place_id: str, visible: bool) -> None:
         """Show or hide one «Места» row and persist the choice immediately."""
@@ -1779,6 +1800,7 @@ class MainWindow(Gtk.ApplicationWindow):
             window=self._window_geometry,
             folder_size_enabled=self._folder_size_enabled,
             folder_size_depth=self._folder_size_depth,
+            language=self._language,
         ):
             _LOG.warning("cannot save the window state; the session keeps it")
             self._journal.record(

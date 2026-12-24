@@ -12,16 +12,22 @@ The contract lives in ``design/decisions/product/localization.md``.
 from __future__ import annotations
 
 import gettext as _gettext
+import json
 import os
 import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from .paths import SettingsPaths
+from .smallfile import read_small_text
+
 DOMAIN = "volna"
 SUPPORTED_LANGUAGES = ("ru", "en")
+SYSTEM_LANGUAGE = "system"
 FALLBACK_LANGUAGE = "en"
 
 _C_LOCALES = frozenset({"C", "POSIX"})
+_MAX_SETTINGS_BYTES = 1 << 20
 
 
 def _normalize(tag: str) -> str:
@@ -34,14 +40,22 @@ def _is_c_locale(locale: str) -> bool:
     return locale in _C_LOCALES or locale.split(".", 1)[0] in _C_LOCALES
 
 
-def select_language(environ: Mapping[str, str]) -> str:
+def select_language(
+    environ: Mapping[str, str],
+    preference: str = SYSTEM_LANGUAGE,
+) -> str:
     """The supported language code for ``environ``.
 
-    The effective locale comes from ``LC_ALL``, ``LC_MESSAGES`` or ``LANG``
-    (first non-empty); a C/POSIX locale keeps the English fallback. Otherwise
-    ``LANGUAGE`` is a colon-separated preference list, then the locale itself.
-    The first supported candidate wins; nothing supported gives the fallback.
+    An explicit ``ru``/``en`` preference wins. ``system`` (or anything else)
+    follows the process environment: the effective locale comes from
+    ``LC_ALL``, ``LC_MESSAGES`` or ``LANG`` (first non-empty); a C/POSIX locale
+    keeps the English fallback. Otherwise ``LANGUAGE`` is a colon-separated
+    preference list, then the locale itself. The first supported candidate
+    wins; nothing supported gives the fallback.
     """
+    if preference in SUPPORTED_LANGUAGES:
+        return preference
+
     locale = next(
         (
             environ[name]
@@ -106,12 +120,16 @@ _translation: _gettext.NullTranslations = _gettext.NullTranslations()
 _language = FALLBACK_LANGUAGE
 
 
-def setup(environ: Mapping[str, str] | None = None) -> str:
+def setup(
+    environ: Mapping[str, str] | None = None,
+    *,
+    preference: str = SYSTEM_LANGUAGE,
+) -> str:
     """Select and load the interface language; returns the chosen code."""
     global _translation, _language
 
     env = os.environ if environ is None else environ
-    chosen = select_language(env)
+    chosen = select_language(env, preference)
     candidates = [chosen]
     if chosen != FALLBACK_LANGUAGE:
         candidates.append(FALLBACK_LANGUAGE)
@@ -125,6 +143,33 @@ def setup(environ: Mapping[str, str] | None = None) -> str:
     _language = chosen
     _translation = _gettext.NullTranslations()
     return _language
+
+
+def configure_from_settings(environ: Mapping[str, str] | None = None) -> str:
+    """Load the saved language preference before the UI modules are imported.
+
+    The settings file is user data: a missing, unreadable or malformed file
+    falls back to the system preference, never to an exception (R-DEGRADE).
+    """
+    env = os.environ if environ is None else environ
+    preference = SYSTEM_LANGUAGE
+    paths = SettingsPaths.default(env)
+    if paths is not None:
+        text, problem = read_small_text(paths.file, _MAX_SETTINGS_BYTES)
+        if problem is None and text is not None:
+            try:
+                raw = json.loads(text)
+            except (ValueError, UnicodeDecodeError):
+                raw = None
+            if isinstance(raw, Mapping):
+                value = raw.get("language")
+                if isinstance(value, str) and value in (
+                    SYSTEM_LANGUAGE,
+                    *SUPPORTED_LANGUAGES,
+                ):
+                    preference = value
+
+    return setup(env, preference=preference)
 
 
 def language() -> str:

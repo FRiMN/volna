@@ -31,14 +31,17 @@ from .display import (  # noqa: E402
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
     DEFAULT_FOLDER_SIZE_DEPTH,
+    DEFAULT_INTERFACE_LANGUAGE,
     DEFAULT_LOW_SPACE_THRESHOLD,
     DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
+    INTERFACE_LANGUAGES,
     LOW_SPACE_THRESHOLDS,
     THEMES,
     FileIcons,
     FolderIcons,
     FolderSizeDepth,
+    InterfaceLanguage,
     LowSpaceThreshold,
     PlacesState,
     StartupDirectory,
@@ -218,6 +221,8 @@ class SettingsWindow(Gtk.Window):
         on_folder_size_depth_change: Callable[[FolderSizeDepth], None] | None = None,
         startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY,
         on_startup_directory_change: Callable[[StartupDirectory], None] | None = None,
+        language: InterfaceLanguage = DEFAULT_INTERFACE_LANGUAGE,
+        on_language_change: Callable[[InterfaceLanguage], None] | None = None,
         places: Sequence[Place] = (),
         places_state: PlacesState | None = None,
         on_place_change: Callable[[str, bool], None] | None = None,
@@ -256,6 +261,8 @@ class SettingsWindow(Gtk.Window):
         self._syncing_folder_size = False
         self._startup_directory = startup_directory
         self._on_startup_directory_change = on_startup_directory_change
+        self._language = language
+        self._on_language_change = on_language_change
         self._places = tuple(places)
         self._places_state = places_state if places_state is not None else PlacesState()
         self._on_place_change = on_place_change
@@ -294,6 +301,7 @@ class SettingsWindow(Gtk.Window):
         )
         self._settings_tabs.add_titled(
             self._page(
+                self._language_section(),
                 self._folder_size_section(),
                 self._startup_directory_section(),
             ),
@@ -513,6 +521,25 @@ class SettingsWindow(Gtk.Window):
             on_change=self._startup_directory_chosen,
         )
         section.append(self._startup_directory_select.widget)
+        return section
+
+    def _language_section(self) -> Gtk.Widget:
+        """«Язык интерфейса»: the system locale or an explicit language."""
+        section = self._section(_("Interface language"))
+        self._language_select = _LabeledSelect(
+            title=_("Interface language"),
+            items=INTERFACE_LANGUAGES,
+            current=self._language,
+            marker="volna-language-select",
+            on_change=self._language_chosen,
+        )
+        section.append(self._language_select.widget)
+
+        restart_hint = Gtk.Label(label=_("The new language applies after restart."))
+        restart_hint.set_halign(Gtk.Align.START)
+        restart_hint.set_wrap(True)
+        restart_hint.add_css_class("volna-settings-hint")
+        section.append(restart_hint)
         return section
 
     def _places_section(self) -> Gtk.Widget:
@@ -754,6 +781,11 @@ class SettingsWindow(Gtk.Window):
         if self._on_startup_directory_change is not None:
             self._on_startup_directory_change(mode)
 
+    def _language_chosen(self, language: InterfaceLanguage) -> None:
+        self._language = language
+        if self._on_language_change is not None:
+            self._on_language_change(language)
+
     def _theme_menu_widget(self) -> Gtk.Widget:
         """The select field and its popover list of palettes."""
         self._theme_name = Gtk.Label()
@@ -929,6 +961,7 @@ class SettingsWindow(Gtk.Window):
         folder_size_enabled: bool | None = None,
         folder_size_depth: FolderSizeDepth | None = None,
         startup_directory: StartupDirectory | None = None,
+        language: InterfaceLanguage | None = None,
     ) -> None:
         """Show an outside change: palette, modes, folder sizes, startup."""
         if theme is not self._theme:
@@ -981,6 +1014,10 @@ class SettingsWindow(Gtk.Window):
         ):
             self._startup_directory = startup_directory
             self._startup_directory_select.sync(startup_directory)
+
+        if language is not None and language != self._language:
+            self._language = language
+            self._language_select.sync(language)
 
         if places is not None:
             self._sync_places(places)

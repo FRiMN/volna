@@ -8,6 +8,7 @@ is chosen once at process startup, like any gettext application (issue #138).
 from __future__ import annotations
 
 import ast
+import json
 import os
 import re
 import shutil
@@ -186,6 +187,12 @@ def test_language_selection(environ: dict[str, str], expected: str) -> None:
     assert select_language(environ) == expected
 
 
+def test_an_explicit_language_preference_overrides_the_environment() -> None:
+    assert select_language({"LC_ALL": "ru_RU.UTF-8"}, "en") == "en"
+    assert select_language({"LC_ALL": "en_US.UTF-8"}, "ru") == "ru"
+    assert select_language({"LC_ALL": "de_DE.UTF-8"}, "system") == "en"
+
+
 def test_the_catalogs_cover_the_source_strings() -> None:
     source = _source_messages()
     for language in ("en", "ru"):
@@ -306,6 +313,86 @@ def test_unsupported_locale_falls_back_to_english() -> None:
     assert result.stdout.strip() == "en About"
 
 
+def _write_language_setting(tmp_path: Path, value: object) -> None:
+    directory = tmp_path / "volna"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "settings.json").write_text(
+        '{"schema_version": 2, "language": ' + json.dumps(value) + "}",
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.parametrize(
+    ("stored", "environment", "expected"),
+    [
+        ("ru", ("en", "en_US.UTF-8"), "ru О программе"),
+        ("en", ("ru_RU", "ru_RU.UTF-8"), "en About"),
+        ("system", ("ru_RU", "ru_RU.UTF-8"), "ru О программе"),
+        ("system", ("en", "en_US.UTF-8"), "en About"),
+        ("fr", ("en", "en_US.UTF-8"), "en About"),
+    ],
+)
+def test_the_saved_language_preference_is_applied_before_the_ui(
+    tmp_path: Path,
+    stored: str,
+    environment: tuple[str, str],
+    expected: str,
+) -> None:
+    _write_language_setting(tmp_path, stored)
+    language, locale = environment
+    result = _run_python(
+        "from volna.i18n import configure_from_settings; "
+        "configure_from_settings(); "
+        "import volna.i18n as i; "
+        "print(i.language(), i._('About'))",
+        language=language,
+        locale=locale,
+        extra_env={"XDG_CONFIG_HOME": str(tmp_path)},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == expected
+
+
+def test_a_broken_settings_file_falls_back_to_the_system_language(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "volna"
+    directory.mkdir(parents=True)
+    (directory / "settings.json").write_text("{oops", encoding="utf-8")
+
+    result = _run_python(
+        "from volna.i18n import configure_from_settings; "
+        "configure_from_settings(); "
+        "import volna.i18n as i; "
+        "print(i.language(), i._('About'))",
+        language="en",
+        locale="en_US.UTF-8",
+        extra_env={"XDG_CONFIG_HOME": str(tmp_path)},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "en About"
+
+
+def test_main_applies_the_saved_language_before_importing_ui_modules(
+    gtk_display, tmp_path: Path
+) -> None:
+    _write_language_setting(tmp_path, "ru")
+    result = _run_python(
+        "import volna.main; "
+        "from volna.display.panels import LEFT_SECTIONS; "
+        "import volna.i18n as i; "
+        "print(i.language(), LEFT_SECTIONS['places'])",
+        language="en",
+        locale="en_US.UTF-8",
+        extra_env={"XDG_CONFIG_HOME": str(tmp_path)},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "ru Места"
+
+
 def test_a_corrupt_catalog_does_not_prevent_startup(tmp_path: Path) -> None:
     catalog = tmp_path / "en" / "LC_MESSAGES" / "volna.mo"
     catalog.parent.mkdir(parents=True)
@@ -379,6 +466,27 @@ print("|".join(preset.id for preset in BUILTIN_PRESETS))
         "По умолчанию|Крупные значки|Без группировки",
         "Default|Large icons|No grouping",
         "default|large-icons|no-grouping",
+    ]
+
+
+def test_language_choice_labels_follow_the_interface_language() -> None:
+    code = """
+from volna.display import INTERFACE_LANGUAGES
+print("|".join(choice.label for choice in INTERFACE_LANGUAGES))
+print("|".join(choice.hint for choice in INTERFACE_LANGUAGES))
+"""
+    english = _run_python(code, language="en", locale="en_US.UTF-8")
+    assert english.returncode == 0, english.stderr
+    assert english.stdout.splitlines() == [
+        "System|Russian|English",
+        "Follow the language of the system locale.|Russian interface.|English interface.",
+    ]
+
+    russian = _run_python(code, language="ru_RU", locale="ru_RU.UTF-8")
+    assert russian.returncode == 0, russian.stderr
+    assert russian.stdout.splitlines() == [
+        "Системный|Русский|English",
+        "Следовать языку системной локали.|Русский интерфейс.|Английский интерфейс.",
     ]
 
 

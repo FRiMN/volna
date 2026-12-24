@@ -231,6 +231,55 @@ _FILE_ICONS_HINTS: dict[FileIcons, str] = {
 DEFAULT_FILE_ICONS = FileIcons.TYPES
 
 
+class InterfaceLanguage(StrEnum):
+    """Interface language choice (an application-wide setting).
+
+    ``system`` follows the process locale; an explicit choice overrides it and
+    takes effect on the next launch because the UI is built in one language.
+    """
+
+    SYSTEM = "system"
+    RU = "ru"
+    EN = "en"
+
+    @property
+    def label(self) -> str:
+        """Display name for the settings-window select field."""
+        return _INTERFACE_LANGUAGE_LABELS[self]
+
+    @property
+    def hint(self) -> str:
+        """What the chosen variant means, shown under the field."""
+        return _INTERFACE_LANGUAGE_HINTS[self]
+
+
+_INTERFACE_LANGUAGE_LABELS: dict[InterfaceLanguage, str] = {
+    InterfaceLanguage.SYSTEM: _("System"),
+    InterfaceLanguage.RU: _("Russian"),
+    InterfaceLanguage.EN: _("English"),
+}
+
+_INTERFACE_LANGUAGE_HINTS: dict[InterfaceLanguage, str] = {
+    InterfaceLanguage.SYSTEM: _("Follow the language of the system locale."),
+    InterfaceLanguage.RU: _("Russian interface."),
+    InterfaceLanguage.EN: _("English interface."),
+}
+
+DEFAULT_INTERFACE_LANGUAGE = InterfaceLanguage.SYSTEM
+INTERFACE_LANGUAGES = tuple(InterfaceLanguage)
+
+
+def interface_language_from_value(raw: object) -> InterfaceLanguage:
+    """Decode a stored value; absent or unknown values follow the system."""
+    if isinstance(raw, str):
+        try:
+            return InterfaceLanguage(raw)
+        except ValueError:
+            return DEFAULT_INTERFACE_LANGUAGE
+
+    return DEFAULT_INTERFACE_LANGUAGE
+
+
 class StartupDirectory(StrEnum):
     """Which directory a new window opens in (an application-wide choice)."""
 

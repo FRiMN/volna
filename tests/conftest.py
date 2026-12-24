@@ -30,6 +30,10 @@ os.environ["LC_ALL"] = "ru_RU.UTF-8"
 os.environ["LC_MESSAGES"] = "ru_RU.UTF-8"
 os.environ["LANG"] = "ru_RU.UTF-8"
 os.environ["LANGUAGE"] = "ru_RU"
+# Keep tests away from a developer's real settings.json; a stored language
+# preference would otherwise change the language of the test process when
+# volna.main is imported.
+os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="volna-test-config-")
 
 
 def _unavailable(reason: str) -> NoReturn:

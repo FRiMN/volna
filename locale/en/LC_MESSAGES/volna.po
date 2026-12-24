@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: volna\n"
 "Report-Msgid-Bugs-To: https://github.com/FRiMN/volna/issues\n"
-"POT-Creation-Date: 2026-12-24 23:20+0700\n"
+"POT-Creation-Date: 2026-12-24 23:30+0700\n"
 "PO-Revision-Date: 2026-12-24 23:15+0700\n"
 "Last-Translator: Nikolay Volkov <freezemandix@ya.ru>\n"
 "Language-Team: volna (en)\n"
@@ -56,7 +56,7 @@ msgid "Add to bookmarks"
 msgstr "Add to bookmarks"
 
 #: src/volna/bookmarks/actions.py:215 src/volna/preset_actions.py:345
-#: src/volna/preset_actions.py:356 src/volna/window.py:1788
+#: src/volna/preset_actions.py:356 src/volna/window.py:1810
 msgid "changes will only stay in memory"
 msgstr "changes will only stay in memory"
 
@@ -448,8 +448,8 @@ msgstr "Folder bindings were not read: not a regular file"
 msgid "The folder bindings file is too large and was not read"
 msgstr "The folder bindings file is too large and was not read"
 
-#: src/volna/display/grouping.py:84 src/volna/settings_window.py:312
-#: src/volna/settings_window.py:562
+#: src/volna/display/grouping.py:84 src/volna/settings_window.py:320
+#: src/volna/settings_window.py:589
 msgid "Folders"
 msgstr "Folders"
 
@@ -545,7 +545,7 @@ msgstr "No size"
 msgid "No grouping"
 msgstr "No grouping"
 
-#: src/volna/display/panels.py:28 src/volna/settings_window.py:307
+#: src/volna/display/panels.py:28 src/volna/settings_window.py:315
 msgid "Places"
 msgstr "Places"
 
@@ -607,7 +607,7 @@ msgstr "Presets were not read: not a regular file"
 msgid "The presets file is too large and was not read"
 msgstr "The presets file is too large and was not read"
 
-#: src/volna/display/settings.py:208 src/volna/display/settings.py:337
+#: src/volna/display/settings.py:208 src/volna/display/settings.py:386
 msgid "Own icons"
 msgstr "Own icons"
 
@@ -639,46 +639,70 @@ msgid ""
 "theme."
 msgstr "The type's icon, or the theme's generic icon if the system icon theme does not distinguish the type. Unknown files also get an icon from the system theme."
 
-#: src/volna/display/settings.py:252 src/volna/naming.py:15
+#: src/volna/display/settings.py:257
+msgid "System"
+msgstr "System"
+
+#: src/volna/display/settings.py:258
+msgid "Russian"
+msgstr "Russian"
+
+#: src/volna/display/settings.py:259
+msgid "English"
+msgstr "English"
+
+#: src/volna/display/settings.py:263
+msgid "Follow the language of the system locale."
+msgstr "Follow the language of the system locale."
+
+#: src/volna/display/settings.py:264
+msgid "Russian interface."
+msgstr "Russian interface."
+
+#: src/volna/display/settings.py:265
+msgid "English interface."
+msgstr "English interface."
+
+#: src/volna/display/settings.py:301 src/volna/naming.py:15
 #: src/volna/places.py:29
 msgid "Home folder"
 msgstr "Home folder"
 
-#: src/volna/display/settings.py:253
+#: src/volna/display/settings.py:302
 msgid "Last folder"
 msgstr "Last folder"
 
-#: src/volna/display/settings.py:257
+#: src/volna/display/settings.py:306
 msgid "Each launch opens the home folder."
 msgstr "Each launch opens the home folder."
 
-#: src/volna/display/settings.py:260
+#: src/volna/display/settings.py:309
 msgid ""
 "Launch opens the folder where the window was closed. If it no longer exists, "
 "the home folder opens."
 msgstr "Launch opens the folder where the window was closed. If it no longer exists, the home folder opens."
 
-#: src/volna/display/settings.py:338
+#: src/volna/display/settings.py:387
 msgid "Icons from the system theme"
 msgstr "Icons from the system theme"
 
-#: src/volna/display/settings.py:342
+#: src/volna/display/settings.py:391
 msgid "All folders are drawn with the application's blue icon."
 msgstr "All folders are drawn with the application's blue icon."
 
-#: src/volna/display/settings.py:345
+#: src/volna/display/settings.py:394
 msgid ""
 "A folder gets its icon from the system icon theme (chosen in the desktop "
 "settings), and the folder preview is drawn over it. If the theme has no "
 "folder icon, our icon stays."
 msgstr "A folder gets its icon from the system icon theme (chosen in the desktop settings), and the folder preview is drawn over it. If the theme has no folder icon, our icon stays."
 
-#: src/volna/display/settings.py:373
+#: src/volna/display/settings.py:422
 #, python-format
 msgid "%(value)d GiB"
 msgstr "%(value)d GiB"
 
-#: src/volna/display/settings.py:379
+#: src/volna/display/settings.py:428
 #, python-format
 msgid ""
 "The free space number in the Devices list turns red when at most %(value)d "
@@ -686,39 +710,39 @@ msgid ""
 "compared with 10 %% of its capacity."
 msgstr "The free space number in the Devices list turns red when at most %(value)d GiB is free. A volume whose capacity does not exceed the threshold is compared with 10 %% of its capacity."
 
-#: src/volna/display/settings.py:463
+#: src/volna/display/settings.py:512
 msgid "Details"
 msgstr "Details"
 
-#: src/volna/display/settings.py:464
+#: src/volna/display/settings.py:513
 msgid "Columns"
 msgstr "Columns"
 
-#: src/volna/display/settings.py:465
+#: src/volna/display/settings.py:514
 msgid "Icons"
 msgstr "Icons"
 
-#: src/volna/display/store.py:52
+#: src/volna/display/store.py:54
 msgid "Failed to read settings, using defaults"
 msgstr "Failed to read settings, using defaults"
 
-#: src/volna/display/store.py:53
+#: src/volna/display/store.py:55
 msgid "The settings file is corrupted; using defaults"
 msgstr "The settings file is corrupted; using defaults"
 
-#: src/volna/display/store.py:54
+#: src/volna/display/store.py:56
 msgid "Settings were created by a newer version; defaults are used"
 msgstr "Settings were created by a newer version; defaults are used"
 
-#: src/volna/display/store.py:55
+#: src/volna/display/store.py:57
 msgid "Settings were not read: not a regular file"
 msgstr "Settings were not read: not a regular file"
 
-#: src/volna/display/store.py:56
+#: src/volna/display/store.py:58
 msgid "The settings file is too large and was not read"
 msgstr "The settings file is too large and was not read"
 
-#: src/volna/display/store.py:418
+#: src/volna/display/store.py:413
 msgid "Settings directory is unavailable; changes are not saved"
 msgstr "Settings directory is unavailable; changes are not saved"
 
@@ -1258,7 +1282,7 @@ msgstr "Launch"
 msgid "Preview"
 msgstr "Preview"
 
-#: src/volna/journal/sources.py:21 src/volna/settings_window.py:234
+#: src/volna/journal/sources.py:21 src/volna/settings_window.py:239
 #: src/volna/toolbar.py:96
 msgid "Settings"
 msgstr "Settings"
@@ -1291,7 +1315,7 @@ msgstr "The unmounted volume list is unavailable"
 msgid "/proc/mounts is not readable"
 msgstr "/proc/mounts is not readable"
 
-#: src/volna/main.py:126
+#: src/volna/main.py:131
 msgid "Internal error"
 msgstr "Internal error"
 
@@ -1603,132 +1627,140 @@ msgstr "Selected objects"
 msgid "Select two objects or more"
 msgstr "Select two objects or more"
 
-#: src/volna/settings_window.py:293
+#: src/volna/settings_window.py:300
 msgid "Appearance"
 msgstr "Appearance"
 
-#: src/volna/settings_window.py:301
+#: src/volna/settings_window.py:309
 msgid "Behavior"
 msgstr "Behavior"
 
-#: src/volna/settings_window.py:357
+#: src/volna/settings_window.py:365
 msgid "Application theme"
 msgstr "Application theme"
 
-#: src/volna/settings_window.py:366
+#: src/volna/settings_window.py:374
 msgid "Application palette: applied immediately and remembered."
 msgstr "Application palette: applied immediately and remembered."
 
-#: src/volna/settings_window.py:383 src/volna/settings_window.py:385
+#: src/volna/settings_window.py:391 src/volna/settings_window.py:393
 msgid "File icons"
 msgstr "File icons"
 
-#: src/volna/settings_window.py:396 src/volna/settings_window.py:398
+#: src/volna/settings_window.py:404 src/volna/settings_window.py:406
 msgid "Folder icons"
 msgstr "Folder icons"
 
-#: src/volna/settings_window.py:409 src/volna/settings_window.py:411
+#: src/volna/settings_window.py:417 src/volna/settings_window.py:419
 msgid "Free space threshold"
 msgstr "Free space threshold"
 
-#: src/volna/settings_window.py:422
+#: src/volna/settings_window.py:430
 msgid "Folder sizes"
 msgstr "Folder sizes"
 
-#: src/volna/settings_window.py:425
+#: src/volna/settings_window.py:433
 msgid "Calculate folder sizes"
 msgstr "Calculate folder sizes"
 
-#: src/volna/settings_window.py:434
+#: src/volna/settings_window.py:442
 msgid ""
 "The total is calculated in the background and used for sorting and grouping "
 "by size."
 msgstr "The total is calculated in the background and used for sorting and grouping by size."
 
-#: src/volna/settings_window.py:446 src/volna/settings_window.py:458
+#: src/volna/settings_window.py:454 src/volna/settings_window.py:466
 msgid "Nesting depth"
 msgstr "Nesting depth"
 
-#: src/volna/settings_window.py:495
+#: src/volna/settings_window.py:503
 msgid ""
 "Files at this level are still counted, deeper subfolders are not; an "
 "incomplete total is marked “~”."
 msgstr "Files at this level are still counted, deeper subfolders are not; an incomplete total is marked “~”."
 
-#: src/volna/settings_window.py:498
+#: src/volna/settings_window.py:506
 msgid "Available only when folder size calculation is enabled."
 msgstr "Available only when folder size calculation is enabled."
 
-#: src/volna/settings_window.py:507 src/volna/settings_window.py:509
+#: src/volna/settings_window.py:515 src/volna/settings_window.py:517
 msgid "Startup folder"
 msgstr "Startup folder"
 
-#: src/volna/settings_window.py:531
+#: src/volna/settings_window.py:528 src/volna/settings_window.py:530
+msgid "Interface language"
+msgstr "Interface language"
+
+#: src/volna/settings_window.py:538
+msgid "The new language applies after restart."
+msgstr "The new language applies after restart."
+
+#: src/volna/settings_window.py:558
 msgid ""
 "The order is fixed by the application: the setting hides places but does not "
 "reorder them."
 msgstr "The order is fixed by the application: the setting hides places but does not reorder them."
 
-#: src/volna/settings_window.py:539
+#: src/volna/settings_window.py:566
 msgid "Entry points"
 msgstr "Entry points"
 
-#: src/volna/settings_window.py:566
+#: src/volna/settings_window.py:593
 msgid ""
 "The rule applies to the folder and its subfolders; the deepest match wins."
 msgstr "The rule applies to the folder and its subfolders; the deepest match wins."
 
-#: src/volna/settings_window.py:576
+#: src/volna/settings_window.py:603
 msgid ""
 "You can add a binding in the View panel: choose a preset and click “Bind "
 "folder to preset”."
 msgstr "You can add a binding in the View panel: choose a preset and click “Bind folder to preset”."
 
-#: src/volna/settings_window.py:585
+#: src/volna/settings_window.py:612
 msgid "No bindings yet."
 msgstr "No bindings yet."
 
-#: src/volna/settings_window.py:625
+#: src/volna/settings_window.py:652
 msgid "preset not found"
 msgstr "preset not found"
 
-#: src/volna/settings_window.py:631
+#: src/volna/settings_window.py:658
 msgid "Preset not found"
 msgstr "Preset not found"
 
-#: src/volna/settings_window.py:636
+#: src/volna/settings_window.py:663
 msgid "Delete binding"
 msgstr "Delete binding"
 
-#: src/volna/settings_window.py:639
+#: src/volna/settings_window.py:666
 #, python-format
 msgid "Delete binding: %(path)s"
 msgstr "Delete binding: %(path)s"
 
-#: src/volna/settings_window.py:670
+#: src/volna/settings_window.py:697
 msgid "Groups"
 msgstr "Groups"
 
-#: src/volna/settings_window.py:677
+#: src/volna/settings_window.py:704
 msgid ""
 "Collected from bookmarks, mounted volumes, and connected network locations; "
 "the order is fixed by the application."
 msgstr "Collected from bookmarks, mounted volumes, and connected network locations; the order is fixed by the application."
 
-#: src/volna/settings_window.py:813
+#: src/volna/settings_window.py:845
 msgid "Inspired by:"
 msgstr "Inspired by:"
 
-#: src/volna/settings_window.py:836
+#: src/volna/settings_window.py:868
 #, python-format
 msgid "Application theme: %(theme)s"
 msgstr "Application theme: %(theme)s"
 
-#: src/volna/settings_window.py:860
+#: src/volna/settings_window.py:892
 msgid "Dark themes"
 msgstr "Dark themes"
 
-#: src/volna/settings_window.py:862
+#: src/volna/settings_window.py:894
 msgid "Light themes"
 msgstr "Light themes"
 
@@ -1921,7 +1953,7 @@ msgid "Done"
 msgstr "Done"
 
 #: src/volna/trash_actions.py:183 src/volna/trash/dialog.py:136
-#: src/volna/trash/dialog.py:149 src/volna/window.py:1238
+#: src/volna/trash/dialog.py:149 src/volna/window.py:1259
 msgid "Empty Trash"
 msgstr "Empty Trash"
 
@@ -1996,7 +2028,7 @@ msgstr "\nIncluding hidden: %(count)s."
 msgid "Restore everything?"
 msgstr "Restore everything?"
 
-#: src/volna/trash/dialog.py:124 src/volna/window.py:1226
+#: src/volna/trash/dialog.py:124 src/volna/window.py:1247
 msgid "Restore everything"
 msgstr "Restore everything"
 
@@ -2438,76 +2470,80 @@ msgstr "Failed to remove “%(name)s”: %(reason)s"
 msgid "Failed to mount “%(name)s”: %(reason)s"
 msgstr "Failed to mount “%(name)s”: %(reason)s"
 
-#: src/volna/window.py:151
+#: src/volna/window.py:153
 msgid "Scanning…"
 msgstr "Scanning…"
 
-#: src/volna/window.py:154 src/volna/window.py:786
+#: src/volna/window.py:156 src/volna/window.py:807
 msgid "Failed to read the Trash"
 msgstr "Failed to read the Trash"
 
-#: src/volna/window.py:156
+#: src/volna/window.py:158
 msgid "Failed to read the directory"
 msgstr "Failed to read the directory"
 
-#: src/volna/window.py:158 src/volna/window.py:1301
+#: src/volna/window.py:160 src/volna/window.py:1322
 msgid "Done."
 msgstr "Done."
 
-#: src/volna/window.py:698
+#: src/volna/window.py:662
+msgid "The interface language will change after restart."
+msgstr "The interface language will change after restart."
+
+#: src/volna/window.py:719
 msgid "Path copied"
 msgstr "Path copied"
 
-#: src/volna/window.py:765
+#: src/volna/window.py:786
 #, python-format
 msgid "Started: %(name)s"
 msgstr "Started: %(name)s"
 
-#: src/volna/window.py:770 src/volna/window.py:773
+#: src/volna/window.py:791 src/volna/window.py:794
 #, python-format
 msgid "Failed to open: %(name)s"
 msgstr "Failed to open: %(name)s"
 
-#: src/volna/window.py:778 src/volna/window.py:781
+#: src/volna/window.py:799 src/volna/window.py:802
 #, python-format
 msgid "Failed to start: %(name)s"
 msgstr "Failed to start: %(name)s"
 
-#: src/volna/window.py:788
+#: src/volna/window.py:809
 #, python-format
 msgid "Failed to read the directory: %(path)s"
 msgstr "Failed to read the directory: %(path)s"
 
-#: src/volna/window.py:1230 src/volna/window.py:1233
+#: src/volna/window.py:1251 src/volna/window.py:1254
 msgid "Restore all objects from the Trash"
 msgstr "Restore all objects from the Trash"
 
-#: src/volna/window.py:1243 src/volna/window.py:1246
+#: src/volna/window.py:1264 src/volna/window.py:1267
 msgid "Delete all objects from the Trash permanently"
 msgstr "Delete all objects from the Trash permanently"
 
-#: src/volna/window.py:1569
+#: src/volna/window.py:1590
 msgid "Deleting…"
 msgstr "Deleting…"
 
-#: src/volna/window.py:1572
+#: src/volna/window.py:1593
 msgid "Copying and moving…"
 msgstr "Copying and moving…"
 
-#: src/volna/window.py:1575
+#: src/volna/window.py:1596
 msgid "Restoring…"
 msgstr "Restoring…"
 
-#: src/volna/window.py:1578
+#: src/volna/window.py:1599
 msgid "Emptying…"
 msgstr "Emptying…"
 
-#: src/volna/window.py:1729
+#: src/volna/window.py:1750
 #, python-format
 msgid "%(free)s free"
 msgstr "%(free)s free"
 
-#: src/volna/window.py:1787
+#: src/volna/window.py:1809
 msgid "Failed to save settings"
 msgstr "Failed to save settings"
 

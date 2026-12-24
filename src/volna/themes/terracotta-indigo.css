@@ -1,0 +1,54 @@
+/* Terracotta Indigo — own dark palette for «Волна». Deep indigo velvet
+   under warm clay: a cold ground and a warm gesture.
+   Values are the roles of theme.css; no external source, no artwork. */
+
+/* Surfaces */
+@define-color volna_bg_canvas #171C26;
+@define-color volna_bg_chrome #1F2530;
+@define-color volna_bg_inset #242B38;
+@define-color volna_bg_field #1B212C;
+
+/* States */
+@define-color volna_hover #2A323F;
+@define-color volna_hover_strong #3B4658;
+@define-color volna_hover_subtle #242C38;
+@define-color volna_hover_inset #242C38;
+@define-color volna_tab_hover #232A36;
+@define-color volna_selected #3A3640;
+@define-color volna_selected_soft #2E2A33;
+
+/* Lines */
+@define-color volna_line #303846;
+@define-color volna_line_gap #171C26;
+@define-color volna_line_hover #465166;
+
+/* Text and icons */
+@define-color volna_text_primary #E9E1D6;
+@define-color volna_text_secondary #A29A90;
+@define-color volna_text_muted #7A756E;
+@define-color volna_text_on_accent #1B1410;
+@define-color volna_icon_primary #C4BBAE;
+@define-color volna_control_border #6A6E77;
+
+/* Accents and semantics */
+@define-color volna_accent #D2744A;
+@define-color volna_accent_hover #BE603A;
+@define-color volna_accent_soft #3A2A23;
+@define-color volna_accent_text_hover #E58C64;
+@define-color volna_error #E06A5A;
+@define-color volna_warning_text #E8B25C;
+@define-color volna_success #78A46E;
+
+/* Bars and scrollbars */
+@define-color volna_bar_track #2C3442;
+@define-color volna_scrollbar #4E5666;
+@define-color volna_scrollbar_hover #687287;
+
+/* Toolbar */
+@define-color volna_bg_toolbar #1F2530;
+@define-color volna_bg_toolbar_field #242B38;
+@define-color volna_bg_toolbar_invalid #3A2A2F;
+@define-color volna_toolbar_text #E9E1D6;
+@define-color volna_toolbar_icon #C4BBAE;
+@define-color volna_toolbar_hover #2A323F;
+@define-color volna_toolbar_line #303846;

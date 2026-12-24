@@ -3,7 +3,8 @@
 #
 # `id` is the value of the "theme" key in settings.json and the stem of
 # <id>.css next to this file: one token, one palette. `source`/`author` are
-# only for a palette inspired by an external theme; our own two have no origin.
+# only for a palette inspired by an external theme; our own themes have no
+# origin.
 #
 # Add a theme: one record here plus <id>.css in this folder (and the glyph ink
 # filter inside the palette if it is light). No Python change is needed.
@@ -17,6 +18,21 @@ dark = true
 id = "light"
 label = "Светлая"
 dark = false
+
+[[theme]]
+id = "terracotta"
+label = "Терракота"
+dark = false
+
+[[theme]]
+id = "terracotta-loft"
+label = "Терракота: лофт"
+dark = true
+
+[[theme]]
+id = "terracotta-indigo"
+label = "Терракота: индиго"
+dark = true
 
 [[theme]]
 id = "aquarelle"

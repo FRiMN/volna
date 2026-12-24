@@ -78,9 +78,9 @@
 
 В отличие от B, в C **шапка окна следует теме**: в светлой теме тулбар использует `--bg-chrome` (`#f7f8fa`), поле пути — `--bg-field` (`#ffffff`); в тёмной остаются `#2b2d30` и `#26282d`. Нейтральные глифы в светлой теме получают класс `volna-icon-on-light` и темнеют до `--icon-primary`; синяя папка `folder-filled` сохраняет свои цвета.
 
-## 2.1. Темы-палитры по мотивам внешних тем
+## 2.1. Темы приложения
 
-С 2026-12-09 в настройках сорок одна тема: собственная тёмная и светлая (выше) и тридцать девять палитр по мотивам внешних тем (решение [product/theme-palettes](../decisions/product/theme-palettes.md)): тридцать пять Omarchy — Aquarelle, три Bauhaus, Bebop, Berserk 1997, Bellerophon, Bubblegum, Catch the Rainbow, три Cthulhu, Half-Life C.A.G.E.D., Clarity, City 783, Crème Brûlée, Darcula, Daft Punk, Darkula, Dionysus, Dracula, Dream Bureaucracy, Dream of the Red Chamber, Flat Dracula, Focus Light, Fuchsblau, Giants, TheGreek, Gruvbox Material, Gruvbox Lady, Hacker News, Haven, Hermarchy, Jade Crane Light и Kirisame — и четыре Catppuccin: Latte, Frappé, Macchiato, Mocha. В списке настроек темы разделены на группы «Тёмные» и «Светлые». Палитры — «по мотивам», а не побайтовый порт: у Omarchy-тем — терминальные ANSI-цвета и обои, у Catppuccin — 26 именованных цветов флейвора, у «Волны» — 36 ролей и только цвета. Общие правила раскладки: `background` → `--bg-canvas`, `dark_background`/`lighter_background` → `--bg-chrome`/`--bg-inset`, `foreground` → `--text-primary`, `selection` → `--row-selected`, `accent` → `--accent`, `red` → `--error`, `yellow` → `--warning-text`; hover, линии и поля достраиваются под роль и контраст (спека 08 §1). Фоновые изображения исходных тем не используются.
+С 2026-12-09 в настройках сорок четыре темы: пять собственных — тёмная и светлая (выше), «Терракота», «Терракота: лофт» и «Терракота: индиго» — и тридцать девять палитр по мотивам внешних тем (решение [product/theme-palettes](../decisions/product/theme-palettes.md)): тридцать пять Omarchy — Aquarelle, три Bauhaus, Bebop, Berserk 1997, Bellerophon, Bubblegum, Catch the Rainbow, три Cthulhu, Half-Life C.A.G.E.D., Clarity, City 783, Crème Brûlée, Darcula, Daft Punk, Darkula, Dionysus, Dracula, Dream Bureaucracy, Dream of the Red Chamber, Flat Dracula, Focus Light, Fuchsblau, Giants, TheGreek, Gruvbox Material, Gruvbox Lady, Hacker News, Haven, Hermarchy, Jade Crane Light и Kirisame — и четыре Catppuccin: Latte, Frappé, Macchiato, Mocha. В списке настроек темы разделены на группы «Тёмные» и «Светлые». Три терракотовые темы — собственные: внешнего источника у них нет. Заимствованные палитры — «по мотивам», а не побайтовый порт: у Omarchy-тем — терминальные ANSI-цвета и обои, у Catppuccin — 26 именованных цветов флейвора, у «Волны» — 36 ролей и только цвета. Общие правила раскладки: `background` → `--bg-canvas`, `dark_background`/`lighter_background` → `--bg-chrome`/`--bg-inset`, `foreground` → `--text-primary`, `selection` → `--row-selected`, `accent` → `--accent`, `red` → `--error`, `yellow` → `--warning-text`; hover, линии и поля достраиваются под роль и контраст (спека 08 §1). Фоновые изображения исходных тем не используются.
 
 Свойства тем (метка, тип, источник) — не код, а записи `src/volna/themes/manifest.toml`; порядок записей задаёт порядок списка, `id` — и значение `settings.json`, и суффикс файла палитры ([product/theme-manifest](../decisions/product/theme-manifest.md)). Полные значения — в `src/volna/themes/<id>.css`; каждая запись обязана иметь файл палитры, а файл — определить ровно те 36 токенов, которые использует `theme.css` (проверяет `tests/test_theme.py`). Таблица ниже — идентификаторы, характерные цвета и источники; значения в CSS первичны.
 
@@ -88,6 +88,9 @@
 |---|---|---|---|---|
 | Тёмная | `dark` | тёмная | C: графит, синий акцент | собственная |
 | Светлая | `light` | светлая | B: белый, синий акцент | собственная |
+| Терракота | `terracotta` | светлая | штукатурка `#f6efe4`, глина `#b5532f`, эспрессо `#2b2119` | собственная |
+| Терракота: лофт | `terracotta-loft` | тёмная | кирпичный уголь `#1e1b19`, ржавая терракота `#d4703f`, сливки `#e9dfd1` | собственная |
+| Терракота: индиго | `terracotta-indigo` | тёмная | индиго `#171c26`, тёплая глина `#d2744a`, костяной `#e9e1d6` | собственная |
 | Aquarelle | `aquarelle` | светлая | бумага `#f1ece2`, slate `#2d3440`, синий `#48668b` | [itscallssh/omarchy-aquarelle-theme](https://github.com/itscallssh/omarchy-aquarelle-theme), Saman Shirdel |
 | Bauhaus Dessau | `bauhaus-dessau` | светлая | крем `#ede6d6`, чернила `#16161a`, красный `#c8312c` | [elwoodradley/omarchy-bauhaus-dessau-theme](https://github.com/elwoodradley/omarchy-bauhaus-dessau-theme), Lucas Wood |
 | Bauhaus Weimar | `bauhaus-weimar` | тёмная | чернила `#18181c`, крем `#ede6d6`, красный `#e04a3f` | [elwoodradley/omarchy-bauhaus-weimar-theme](https://github.com/elwoodradley/omarchy-bauhaus-weimar-theme), Lucas Wood |
@@ -299,4 +302,4 @@
 }
 ```
 
-Полный список дизайн-токенов — [`tokens.json`](tokens.json); боевые палитры всех сорока одной темы — `src/volna/themes/*.css`, значения палитр первичны в CSS. При реализации токены обязаны быть переменными, а не хардкодом по месту.
+Полный список дизайн-токенов — [`tokens.json`](tokens.json); боевые палитры всех сорока четырёх тем — `src/volna/themes/*.css`, значения палитр первичны в CSS. При реализации токены обязаны быть переменными, а не хардкодом по месту.

@@ -30,6 +30,7 @@ from volna.display.presets_store import JsonPresetStore, MemoryPresetStore
 from volna.display.store import SettingsPaths
 
 BUILTIN_NAMES = [b.name for b in BUILTIN_PRESETS]
+BUILTIN_DISPLAY_NAMES = [b.display_name for b in BUILTIN_PRESETS]
 
 
 def _ids(counter: list[int]):
@@ -53,6 +54,11 @@ def _custom(preset_id: str, name: str, **changes: object) -> Preset:
 
 def test_builtin_set_matches_the_spec() -> None:
     assert BUILTIN_NAMES == [
+        "Default",
+        "Large icons",
+        "No grouping",
+    ]
+    assert BUILTIN_DISPLAY_NAMES == [
         "По умолчанию",
         "Крупные значки",
         "Без группировки",
@@ -120,8 +126,7 @@ def test_save_with_builtin_name_overrides_the_builtin_in_place() -> None:
 
     saved = book.save("Крупные значки", ViewSettings(zoom=80))
 
-    names = [p.name for p in book.presets()]
-    assert names == BUILTIN_NAMES
+    assert [p.display_name for p in book.presets()] == BUILTIN_DISPLAY_NAMES
     assert book.find("large-icons") is None  # hidden by the override
     assert book.presets()[1] == saved
     assert not book.presets()[1].builtin

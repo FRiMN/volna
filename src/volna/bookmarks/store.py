@@ -18,6 +18,7 @@ from typing import Protocol
 
 from ..display.files import preserve_invalid, write_atomically
 from ..display.store import SettingsPaths
+from ..i18n import _
 from ..smallfile import read_small_text
 from .model import Bookmark
 
@@ -30,13 +31,13 @@ MAX_DOCUMENT_BYTES = 1 << 20
 
 _LOG = logging.getLogger("volna.bookmarks.store")
 
-_READ_FAILED = "Не удалось прочитать закладки, список пуст"
-_CORRUPT = "Файл закладок повреждён, список пуст"
-_SKIPPED = "Часть закладок повреждена и пропущена"
-_NEWER = "Закладки созданы более новой версией, изменения не сохраняются"
-_NO_DIRECTORY = "Каталог настроек недоступен, закладки не сохранятся"
-_NOT_A_FILE = "Закладки не прочитаны: это не обычный файл"
-_TOO_LARGE = "Файл закладок слишком большой и не прочитан"
+_READ_FAILED = _("Failed to read bookmarks, the list is empty")
+_CORRUPT = _("The bookmarks file is corrupted, the list is empty")
+_SKIPPED = _("Some bookmarks are corrupted and were skipped")
+_NEWER = _("Bookmarks were created by a newer version; changes are not saved")
+_NO_DIRECTORY = _("Settings directory is unavailable; bookmarks will not be saved")
+_NOT_A_FILE = _("Bookmarks were not read: not a regular file")
+_TOO_LARGE = _("The bookmarks file is too large and was not read")
 
 
 @dataclass(frozen=True, slots=True)

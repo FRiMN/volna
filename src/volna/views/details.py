@@ -7,6 +7,8 @@ from pathlib import Path
 
 import gi
 
+from ..i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gdk, Gio, GObject, Gtk, Pango  # noqa: E402
@@ -291,16 +293,16 @@ class DetailsView(ListingView):
         self._resize_base: float | None = None
         self._cursor_handle = False
 
-        self._add_name_column("Имя")
+        self._add_name_column(_("Name"))
         self._add_numeric_column(
-            "Размер",
+            _("Size"),
             lambda row: row.size_text,
             base_width=DEFAULT_SIZE_WIDTH,
             key="size",
             tooltip=lambda row: row.size_tooltip,
         )
         self._add_numeric_column(
-            "Дата",
+            _("Date"),
             lambda row: row.date_text,
             base_width=DEFAULT_DATE_WIDTH,
             key="date",

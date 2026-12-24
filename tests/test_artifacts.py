@@ -254,6 +254,7 @@ def _init_repo(
     shutil.copy2(ROOT / "README.md", repo / "README.md")
     shutil.copy2(ROOT / "LICENSE", repo / "LICENSE")
     shutil.copy2(ROOT / ".gitignore", repo / ".gitignore")
+    shutil.copytree(ROOT / "locale", repo / "locale")
     shutil.copytree(
         ROOT / "tasklib",
         repo / "tasklib",

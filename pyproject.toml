@@ -51,6 +51,9 @@ version-file = "src/volna/_version.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/volna"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"locale" = "volna/locale"
+
 [tool.hatch.build.targets.sdist]
 exclude = ["/design", "/reference", "/uv.lock"]
 

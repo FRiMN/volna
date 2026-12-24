@@ -135,6 +135,7 @@ def _repo(
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "_version.py"),
     )
     shutil.copytree(ROOT / "data", repo / "data")
+    shutil.copytree(ROOT / "locale", repo / "locale")
     (repo / "debian" / "changelog").write_text(
         f"volna ({debian_version}) noble; urgency=medium\n\n"
         "  * Initial release candidate.\n\n"
@@ -228,6 +229,18 @@ def test_deb_source_builds_rc_package(tmp_path: Path, gpg_key: tuple[str, str]) 
         env,
         check=True,
     )
+    for language in ("ru", "en"):
+        assert (
+            extracted
+            / "debian"
+            / "tmp"
+            / "usr"
+            / "share"
+            / "locale"
+            / language
+            / "LC_MESSAGES"
+            / "volna.mo"
+        ).is_file()
     metadata = (
         extracted
         / "debian"

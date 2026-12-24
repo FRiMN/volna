@@ -19,6 +19,8 @@ from typing import ClassVar
 
 import gi
 
+from ...i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk  # noqa: E402
@@ -36,11 +38,11 @@ class SettingsSection(StrEnum):
     injected features may still declare a custom section title.
     """
 
-    view_mode = "Режим просмотра"
-    grouping = "Группировка"
-    sorting = "Сортировка"
-    params = "Параметры"
-    zoom = "Масштаб"
+    view_mode = _("View mode")
+    grouping = _("Grouping")
+    sorting = _("Sorting")
+    params = _("Options")
+    zoom = _("Zoom")
 
 
 class SettingFeature:

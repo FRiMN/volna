@@ -13,6 +13,7 @@ from volna.display import (
     DATE_MIN_WIDTH,
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
+    DEFAULT_INTERFACE_LANGUAGE,
     DEFAULT_LOW_SPACE_THRESHOLD,
     LOW_SPACE_THRESHOLDS,
     SCHEMA_VERSION,
@@ -22,6 +23,7 @@ from volna.display import (
     FileIcons,
     FolderIcons,
     Grouping,
+    InterfaceLanguage,
     JsonViewSettingsStore,
     MemoryViewSettingsStore,
     PanelState,
@@ -134,6 +136,7 @@ def test_round_trip_keeps_the_full_snapshot(tmp_path: Path) -> None:
     assert json.loads(text) == {
         "schema_version": SCHEMA_VERSION,
         "theme": "dark",
+        "language": "system",
         "file_icons": "types",
         "folder_icons": "own",
         "low_space_gib": DEFAULT_LOW_SPACE_THRESHOLD.value,
@@ -171,6 +174,67 @@ def test_theme_round_trips_as_an_application_setting(tmp_path: Path) -> None:
 
     assert JsonViewSettingsStore(paths).load().theme is LIGHT
     assert json.loads(paths.file.read_text(encoding="utf-8"))["theme"] == "light"
+
+
+@pytest.mark.parametrize(
+    "language", list(InterfaceLanguage), ids=[lang.value for lang in InterfaceLanguage]
+)
+def test_language_round_trips_as_an_application_setting(
+    tmp_path: Path, language: InterfaceLanguage
+) -> None:
+    paths = _paths(tmp_path)
+
+    assert (
+        JsonViewSettingsStore(paths).save(
+            ViewSettings(),
+            ColumnWidths(),
+            PanelState(),
+            DARK,
+            language=language,
+        )
+        is True
+    )
+
+    assert JsonViewSettingsStore(paths).load().language is language
+    assert json.loads(paths.file.read_text(encoding="utf-8"))["language"] == (
+        language.value
+    )
+
+
+@pytest.mark.parametrize("raw", ["fr", "", 1, None, [], {}])
+def test_unusable_language_degrades_to_system(tmp_path: Path, raw: object) -> None:
+    paths = _paths(tmp_path)
+    _write_document(
+        paths,
+        {"schema_version": SCHEMA_VERSION, "view": {}, "language": raw},
+    )
+
+    assert JsonViewSettingsStore(paths).load().language is DEFAULT_INTERFACE_LANGUAGE
+
+
+def test_a_file_without_language_follows_the_system(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+    _write_document(paths, {"schema_version": SCHEMA_VERSION, "view": {}})
+
+    assert JsonViewSettingsStore(paths).load().language is DEFAULT_INTERFACE_LANGUAGE
+
+
+def test_the_memory_store_carries_the_language() -> None:
+    store = MemoryViewSettingsStore(language=InterfaceLanguage.RU)
+
+    assert store.load().language is InterfaceLanguage.RU
+
+    assert (
+        store.save(
+            ViewSettings(),
+            ColumnWidths(),
+            PanelState(),
+            DARK,
+            language=InterfaceLanguage.EN,
+        )
+        is True
+    )
+    assert store.load().language is InterfaceLanguage.EN
 
 
 @pytest.mark.parametrize("theme", THEMES, ids=[theme.id for theme in THEMES])

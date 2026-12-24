@@ -32,11 +32,13 @@ from pathlib import Path
 
 import gi
 
+from ..i18n import _, ngettext
+
 gi.require_version("Gio", "2.0")
 
 from gi.repository import Gio, GLib  # noqa: E402
 
-from ..text import one_line, plural  # noqa: E402
+from ..text import one_line  # noqa: E402
 from .delete import delete_tree  # noqa: E402
 from .listing import listed_child  # noqa: E402
 from .rename import rename_noreplace  # noqa: E402
@@ -170,7 +172,11 @@ def free_name(name: str, is_dir: bool, attempt: int) -> str:
     bytes: the stem is cut on a character boundary, the extension is kept.
     """
     stem, suffix = (name, "") if is_dir else os.path.splitext(name)
-    mark = " (копия)" if attempt <= 1 else f" (копия {attempt})"
+    mark = (
+        _(" (copy)")
+        if attempt <= 1
+        else _(" (copy %(attempt)d)") % {"attempt": attempt}
+    )
     room = NAME_MAX - len((mark + suffix).encode())
     raw = stem.encode()
     if len(raw) > room:
@@ -181,10 +187,17 @@ def free_name(name: str, is_dir: bool, attempt: int) -> str:
 
 def transfer_title(kind: TransferKind, targets: Sequence[TransferTarget]) -> str:
     """The operation row's name: one entry by name, a set by its count."""
-    verb = "Копирование" if kind is TransferKind.COPY else "Перенос"
+    verb = _("Copying") if kind is TransferKind.COPY else _("Moving")
     if len(targets) == 1:
-        return f"{verb} {one_line(targets[0].name)}"
-    return f"{verb}: {plural(len(targets), 'объект', 'объекта', 'объектов')}"
+        return _("%(verb)s %(name)s") % {
+            "verb": verb,
+            "name": one_line(targets[0].name),
+        }
+    return ngettext(
+        "%(verb)s: %(count)d object",
+        "%(verb)s: %(count)d objects",
+        len(targets),
+    ) % {"verb": verb, "count": len(targets)}
 
 
 def transfer_summary(
@@ -193,7 +206,9 @@ def transfer_summary(
 ) -> str:
     """One-line result for the status bar."""
     if not results:
-        return "Нечего копировать" if kind is TransferKind.COPY else "Нечего переносить"
+        return (
+            _("Nothing to copy") if kind is TransferKind.COPY else _("Nothing to move")
+        )
 
     copy = kind is TransferKind.COPY
     done = sum(1 for result in results if result.done)
@@ -201,26 +216,34 @@ def transfer_summary(
         result = results[0]
         name = one_line(result.target.name)
         if result.done:
-            return f"Скопировано: {name}" if copy else f"Перенесено: {name}"
+            return (
+                _("Copied: %(name)s") % {"name": name}
+                if copy
+                else _("Moved: %(name)s") % {"name": name}
+            )
         if result.outcome is TransferOutcome.CANCELLED:
-            return f"Отменено: {name}"
+            return _("Cancelled: %(name)s") % {"name": name}
         return (
-            f"Не удалось скопировать: {name}"
+            _("Failed to copy: %(name)s") % {"name": name}
             if copy
-            else f"Не удалось перенести: {name}"
+            else _("Failed to move: %(name)s") % {"name": name}
         )
 
-    verb = "Скопировано" if copy else "Перенесено"
+    verb = _("Copied") if copy else _("Moved")
     if done == len(results):
-        return f"{verb}: {done}"
+        return _("%(verb)s: %(done)d") % {"verb": verb, "done": done}
     if done:
-        return f"{verb}: {done} из {len(results)}"
+        return _("%(verb)s: %(done)d of %(total)d") % {
+            "verb": verb,
+            "done": done,
+            "total": len(results),
+        }
     if all(r.outcome is TransferOutcome.CANCELLED for r in results):
-        return "Отменено"
+        return _("Cancelled")
     return (
-        f"Не удалось скопировать: {len(results)}"
+        _("Failed to copy: %(count)d") % {"count": len(results)}
         if copy
-        else f"Не удалось перенести: {len(results)}"
+        else _("Failed to move: %(count)d") % {"count": len(results)}
     )
 
 

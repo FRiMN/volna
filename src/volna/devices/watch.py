@@ -27,6 +27,8 @@ from typing import Protocol, cast
 
 import gi
 
+from ..i18n import _
+
 gi.require_version("Gio", "2.0")
 
 from gi.repository import Gio, GLib  # noqa: E402
@@ -78,7 +80,7 @@ class DeviceWatcher:
             monitor, _platform_monitor, "mount-table monitor"
         )
         if self._monitor is None:
-            self.problem = self.problem or "Gio.UnixMountMonitor недоступен"
+            self.problem = self.problem or _("Gio.UnixMountMonitor is unavailable")
             _LOG.warning("the mount table will not be watched; the list stays as is")
         else:
             self._connect(self._monitor, ("mounts-changed",))
@@ -87,8 +89,8 @@ class DeviceWatcher:
             volume_monitor, _platform_volume_monitor, "volume monitor"
         )
         if self._volume_monitor is None:
-            self.volumes_problem = (
-                self.volumes_problem or "Gio.VolumeMonitor недоступен"
+            self.volumes_problem = self.volumes_problem or _(
+                "Gio.VolumeMonitor is unavailable"
             )
             _LOG.warning("the volumes will not be watched; the list stays as is")
         else:

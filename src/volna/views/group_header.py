@@ -19,6 +19,8 @@ from collections.abc import Callable
 
 import gi
 
+from ..i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk, Pango  # noqa: E402
@@ -168,11 +170,10 @@ class GroupHeader(Gtk.Box):
     # -- construction ----------------------------------------------------
 
     def _sync_state(self) -> None:
-        verb = "Развернуть" if self._collapsed else "Свернуть"
-        self._chevron.update_property(
-            [Gtk.AccessibleProperty.LABEL], [f"{verb} группу"]
-        )
-        self._chevron.set_tooltip_text(f"{verb} группу")
+        verb = _("Expand") if self._collapsed else _("Collapse")
+        text = _("%(verb)s group") % {"verb": verb}
+        self._chevron.update_property([Gtk.AccessibleProperty.LABEL], [text])
+        self._chevron.set_tooltip_text(text)
         if self._collapsed:
             self.add_css_class("volna-group-collapsed")
         else:
@@ -191,15 +192,15 @@ class GroupHeader(Gtk.Box):
         items = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(2))
         items.add_css_class("volna-menu-box")
 
-        self._collapse_others = self._menu_item("Свернуть остальные")
+        self._collapse_others = self._menu_item(_("Collapse others"))
         self._collapse_others.connect(
             "clicked", self._on_menu_action, GroupAction.COLLAPSE_OTHERS
         )
-        self._collapse_all = self._menu_item("Свернуть все")
+        self._collapse_all = self._menu_item(_("Collapse all"))
         self._collapse_all.connect(
             "clicked", self._on_menu_action, GroupAction.COLLAPSE_ALL
         )
-        self._expand_all = self._menu_item("Развернуть все")
+        self._expand_all = self._menu_item(_("Expand all"))
         self._expand_all.connect(
             "clicked", self._on_menu_action, GroupAction.EXPAND_ALL
         )

@@ -32,6 +32,7 @@ body:
         - [ ] Открыт релизный PR `chore(release): <tag>`: ссылка на этот issue, черновик русских заметок, заполненное описание `<release>` в метаданных, метка `security/owasp-passed` и OWASP-комментарий-след.
         - [ ] Релизный PR смержен; после релизного коммита в `main` нет других коммитов.
         - [ ] `uv run invoke release --tag <tag>`: подписанный тег создан и отправлен.
+        - [ ] Локализация: `msgfmt --check` и тесты локализации проходят; английский каталог полон, `LANGUAGE=en`/`ru` и fallback проверены.
         - [ ] `uv run invoke artifacts --tag <tag>`: собраны тарбол, `SHA256SUMS` и подпись, создан черновик GitHub Release.
         - [ ] GitHub Release: заметки отредактированы, артефакты проверены, prerelease или релиз опубликован.
         - [ ] OBS: `uv run invoke deb --tag <tag>` собран и загружен в `home:<логин>:testing` (для rc) или `home:<логин>` (для финала); сборка прошла.

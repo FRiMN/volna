@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from ..i18n import _
 from ..smallfile import read_small_text
 from .files import preserve_invalid, write_atomically
 from .presets import MAX_NAME_LENGTH, Preset, PresetError, clean_name
@@ -25,12 +26,12 @@ PRESETS_FILE_NAME = "presets.json"
 
 _LOG = logging.getLogger("volna.display.presets_store")
 
-_READ_FAILED = "Не удалось прочитать пресеты, используются встроенные"
-_CORRUPT = "Файл пресетов повреждён, пользовательские пресеты не загружены"
-_SKIPPED = "Часть пресетов повреждена и пропущена"
-_NEWER = "Пресеты созданы более новой версией, изменения не сохраняются"
-_NOT_A_FILE = "Пресеты не прочитаны: это не обычный файл"
-_TOO_LARGE = "Файл пресетов слишком большой и не прочитан"
+_READ_FAILED = _("Failed to read presets, using built-in ones")
+_CORRUPT = _("The presets file is corrupted; custom presets were not loaded")
+_SKIPPED = _("Some presets are corrupted and were skipped")
+_NEWER = _("Presets were created by a newer version; changes are not saved")
+_NOT_A_FILE = _("Presets were not read: not a regular file")
+_TOO_LARGE = _("The presets file is too large and was not read")
 
 
 @dataclass(frozen=True, slots=True)

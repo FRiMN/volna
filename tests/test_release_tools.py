@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tarfile
 import tomllib
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -105,6 +106,14 @@ def test_build_runs_offline_from_the_synced_environment(tmp_path: Path) -> None:
     sdists = list(tmp_path.glob("volna-*.tar.gz"))
     assert wheels
     assert sdists
+    with zipfile.ZipFile(wheels[0]) as archive:
+        wheel_names = archive.namelist()
+    assert any(
+        name.endswith("volna/locale/en/LC_MESSAGES/volna.mo") for name in wheel_names
+    )
+    assert any(
+        name.endswith("volna/locale/ru/LC_MESSAGES/volna.mo") for name in wheel_names
+    )
     with tarfile.open(sdists[0]) as archive:
         names = archive.getnames()
     for suffix in (
@@ -112,6 +121,8 @@ def test_build_runs_offline_from_the_synced_environment(tmp_path: Path) -> None:
         "/src/volna/_version.py",
         "/data/io.github.frimn.volna.desktop",
         "/data/io.github.frimn.volna.metainfo.xml",
+        "/locale/en/LC_MESSAGES/volna.mo",
+        "/locale/ru/LC_MESSAGES/volna.po",
     ):
         assert any(name.endswith(suffix) for name in names), suffix
 

@@ -17,6 +17,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 
+from ..i18n import _
+
 
 class OperationState(Enum):
     QUEUED = "queued"
@@ -57,7 +59,7 @@ class Operation:
     total: int
     state: OperationState = OperationState.QUEUED
     done: int = 0
-    status: str = "В очереди"
+    status: str = _("Queued")
     rate: str = ""
     detail: str = ""
     cancel: Callable[[], None] | None = None
@@ -136,7 +138,7 @@ class OperationBook:
             return
 
         operation.state = OperationState.RUNNING
-        operation.status = "В работе"
+        operation.status = _("In progress")
         self._notify("changed", operation)
 
     def status(self, operation_id: int, status: str) -> None:

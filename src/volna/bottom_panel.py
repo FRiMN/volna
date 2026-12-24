@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import gi
 
+from .i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk  # noqa: E402
@@ -64,7 +66,7 @@ class BottomPanel:
             on_begin=self._on_splitter_begin,
             on_update=self._on_splitter_update,
             on_end=self._on_splitter_end,
-            tooltip="Изменить высоту нижней панели",
+            tooltip=_("Resize the bottom panel"),
         )
         self._splitter.set_resizable(open_)
 
@@ -103,10 +105,10 @@ class BottomPanel:
         header.set_size_request(-1, px(40))
 
         tabs = hbox(0)
-        self.operations_tab = self._tab("Операции", "ops", active=True)
+        self.operations_tab = self._tab(_("Operations"), "ops", active=True)
         tabs.append(self.operations_tab)
-        tabs.append(self._tab("Журнал", "journal"))
-        self.selection_tab = self._tab("Выделение", "selection")
+        tabs.append(self._tab(_("Journal"), "journal"))
+        self.selection_tab = self._tab(_("Selection"), "selection")
         tabs.append(self.selection_tab)
         header.set_start_widget(tabs)
 
@@ -121,7 +123,7 @@ class BottomPanel:
         actions.append(selection_controls)
         self.clear_button = icon_button(
             "trash",
-            "Очистить завершённые",
+            _("Clear finished"),
             self._on_clear_operations,
             size=px(28),
             icon_size=px(16),
@@ -187,7 +189,11 @@ class BottomPanel:
         The label carries the count the list shows, from two objects; below
         that the tab is still there and explains what it is for.
         """
-        text = f"Выделение ({count})" if count >= LIST_FROM else "Выделение"
+        text = (
+            _("Selection (%(count)d)") % {"count": count}
+            if count >= LIST_FROM
+            else _("Selection")
+        )
         if self.selection_tab.get_label() != text:
             self.selection_tab.set_label(text)
 
@@ -211,9 +217,9 @@ class BottomPanel:
     def _toggle_state(self) -> tuple[str, str]:
         """Glyph and label of the collapse toggle for the current state."""
         if self._open:
-            return "min", "Свернуть панель"
+            return "min", _("Collapse panel")
 
-        return "max", "Развернуть панель"
+        return "max", _("Expand panel")
 
     def _sync_actions(self) -> None:
         """Show each tab's own header actions; a collapsed panel shows none."""
@@ -230,7 +236,11 @@ class BottomPanel:
         active = sum(
             not operation.finished for operation in self._operations.operations()
         )
-        self.operations_tab.set_label(f"Операции ({active})" if active else "Операции")
+        self.operations_tab.set_label(
+            _("Operations (%(count)d)") % {"count": active}
+            if active
+            else _("Operations")
+        )
 
     def _on_splitter_begin(self) -> None:
         self._drag_start = self._height

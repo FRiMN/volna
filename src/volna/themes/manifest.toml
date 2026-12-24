@@ -11,27 +11,27 @@
 
 [[theme]]
 id = "dark"
-label = "Тёмная"
+label = "Dark"
 dark = true
 
 [[theme]]
 id = "light"
-label = "Светлая"
+label = "Light"
 dark = false
 
 [[theme]]
 id = "terracotta"
-label = "Терракота"
+label = "Terracotta"
 dark = false
 
 [[theme]]
 id = "terracotta-loft"
-label = "Терракота: лофт"
+label = "Terracotta: Loft"
 dark = true
 
 [[theme]]
 id = "terracotta-indigo"
-label = "Терракота: индиго"
+label = "Terracotta: Indigo"
 dark = true
 
 [[theme]]

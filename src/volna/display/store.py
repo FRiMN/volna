@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Protocol
 
+from ..i18n import _
+from ..paths import SettingsPaths as SettingsPaths
 from ..smallfile import read_small_text
 from .column_widths import ColumnWidths
 from .files import preserve_invalid, write_atomically
@@ -25,18 +25,21 @@ from .settings import (
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
     DEFAULT_FOLDER_SIZE_DEPTH,
+    DEFAULT_INTERFACE_LANGUAGE,
     DEFAULT_LOW_SPACE_THRESHOLD,
     DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
     FileIcons,
     FolderIcons,
     FolderSizeDepth,
+    InterfaceLanguage,
     StartupDirectory,
     Theme,
     ViewSettings,
     file_icons_from_value,
     folder_icons_from_value,
     folder_size_depth_from_value,
+    interface_language_from_value,
     low_space_threshold_from_value,
     startup_directory_from_value,
     theme_from_value,
@@ -48,32 +51,11 @@ MAX_DOCUMENT_BYTES = 1 << 20
 
 _LOG = logging.getLogger("volna.display.store")
 
-_READ_FAILED = "Не удалось прочитать настройки, используются значения по умолчанию"
-_CORRUPT = "Файл настроек повреждён, используются значения по умолчанию"
-_NEWER = "Настройки созданы более новой версией, используются значения по умолчанию"
-_NOT_A_FILE = "Настройки не прочитаны: это не обычный файл"
-_TOO_LARGE = "Файл настроек слишком большой и не прочитан"
-
-
-@dataclass(frozen=True, slots=True)
-class SettingsPaths:
-    directory: Path
-    file: Path
-
-    @classmethod
-    def default(cls, environ: Mapping[str, str] | None = None) -> SettingsPaths | None:
-        """Resolve XDG paths; ``None`` when neither config dir nor home exists."""
-        env = os.environ if environ is None else environ
-        base = env.get("XDG_CONFIG_HOME")
-        if base:
-            directory = Path(base) / "volna"
-        else:
-            home = env.get("HOME")
-            if not home:
-                return None
-            directory = Path(home) / ".config" / "volna"
-
-        return cls(directory=directory, file=directory / "settings.json")
+_READ_FAILED = _("Failed to read settings, using defaults")
+_CORRUPT = _("The settings file is corrupted; using defaults")
+_NEWER = _("Settings were created by a newer version; defaults are used")
+_NOT_A_FILE = _("Settings were not read: not a regular file")
+_TOO_LARGE = _("The settings file is too large and was not read")
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +64,9 @@ class SettingsDocument:
     # Application appearance, outside the per-tab snapshot and the presets:
     # one choice for the whole app (product/light-theme-switch.md).
     theme: Theme = DEFAULT_THEME
+    # Interface language: ``system`` follows the process locale, an explicit
+    # ``ru``/``en`` overrides it on the next launch.
+    language: InterfaceLanguage = DEFAULT_INTERFACE_LANGUAGE
     # Global table layout, outside the per-tab view snapshot (D30). A file
     # without the key reads as the design defaults.
     columns: ColumnWidths = field(default_factory=ColumnWidths)
@@ -139,6 +124,7 @@ class ViewSettingsStore(Protocol):
         window: WindowGeometry | None = None,
         folder_size_enabled: bool = False,
         folder_size_depth: FolderSizeDepth = DEFAULT_FOLDER_SIZE_DEPTH,
+        language: InterfaceLanguage = DEFAULT_INTERFACE_LANGUAGE,
     ) -> bool:
         """Persist the last view, the column widths, the panel layout, the
         theme, both icon modes, the device threshold, the hidden places,
@@ -167,6 +153,7 @@ class MemoryViewSettingsStore:
         window: WindowGeometry | None = None,
         folder_size_enabled: bool = False,
         folder_size_depth: FolderSizeDepth = DEFAULT_FOLDER_SIZE_DEPTH,
+        language: InterfaceLanguage = DEFAULT_INTERFACE_LANGUAGE,
     ) -> None:
         self._view = view
         self._columns = columns or ColumnWidths()
@@ -182,6 +169,7 @@ class MemoryViewSettingsStore:
         self._window = window if window is not None else WindowGeometry()
         self._folder_size_enabled = folder_size_enabled
         self._folder_size_depth = folder_size_depth
+        self._language = language
 
     def load(self) -> SettingsDocument:
         return SettingsDocument(
@@ -198,6 +186,7 @@ class MemoryViewSettingsStore:
             window=self._window,
             folder_size_enabled=self._folder_size_enabled,
             folder_size_depth=self._folder_size_depth,
+            language=self._language,
             issues=self._issues,
         )
 
@@ -216,6 +205,7 @@ class MemoryViewSettingsStore:
         window: WindowGeometry | None = None,
         folder_size_enabled: bool = False,
         folder_size_depth: FolderSizeDepth = DEFAULT_FOLDER_SIZE_DEPTH,
+        language: InterfaceLanguage = DEFAULT_INTERFACE_LANGUAGE,
     ) -> bool:
         self._view = view
         self._columns = columns
@@ -230,6 +220,7 @@ class MemoryViewSettingsStore:
         self._window = window if window is not None else WindowGeometry()
         self._folder_size_enabled = folder_size_enabled
         self._folder_size_depth = folder_size_depth
+        self._language = language
         return True
 
 
@@ -289,6 +280,7 @@ class JsonViewSettingsStore:
         window: WindowGeometry | None = None,
         folder_size_enabled: bool = False,
         folder_size_depth: FolderSizeDepth = DEFAULT_FOLDER_SIZE_DEPTH,
+        language: InterfaceLanguage = DEFAULT_INTERFACE_LANGUAGE,
     ) -> bool:
         if self._read_only:
             _LOG.warning("settings are read-only: %s", self._paths.file)
@@ -308,6 +300,7 @@ class JsonViewSettingsStore:
             window if window is not None else WindowGeometry(),
             folder_size_enabled,
             folder_size_depth,
+            language,
         )
         if payload == self._last_payload:
             return True
@@ -354,6 +347,7 @@ class JsonViewSettingsStore:
         # whose view block is missing or unusable still carries the user's
         # appearance choices.
         theme = theme_from_value(raw.get("theme"))
+        language = interface_language_from_value(raw.get("language"))
         file_icons = file_icons_from_value(raw.get("file_icons"))
         folder_icons = folder_icons_from_value(raw.get("folder_icons"))
         low_space_gib = low_space_threshold_from_value(raw.get("low_space_gib")).value
@@ -380,6 +374,7 @@ class JsonViewSettingsStore:
                 folder_size_enabled=folder_size_enabled,
                 folder_size_depth=folder_size_depth,
                 window=window,
+                language=language,
             )
 
         return SettingsDocument(
@@ -396,6 +391,7 @@ class JsonViewSettingsStore:
             folder_size_enabled=folder_size_enabled,
             folder_size_depth=folder_size_depth,
             window=window,
+            language=language,
         )
 
     def _write_atomically(self, payload: str) -> None:
@@ -414,7 +410,7 @@ class JsonViewSettingsStore:
 def create_store(paths: SettingsPaths | None) -> ViewSettingsStore:
     if paths is None:
         return MemoryViewSettingsStore(
-            issues=("Каталог настроек недоступен, изменения не сохраняются",)
+            issues=(_("Settings directory is unavailable; changes are not saved"),)
         )
 
     return JsonViewSettingsStore(paths)
@@ -434,6 +430,7 @@ def _encode(
     window: WindowGeometry | None = None,
     folder_size_enabled: bool = False,
     folder_size_depth: FolderSizeDepth = DEFAULT_FOLDER_SIZE_DEPTH,
+    language: InterfaceLanguage = DEFAULT_INTERFACE_LANGUAGE,
 ) -> str:
     if last_directory is not None:
         try:
@@ -450,6 +447,7 @@ def _encode(
     document = {
         "schema_version": SCHEMA_VERSION,
         "theme": theme.id,
+        "language": language.value,
         "file_icons": file_icons.value,
         "folder_icons": folder_icons.value,
         "low_space_gib": low_space_gib,

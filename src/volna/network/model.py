@@ -28,6 +28,8 @@ from urllib.parse import urlsplit
 
 import gi
 
+from ..i18n import _
+
 gi.require_version("Gio", "2.0")
 
 from gi.repository import Gio, GLib  # noqa: E402
@@ -62,7 +64,7 @@ _SCHEME_LABELS = {
     "dns-sd": "DNS-SD",
     "ftp": "FTP",
     "ftps": "FTP",
-    "network": "Сеть",
+    "network": _("Network"),
     "nfs": "NFS",
     "sftp": "SFTP",
     "smb": "SMB",
@@ -174,15 +176,23 @@ def _mounted(
         # ``matches`` wants the error domain as a GQuark: the enum type never
         # equals it, so cancellation used to read as a mount failure.
         if exc.matches(Gio.io_error_quark(), Gio.IOErrorEnum.CANCELLED):
-            on_done(None, "Подключение отменено")
+            on_done(None, _("Mounting cancelled"))
         else:
-            on_done(None, f"Не удалось подключить «{place.label}»: {_message(exc)}")
+            on_done(
+                None,
+                _("Failed to mount “%(label)s”: %(reason)s")
+                % {"label": place.label, "reason": _message(exc)},
+            )
         return
 
     try:
         mount = file.find_enclosing_mount(None)
     except GLib.Error as exc:
-        on_done(None, f"Не удалось подключить «{place.label}»: {_message(exc)}")
+        on_done(
+            None,
+            _("Failed to mount “%(label)s”: %(reason)s")
+            % {"label": place.label, "reason": _message(exc)},
+        )
         return
 
     root = mount.get_root() if mount is not None else None
@@ -190,8 +200,9 @@ def _mounted(
     if path is None:
         on_done(
             None,
-            "Сетевое расположение подключено, но локального пути нет: "
-            "установите gvfs-fuse",
+            _(
+                "The network location is mounted but has no local path: install gvfs-fuse"
+            ),
         )
         return
 
@@ -207,7 +218,7 @@ def _read_mounts() -> list[NetworkPlace]:
             NetworkPlace(
                 uri=path.as_uri(),
                 label=path.name or mount.point,
-                detail="Подключено",
+                detail=_("Connected"),
                 path=path,
                 source=mount.device,
             )
@@ -270,7 +281,7 @@ def _read_remote_mounts(monitor: Gio.VolumeMonitor) -> Iterable[NetworkPlace]:
         yield NetworkPlace(
             uri=uri,
             label=label,
-            detail="Подключено",
+            detail=_("Connected"),
             path=Path(path) if path else None,
             source=uri,
         )

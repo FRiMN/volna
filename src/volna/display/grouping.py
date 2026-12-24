@@ -20,6 +20,7 @@ from enum import StrEnum
 from typing import ClassVar
 
 from ..core import Entry
+from ..i18n import _
 
 
 # The stored setting value, deliberately not a strategy object: this enum is
@@ -80,7 +81,7 @@ class Group:
 # every criterion's own buckets, and its key is deliberately not namespaced by
 # a criterion: the same group serves date and size grouping and must not
 # collide with `today`, `size:*` or any other criterion bucket.
-_FOLDERS = Bucket("folders", "Папки", (-1.0,))
+_FOLDERS = Bucket("folders", _("Folders"), (-1.0,))
 
 
 class GroupingStrategy(abc.ABC):
@@ -139,23 +140,23 @@ class DateGrouping(GroupingStrategy):
     ``folders_first`` apply inside every group without a second sort (D3).
     """
 
-    label = "По дате изменения"
+    label = _("By modification date")
 
     _DAY = 86_400.0
-    _TODAY = Bucket("today", "Сегодня", (0.0,))
-    _YESTERDAY = Bucket("yesterday", "Вчера", (1.0,))
-    _OLDER = Bucket("older", "Неделю назад", (3.0,))
-    _UNKNOWN = Bucket("unknown", "Без даты", (4.0,))
+    _TODAY = Bucket("today", _("Today"), (0.0,))
+    _YESTERDAY = Bucket("yesterday", _("Yesterday"), (1.0,))
+    _OLDER = Bucket("older", _("A week ago"), (3.0,))
+    _UNKNOWN = Bucket("unknown", _("No date"), (4.0,))
 
     # Calendar weekday names; index matches ``time.localtime(...).tm_wday``.
     _WEEKDAYS: ClassVar[tuple[str, ...]] = (
-        "Понедельник",
-        "Вторник",
-        "Среда",
-        "Четверг",
-        "Пятница",
-        "Суббота",
-        "Воскресенье",
+        _("Monday"),
+        _("Tuesday"),
+        _("Wednesday"),
+        _("Thursday"),
+        _("Friday"),
+        _("Saturday"),
+        _("Sunday"),
     )
 
     def bucket_resolver(
@@ -211,7 +212,7 @@ class SizeGrouping(GroupingStrategy):
     the bottom.
     """
 
-    label = "По размеру"
+    label = _("By size")
 
     @dataclass(frozen=True, slots=True)
     class Band(Bucket):
@@ -227,23 +228,23 @@ class SizeGrouping(GroupingStrategy):
     # empty file up to anything above a gibibyte. Bytes are the scanner's
     # ``st_size``, the same number the Size column shows.
     BANDS: ClassVar[tuple[Band, ...]] = (
-        Band("size:empty", "0 Б", (1.0,), 0, 1),
-        Band("size:tiny", "до 10 КиБ", (2.0,), 1, 10 * 1024),
-        Band("size:small", "10–100 КиБ", (3.0,), 10 * 1024, 100 * 1024),
-        Band("size:medium", "100 КиБ–1 МиБ", (4.0,), 100 * 1024, 1024 * 1024),
-        Band("size:large", "1–10 МиБ", (5.0,), 1024 * 1024, 10 * 1024 * 1024),
-        Band("size:huge", "10–100 МиБ", (6.0,), 10 * 1024 * 1024, 100 * 1024 * 1024),
+        Band("size:empty", _("0 B"), (1.0,), 0, 1),
+        Band("size:tiny", _("up to 10 KiB"), (2.0,), 1, 10 * 1024),
+        Band("size:small", _("10–100 KiB"), (3.0,), 10 * 1024, 100 * 1024),
+        Band("size:medium", _("100 KiB–1 MiB"), (4.0,), 100 * 1024, 1024 * 1024),
+        Band("size:large", _("1–10 MiB"), (5.0,), 1024 * 1024, 10 * 1024 * 1024),
+        Band("size:huge", _("10–100 MiB"), (6.0,), 10 * 1024 * 1024, 100 * 1024 * 1024),
         Band(
             "size:giant",
-            "100 МиБ–1 ГиБ",
+            _("100 MiB–1 GiB"),
             (7.0,),
             100 * 1024 * 1024,
             1024 * 1024 * 1024,
         ),
-        Band("size:colossal", "больше 1 ГиБ", (8.0,), 1024 * 1024 * 1024, None),
+        Band("size:colossal", _("over 1 GiB"), (8.0,), 1024 * 1024 * 1024, None),
     )
 
-    _NO_SIZE = Bucket("size:unknown", "Без размера", (float(len(BANDS) + 1),))
+    _NO_SIZE = Bucket("size:unknown", _("No size"), (float(len(BANDS) + 1),))
 
     def bucket_resolver(
         self, *, now: float, group_folders: bool = False
@@ -273,7 +274,7 @@ class SizeGrouping(GroupingStrategy):
 class FlatGrouping(GroupingStrategy):
     """No grouping: the whole listing is one caption-less block."""
 
-    label = "Без группировки"
+    label = _("No grouping")
 
     _ONE = Bucket(None, None, ())
 

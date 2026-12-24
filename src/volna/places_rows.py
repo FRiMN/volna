@@ -19,6 +19,7 @@ from pathlib import Path
 
 from .bookmarks import Bookmark
 from .devices import network_mounts, read_devices
+from .i18n import _
 from .network import volume_places
 from .places import Place, VolumePlace
 from .views.format import format_size
@@ -44,8 +45,12 @@ def device_rows() -> tuple[Place, ...]:
             device.path,
             "drive",
             summary=(
-                f"{device.path} · свободно {format_size(device.free)} "
-                f"из {format_size(device.total)}"
+                _("%(path)s · %(free)s free of %(total)s")
+                % {
+                    "path": device.path,
+                    "free": format_size(device.free),
+                    "total": format_size(device.total),
+                }
             ),
         )
         for device in read_devices().entries
@@ -61,7 +66,7 @@ def unmounted_rows(volumes: Iterable[RemovableVolume]) -> tuple[VolumePlace, ...
     rows: list[VolumePlace] = []
     for volume in volumes:
         detail = " · ".join(part for part in (volume.drive, volume.device) if part)
-        summary = f"{volume.label} · не смонтирован"
+        summary = _("%(label)s · not mounted") % {"label": volume.label}
         if detail:
             summary = f"{summary} · {detail}"
 
@@ -97,14 +102,18 @@ def network_rows() -> tuple[Place, ...]:
                 path.name or mount.point,
                 path,
                 "network",
-                summary=f"{mount.point} · {mount.fstype or 'Подключено'}",
+                summary=_("%(point)s · %(fs)s")
+                % {
+                    "point": mount.point,
+                    "fs": mount.fstype or _("Connected"),
+                },
             )
         )
 
     try:
         gvfs = volume_places()
     except Exception:  # a broken volume monitor must not break the group
-        _LOG.exception("reading GVfs mounts for «Места» failed")
+        _LOG.exception("reading GVfs mounts for places failed")
         gvfs = []
 
     for place in gvfs:

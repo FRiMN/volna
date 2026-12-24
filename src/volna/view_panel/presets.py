@@ -21,6 +21,8 @@ from typing import Protocol
 
 import gi
 
+from ..i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk, Pango  # noqa: E402
@@ -31,9 +33,9 @@ from ..glyph import icon  # noqa: E402
 from ..size import px  # noqa: E402
 from .controls import section  # noqa: E402
 
-PRESETS_TITLE = "Пресеты"
-UNMANAGED_LABEL = "Настроено вручную"
-MANUAL_BIND_HINT = "Нельзя привязать «Настроено вручную»: выберите пресет в списке"
+PRESETS_TITLE = _("Presets")
+UNMANAGED_LABEL = _("Configured manually")
+MANUAL_BIND_HINT = _("Cannot bind “Configured manually”: choose a preset in the list")
 
 # The menu is a popup surface: GTK positions it near the anchor but does not
 # scroll it, so a long list used to run off the screen and the tail was
@@ -117,16 +119,17 @@ class _UnboundActions(_BindingActionStrategy):
         if active is None:
             return (
                 _BindingAction(
-                    "Привязать папку к пресету",
+                    _("Bind folder to preset"),
                     host.bind_current_preset,
                     enabled=False,
                 ),
             )
         return (
             _BindingAction(
-                "Привязать папку к пресету",
+                _("Bind folder to preset"),
                 host.bind_current_preset,
-                tooltip=f"Привязать папку и вложенные к пресету «{active}»",
+                tooltip=_("Bind the folder and its subfolders to the preset “%(name)s”")
+                % {"name": active},
             ),
         )
 
@@ -141,14 +144,14 @@ class _InheritedActions(_BindingActionStrategy):
         if active is None:
             return (
                 _BindingAction(
-                    "Закрепить пресет для этой папки",
+                    _("Pin preset for this folder"),
                     host.bind_current_preset,
                     enabled=False,
                 ),
             )
         return (
             _BindingAction(
-                f"Закрепить «{active}» для этой папки",
+                _("Pin “%(name)s” for this folder") % {"name": active},
                 host.bind_current_preset,
             ),
         )
@@ -162,7 +165,7 @@ class _BoundActions(_BindingActionStrategy):
     ) -> tuple[_BindingAction, ...]:
         replace = self._replace_action(view, host)
         unbind = _BindingAction(
-            "Снять привязку",
+            _("Remove binding"),
             host.unbind_current_preset,
             danger=True,
         )
@@ -175,14 +178,14 @@ class _BoundActions(_BindingActionStrategy):
         active = view.active_preset_name
         if active is None:
             return _BindingAction(
-                "Заменить привязку",
+                _("Replace binding"),
                 host.bind_current_preset,
                 enabled=False,
             )
         if _same_active_preset(view):
             return None
         return _BindingAction(
-            f"Заменить на «{active}»",
+            _("Replace with “%(name)s”") % {"name": active},
             host.bind_current_preset,
         )
 
@@ -263,8 +266,8 @@ class PresetsSection:
 
         self._save = Gtk.Button()
         self._save.add_css_class("volna-preset-save")
-        self._save.set_tooltip_text("Сохранить пресет")
-        self._save.update_property([Gtk.AccessibleProperty.LABEL], ["Сохранить пресет"])
+        self._save.set_tooltip_text(_("Save preset"))
+        self._save.update_property([Gtk.AccessibleProperty.LABEL], [_("Save preset")])
         self._save.set_child(icon("save", px(16)))
         self._save.connect("clicked", lambda _b: self._actions.open_save_dialog())
 
@@ -336,12 +339,11 @@ class PresetsSection:
     def sync(self) -> None:
         """Reflect the current presets, selection and derived label."""
         active = self._actions.active_preset()
-        label_text = active.name if active is not None else UNMANAGED_LABEL
+        label_text = active.display_name if active is not None else UNMANAGED_LABEL
         self._name.set_text(label_text)
-        self._select.set_tooltip_text(f"Пресет: {label_text}")
-        self._select.update_property(
-            [Gtk.AccessibleProperty.LABEL], [f"Пресет: {label_text}"]
-        )
+        tooltip = _("Preset: %(name)s") % {"name": label_text}
+        self._select.set_tooltip_text(tooltip)
+        self._select.update_property([Gtk.AccessibleProperty.LABEL], [tooltip])
         self._rebuild_rows(active)
         self._sync_binding(self._actions.binding_view())
 
@@ -370,9 +372,9 @@ class PresetsSection:
             self._binding.add_css_class("is-expanded")
         self._binding.set_tooltip_text(hint)
         action_label = (
-            "Скрыть действия привязки"
+            _("Hide binding actions")
             if self._binding_expanded
-            else "Показать действия привязки"
+            else _("Show binding actions")
         )
         self._binding.update_property(
             [Gtk.AccessibleProperty.DESCRIPTION],
@@ -407,27 +409,36 @@ class PresetsSection:
         if not view.temporary:
             return None
         if view.base_preset_name is None:
-            return "При выходе вернётся: настроено вручную"
+            return _("On exit returns to: configured manually")
 
-        return f"При выходе вернётся: «{view.base_preset_name}»"
+        return _("On exit returns to: “%(name)s”") % {"name": view.base_preset_name}
 
     @staticmethod
     def _binding_text(view: BindingView) -> str:
         if view.state == "own":
-            text = f"Папка и вложенные: «{view.preset_name}»"
-            return f"{text} · временно" if view.temporary else text
+            text = _("Folder and subfolders: “%(name)s”") % {"name": view.preset_name}
+            return (
+                _("%(text)s · temporary") % {"text": text} if view.temporary else text
+            )
         if view.state == "inherited":
             origin = single_line_path(view.origin or "")
-            text = f"Наследуется от {origin}: «{view.preset_name}»"
-            return f"{text} · временно" if view.temporary else text
+            text = _("Inherited from %(origin)s: “%(name)s”") % {
+                "origin": origin,
+                "name": view.preset_name,
+            }
+            return (
+                _("%(text)s · temporary") % {"text": text} if view.temporary else text
+            )
         if view.state == "broken":
             if view.own or not view.origin:
-                return "Папка и вложенные: пресет не найден"
-            return f"Наследуется от {single_line_path(view.origin)}: пресет не найден"
+                return _("Folder and subfolders: preset not found")
+            return _("Inherited from %(origin)s: preset not found") % {
+                "origin": single_line_path(view.origin)
+            }
         if view.trash:
-            return "Вид папки: недоступно в корзине"
+            return _("Folder view: unavailable in the Trash")
         if view.state in ("none", "unavailable"):
-            return "Вид папки: не задан"
+            return _("Folder view: not set")
         return ""
 
     def _rebuild_binding_actions(self, view: BindingView) -> None:
@@ -580,7 +591,7 @@ class PresetsSection:
         check.set_opacity(1.0 if is_current else 0.0)
         line.append(check)
 
-        name = Gtk.Label(label=preset.name)
+        name = Gtk.Label(label=preset.display_name)
         name.add_css_class("volna-preset-item-name")
         name.set_halign(Gtk.Align.START)
         name.set_hexpand(True)
@@ -597,8 +608,8 @@ class PresetsSection:
 
         rename = Gtk.Button()
         rename.add_css_class("volna-preset-act")
-        rename.set_tooltip_text("Переименовать")
-        rename.update_property([Gtk.AccessibleProperty.LABEL], ["Переименовать"])
+        rename.set_tooltip_text(_("Rename"))
+        rename.update_property([Gtk.AccessibleProperty.LABEL], [_("Rename")])
         rename.set_child(icon("pencil", px(14)))
         rename.connect(
             "clicked", lambda _b: self._actions.open_rename_dialog(preset.id)
@@ -608,8 +619,8 @@ class PresetsSection:
         delete = Gtk.Button()
         delete.add_css_class("volna-preset-act")
         delete.add_css_class("is-danger")
-        delete.set_tooltip_text("Удалить")
-        delete.update_property([Gtk.AccessibleProperty.LABEL], ["Удалить"])
+        delete.set_tooltip_text(_("Delete"))
+        delete.update_property([Gtk.AccessibleProperty.LABEL], [_("Delete")])
         delete.set_child(icon("trash", px(14)))
         delete.connect(
             "clicked", lambda _b: self._actions.open_delete_dialog(preset.id)

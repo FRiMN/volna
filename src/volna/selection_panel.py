@@ -20,6 +20,8 @@ from dataclasses import replace
 
 import gi
 
+from .i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gdk, Gio, Gtk  # noqa: E402
@@ -41,13 +43,13 @@ LIST_FROM = 2
 
 
 _KEY_OPTIONS: tuple[tuple[SortKey, str], ...] = (
-    (SortKey.NAME, "Имя"),
-    (SortKey.SIZE, "Размер"),
-    (SortKey.MTIME, "Изменён"),
+    (SortKey.NAME, _("Name")),
+    (SortKey.SIZE, _("Size")),
+    (SortKey.MTIME, _("Modified")),
 )
 _DIRECTION_OPTIONS: tuple[tuple[bool, str], ...] = (
-    (False, "По возрастанию"),
-    (True, "По убыванию"),
+    (False, _("Ascending")),
+    (True, _("Descending")),
 )
 _KEY_LABELS = dict(_KEY_OPTIONS)
 _DIRECTION_LABELS = dict(_DIRECTION_OPTIONS)
@@ -148,7 +150,7 @@ class _SortMenu(Gtk.MenuButton):
         direction = _DIRECTION_LABELS[self._reverse].lower()
         caption = f"{_KEY_LABELS[self._key]} · {direction}"
         self._caption.set_text(caption)
-        tooltip = f"Сортировка выделенных: {caption}"
+        tooltip = _("Selection sort: %(caption)s") % {"caption": caption}
         self.set_tooltip_text(tooltip)
         self.update_property([Gtk.AccessibleProperty.LABEL], [tooltip])
 
@@ -263,7 +265,7 @@ class _RowMenu:
         menu.add_css_class("volna-menu-box")
         button = Gtk.Button()
         button.add_css_class("volna-menu-item")
-        text = Gtk.Label(label="Убрать из выделения", xalign=0)
+        text = Gtk.Label(label=_("Remove from selection"), xalign=0)
         text.add_css_class("volna-menu-label")
         button.set_child(text)
         button.connect("clicked", lambda _button: self._remove())
@@ -302,7 +304,7 @@ class SelectionPanel:
         )
         self._view.add_css_class("volna-sel-list")
         self._view.update_property(
-            [Gtk.AccessibleProperty.LABEL], ["Выделенные объекты"]
+            [Gtk.AccessibleProperty.LABEL], [_("Selected objects")]
         )
 
         self._scroller = Gtk.ScrolledWindow()
@@ -312,7 +314,7 @@ class SelectionPanel:
         self._scroller.set_child(self._view)
         self._scroller.add_css_class("volna-sel-scroll")
 
-        self._empty = label("Выделите два объекта или больше", "volna-sel-empty")
+        self._empty = label(_("Select two objects or more"), "volna-sel-empty")
         self._empty.set_halign(Gtk.Align.CENTER)
         self._empty.set_valign(Gtk.Align.CENTER)
         self._empty.set_hexpand(True)

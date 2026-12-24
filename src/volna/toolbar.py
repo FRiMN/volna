@@ -13,6 +13,8 @@ from typing import Protocol
 
 import gi
 
+from .i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk  # noqa: E402
@@ -75,9 +77,9 @@ class Toolbar(Gtk.Box):
         self.append(titlebar_free_space(vertical_separator()))
 
         navigation = hbox(px(2))
-        self.back = nav_button("back", "Назад", host.go_back)
-        self.forward = nav_button("fwd", "Вперёд", host.go_forward)
-        self.up = nav_button("up", "В родительскую папку", host.go_up)
+        self.back = nav_button("back", _("Back"), host.go_back)
+        self.forward = nav_button("fwd", _("Forward"), host.go_forward)
+        self.up = nav_button("up", _("Up to parent folder"), host.go_up)
         navigation.append(self.back)
         navigation.append(self.forward)
         navigation.append(self.up)
@@ -91,7 +93,7 @@ class Toolbar(Gtk.Box):
         spacer.set_size_request(px(8), -1)
         self.append(spacer)
 
-        self.append(icon_button("gear", "Настройки", host.open_settings))
+        self.append(icon_button("gear", _("Settings"), host.open_settings))
         self.append(titlebar_free_space(vertical_separator()))
         self.append(self._window_controls())
 
@@ -134,7 +136,7 @@ class Toolbar(Gtk.Box):
         button.add_css_class("volna-menu-button")
         button.set_size_request(px(32), px(32))
         button.set_valign(Gtk.Align.CENTER)
-        button.set_tooltip_text("Главное меню")
+        button.set_tooltip_text(_("Main menu"))
         button.set_child(icon("menu", px(20)))
         self.menu_button = button
         self.menu_popover = self._main_menu()
@@ -144,7 +146,8 @@ class Toolbar(Gtk.Box):
             "show", lambda *_args: self.menu_button.set_tooltip_text(None)
         )
         self.menu_popover.connect(
-            "closed", lambda *_args: self.menu_button.set_tooltip_text("Главное меню")
+            "closed",
+            lambda *_args: self.menu_button.set_tooltip_text(_("Main menu")),
         )
         button.set_popover(self.menu_popover)
         return button
@@ -156,23 +159,23 @@ class Toolbar(Gtk.Box):
 
         items = vbox(px(2))
         items.add_css_class("volna-menu-box")
-        items.append(self._menu_item("Новая вкладка", "win.new-tab", shortcut="Ctrl+T"))
-        items.append(self._menu_item("Создать файл", "win.create-file"))
-        items.append(self._menu_item("Создать папку", "win.create-folder"))
-        items.append(self._menu_item("Вставить", "win.paste"))
+        items.append(self._menu_item(_("New tab"), "win.new-tab", shortcut="Ctrl+T"))
+        items.append(self._menu_item(_("Create file"), "win.create-file"))
+        items.append(self._menu_item(_("Create folder"), "win.create-folder"))
+        items.append(self._menu_item(_("Paste"), "win.paste"))
         items.append(
             self._menu_item(
-                "Добавить в закладки", "win.bookmark-add", shortcut="Ctrl+B"
+                _("Add to bookmarks"), "win.bookmark-add", shortcut="Ctrl+B"
             )
         )
-        items.append(self._menu_item("Обновить", "win.reload", shortcut="Ctrl+R"))
+        items.append(self._menu_item(_("Refresh"), "win.reload", shortcut="Ctrl+R"))
         items.append(self._menu_separator())
         self.close_menu_item = self._menu_item(
-            "Закрыть вкладку", "win.close-tab", shortcut="Ctrl+W"
+            _("Close tab"), "win.close-tab", shortcut="Ctrl+W"
         )
         items.append(self.close_menu_item)
         items.append(self._menu_separator())
-        items.append(self._menu_item("О программе", "win.about"))
+        items.append(self._menu_item(_("About"), "win.about"))
 
         popover.set_child(items)
         return popover
@@ -207,7 +210,7 @@ class Toolbar(Gtk.Box):
         minimize = icon_stub(
             "min",
             size=WINDOW_BUTTON_WIDTH,
-            tooltip="Свернуть",
+            tooltip=_("Collapse"),
             extra_class="volna-win",
         )
         make_clickable(minimize, self._host.minimize_window)
@@ -216,7 +219,7 @@ class Toolbar(Gtk.Box):
         maximize = icon_stub(
             "max",
             size=WINDOW_BUTTON_WIDTH,
-            tooltip="Развернуть на весь экран",
+            tooltip=_("Full screen"),
             extra_class="volna-win",
         )
         make_clickable(maximize, self._host.toggle_maximize)
@@ -225,7 +228,7 @@ class Toolbar(Gtk.Box):
         close = icon_stub(
             "close",
             size=WINDOW_BUTTON_WIDTH,
-            tooltip="Закрыть",
+            tooltip=_("Close"),
             extra_class="volna-win",
         )
         close.add_css_class("volna-win-close")

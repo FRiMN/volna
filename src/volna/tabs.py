@@ -14,6 +14,8 @@ from collections.abc import Callable
 
 import gi
 
+from .i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import GLib, Gtk  # noqa: E402
@@ -54,7 +56,7 @@ class TabButton(Gtk.Box):
         self.close.add_css_class("volna-tab-close")
         self.close.set_child(icon("close", px(12)))
         self.close.set_valign(Gtk.Align.CENTER)
-        self.close.set_tooltip_text("Закрыть вкладку")
+        self.close.set_tooltip_text(_("Close tab"))
         self.close.connect("clicked", lambda _button: on_close(tab))
         self.append(self.close)
 

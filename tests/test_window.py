@@ -27,6 +27,7 @@ from volna.display import (  # noqa: E402
     LowSpaceThreshold,
     PlacesState,
 )
+from volna.i18n import _  # noqa: E402
 from volna.places import Place  # noqa: E402
 from volna.size import px  # noqa: E402
 
@@ -232,9 +233,11 @@ def _main_window(
     places_state=None,
     watch_factory=None,
     settings=None,
+    language=None,
 ):
     from volna.display import (
         DEFAULT_FOLDER_SIZE_DEPTH,
+        DEFAULT_INTERFACE_LANGUAGE,
         MemoryViewSettingsStore,
         PanelState,
         ViewSettings,
@@ -260,6 +263,7 @@ def _main_window(
                 if folder_size_depth is not None
                 else DEFAULT_FOLDER_SIZE_DEPTH
             ),
+            language=(DEFAULT_INTERFACE_LANGUAGE if language is None else language),
             issues=tuple(startup_issues),
             places=places,
             places_state=places_state or PlacesState(),
@@ -3568,6 +3572,53 @@ def _gear_button(window: object) -> object:
     raise AssertionError("the settings gear button is missing")
 
 
+def test_language_setting_is_saved_and_asks_for_restart(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.display import InterfaceLanguage, MemoryViewSettingsStore
+
+    store = MemoryViewSettingsStore()
+    window = _main_window(tmp_path, settings_store=store)
+    try:
+        window.present()
+        _pump_seconds(0.1)
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.1)
+
+        settings = window._settings_window
+        assert settings is not None
+        select = settings._language_select
+        assert select.current is InterfaceLanguage.SYSTEM
+        assert select.value.get_text() == "Системный"
+        assert select.hint.get_text() == "Следовать языку системной локали."
+        assert [
+            label.get_text()
+            for label in _by_class(select.list, "volna-select-item-name")
+        ] == ["Системный", "Русский", "English"]
+        assert "Новый язык применяется после перезапуска." in [
+            label.get_text() for label in _by_class(settings, "volna-settings-hint")
+        ]
+
+        row = next(
+            row for row, mode in select.rows.items() if mode is InterfaceLanguage.RU
+        )
+        select.list.emit("row-activated", row)
+        _pump_seconds(0.05)
+
+        assert store.load().language is InterfaceLanguage.RU
+        assert window._language is InterfaceLanguage.RU
+        assert _status_text(window) == "Язык интерфейса изменится после перезапуска."
+
+        settings.close()
+        _gear_button(window).emit("clicked")
+        _pump_seconds(0.05)
+        reopened = window._settings_window
+        assert reopened is not None
+        assert reopened._language_select.current is InterfaceLanguage.RU
+    finally:
+        _close(window)
+
+
 def test_a_main_popup_dismisses_the_settings_window(
     gtk_display, tmp_path: Path
 ) -> None:
@@ -3613,7 +3664,7 @@ def _theme_groups(settings: object) -> list[str]:
 
 def _choose_theme(settings: object, theme: object) -> None:
     for label in _by_class(settings, "volna-theme-item-name"):
-        if label.get_text() == theme.label:
+        if label.get_text() == _(theme.label):
             row = label.get_parent().get_parent()
             settings._theme_list.emit("row-activated", row)
             return
@@ -3644,8 +3695,8 @@ def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) ->
         assert settings is not None
         assert settings.get_visible()
         menu = _theme_menu(settings)
-        dark = [theme.label for theme in THEMES if theme.is_dark]
-        light = [theme.label for theme in THEMES if not theme.is_dark]
+        dark = [_(theme.label) for theme in THEMES if theme.is_dark]
+        light = [_(theme.label) for theme in THEMES if not theme.is_dark]
         assert _theme_labels(settings) == dark + light
         assert _theme_groups(settings) == ["Тёмные", "Светлые"]
 
@@ -3653,7 +3704,7 @@ def test_opening_settings_shows_the_theme_switch(gtk_display, tmp_path: Path) ->
         groups = _by_class(settings, "volna-theme-group-row")
         assert [row.get_activatable() for row in groups] == [False, False]
 
-        assert settings._theme_name.get_text() == DEFAULT_THEME.label
+        assert settings._theme_name.get_text() == _(DEFAULT_THEME.label)
         assert menu.get_popover() is not None
         assert not settings._theme_popover.get_visible()
 
@@ -3815,7 +3866,7 @@ def test_switching_to_light_theme_applies_and_persists(
         reopened = window._settings_window
         assert reopened is not None
         assert reopened._theme is THEMES_BY_ID["light"]
-        assert reopened._theme_name.get_text() == THEMES_BY_ID["light"].label
+        assert reopened._theme_name.get_text() == _(THEMES_BY_ID["light"].label)
     finally:
         _close(window)
         manager.apply(DEFAULT_THEME)
@@ -3858,7 +3909,7 @@ def test_an_inspired_palette_shows_its_source(gtk_display, tmp_path: Path) -> No
         assert row.get_visible()
         link = _by_class(settings, "volna-theme-source-link")[0]
         assert link.get_uri() == source.url
-        assert link.get_label() == THEMES_BY_ID["bebop"].label
+        assert link.get_label() == _(THEMES_BY_ID["bebop"].label)
         author = _by_class(settings, "volna-theme-source-author")[0]
         assert author.get_text() == f"— {source.author}"
     finally:

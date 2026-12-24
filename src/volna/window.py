@@ -34,6 +34,8 @@ from pathlib import Path
 
 import gi
 
+from .i18n import _
+
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Pango", "1.0")
@@ -54,6 +56,7 @@ from .display import (  # noqa: E402
     DEFAULT_FILE_ICONS,
     DEFAULT_FOLDER_ICONS,
     DEFAULT_FOLDER_SIZE_DEPTH,
+    DEFAULT_INTERFACE_LANGUAGE,
     DEFAULT_LOW_SPACE_THRESHOLD,
     DEFAULT_STARTUP_DIRECTORY,
     DEFAULT_THEME,
@@ -63,6 +66,7 @@ from .display import (  # noqa: E402
     FolderPresetBook,
     FolderPresetsStore,
     FolderSizeDepth,
+    InterfaceLanguage,
     MemoryFolderPresetsStore,
     MemoryPresetStore,
     PanelState,
@@ -146,12 +150,14 @@ def _launch_detail(path: Path, reason: str) -> str:
 
 def _status_text(state: ScanState, *, trash: bool = False) -> str:
     if state is ScanState.SCANNING:
-        return "Сканирование…"
+        return _("Scanning…")
     if state is ScanState.ERROR:
         return (
-            "Не удалось прочитать корзину" if trash else "Не удалось прочитать каталог"
+            _("Failed to read the Trash")
+            if trash
+            else _("Failed to read the directory")
         )
-    return "Готово."
+    return _("Done.")
 
 
 def _inside_entry(widget: Gtk.Widget) -> bool:
@@ -210,6 +216,7 @@ class WindowSnapshot:
     folder_size_enabled: bool = False
     folder_size_depth: FolderSizeDepth = DEFAULT_FOLDER_SIZE_DEPTH
     startup_directory: StartupDirectory = DEFAULT_STARTUP_DIRECTORY
+    language: InterfaceLanguage = DEFAULT_INTERFACE_LANGUAGE
     # The main window's remembered size and screen position (platform/window-geometry).
     window: WindowGeometry = field(default_factory=WindowGeometry)
     issues: tuple[str, ...] = ()
@@ -313,6 +320,10 @@ class MainWindow(Gtk.ApplicationWindow):
         # it and the choice is persisted with the window state
         # (product/startup-directory.md).
         self._startup_directory = snapshot.startup_directory
+        # «Язык интерфейса» is application-wide and saved immediately; it
+        # takes effect on the next launch because the UI is built in one
+        # language.
+        self._language = snapshot.language
         # «Последняя папка» remembers the last real directory; the virtual
         # trash is not one, so closing there keeps the previous path instead of
         # erasing it (product/startup-directory.md).
@@ -529,6 +540,8 @@ class MainWindow(Gtk.ApplicationWindow):
                 on_folder_size_depth_change=self._apply_folder_size_depth,
                 startup_directory=self._startup_directory,
                 on_startup_directory_change=self._apply_startup_directory,
+                language=self._language,
+                on_language_change=self._apply_language,
                 places=self._places,
                 places_state=self._places_state,
                 on_place_change=self._apply_place_visibility,
@@ -546,6 +559,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 folder_size_enabled=self._folder_size_enabled,
                 folder_size_depth=self._folder_size_depth,
                 startup_directory=self._startup_directory,
+                language=self._language,
             )
             self._settings_window.sync_folders(self._folder_rule_rows())
         self._settings_window.open()
@@ -636,6 +650,17 @@ class MainWindow(Gtk.ApplicationWindow):
         if self._active_tab is not None:
             self._save_settings()
 
+    def _apply_language(self, language: InterfaceLanguage) -> None:
+        """Remember the interface language; it takes effect after restart."""
+        if language == self._language:
+            return
+
+        self._language = language
+        _LOG.info("interface language: %s", language.value)
+        if self._active_tab is not None:
+            self._save_settings()
+        self._show_status_note(_("The interface language will change after restart."))
+
     def _apply_place_visibility(self, place_id: str, visible: bool) -> None:
         """Show or hide one «Места» row and persist the choice immediately."""
         state = self._places_state.with_visible(place_id, visible)
@@ -691,7 +716,7 @@ class MainWindow(Gtk.ApplicationWindow):
             return
 
         if self._transfers.copy_text(tab.location_label):
-            self._show_status_note("Путь скопирован")
+            self._show_status_note(_("Path copied"))
 
     def _nav_current_path(self) -> Path | None:
         tab = self._active_tab
@@ -758,30 +783,32 @@ class MainWindow(Gtk.ApplicationWindow):
         """
         result = self._launcher(path, directory)
         if result.kind is LaunchKind.RAN:
-            self._show_status_note(f"Запущен: {path.name}")
+            self._show_status_note(_("Started: %(name)s") % {"name": path.name})
         elif result.kind is LaunchKind.OPEN_FAILED:
             self._journal.record(
                 Level.ERROR,
                 "launch",
-                f"Не удалось открыть: {path.name}",
+                _("Failed to open: %(name)s") % {"name": path.name},
                 _launch_detail(path, result.detail),
             )
-            self._show_status_note(f"Не удалось открыть: {path.name}")
+            self._show_status_note(_("Failed to open: %(name)s") % {"name": path.name})
         elif result.kind is LaunchKind.RUN_FAILED:
             self._journal.record(
                 Level.ERROR,
                 "launch",
-                f"Не удалось запустить: {path.name}",
+                _("Failed to start: %(name)s") % {"name": path.name},
                 _launch_detail(path, result.detail),
             )
-            self._show_status_note(f"Не удалось запустить: {path.name}")
+            self._show_status_note(_("Failed to start: %(name)s") % {"name": path.name})
 
     def _record_scan_error(self, tab: DirectoryTab, error: BaseException) -> None:
         """One failed read is one journal row; the status bar stays generic."""
         if is_trash_location(tab.path):
-            message = "Не удалось прочитать корзину"
+            message = _("Failed to read the Trash")
         else:
-            message = f"Не удалось прочитать каталог: {tab.location_label}"
+            message = _("Failed to read the directory: %(path)s") % {
+                "path": tab.location_label
+            }
         self._journal.record(Level.ERROR, "scan", message, str(error))
 
     def _record_watch_error(
@@ -1217,27 +1244,27 @@ class MainWindow(Gtk.ApplicationWindow):
         self._counts_label.set_margin_start(px(12))
         editor_header.append(self._counts_label)
 
-        restore_all = Gtk.Button(label="Восстановить всё")
+        restore_all = Gtk.Button(label=_("Restore everything"))
         restore_all.add_css_class("volna-trash-action")
         restore_all.set_valign(Gtk.Align.CENTER)
         restore_all.set_margin_end(px(8))
-        restore_all.set_tooltip_text("Восстановить все объекты из корзины")
+        restore_all.set_tooltip_text(_("Restore all objects from the Trash"))
         restore_all.update_property(
             [Gtk.AccessibleProperty.LABEL],
-            ["Восстановить все объекты из корзины"],
+            [_("Restore all objects from the Trash")],
         )
         restore_all.set_visible(False)
         editor_header.append(restore_all)
 
-        empty_trash = Gtk.Button(label="Очистить корзину")
+        empty_trash = Gtk.Button(label=_("Empty Trash"))
         empty_trash.add_css_class("volna-trash-action")
         empty_trash.add_css_class("is-danger")
         empty_trash.set_valign(Gtk.Align.CENTER)
         empty_trash.set_margin_end(px(8))
-        empty_trash.set_tooltip_text("Удалить все объекты из корзины безвозвратно")
+        empty_trash.set_tooltip_text(_("Delete all objects from the Trash permanently"))
         empty_trash.update_property(
             [Gtk.AccessibleProperty.LABEL],
-            ["Удалить все объекты из корзины безвозвратно"],
+            [_("Delete all objects from the Trash permanently")],
         )
         empty_trash.set_visible(False)
         editor_header.append(empty_trash)
@@ -1292,7 +1319,7 @@ class MainWindow(Gtk.ApplicationWindow):
         status.add_css_class("volna-statusbar")
         status.set_size_request(-1, px(28))
 
-        status_text = label("Готово.", "volna-status", ellipsize=True)
+        status_text = label(_("Done."), "volna-status", ellipsize=True)
         status_text.set_hexpand(True)
         self._status_label = status_text
         status.append(status_text)
@@ -1560,16 +1587,16 @@ class MainWindow(Gtk.ApplicationWindow):
         self._trash.sync(tab)
 
         if self._deletes.busy:
-            self._status_label.set_text("Удаление…")
+            self._status_label.set_text(_("Deleting…"))
             return
         if self._transfers.busy:
-            self._status_label.set_text("Копирование и перенос…")
+            self._status_label.set_text(_("Copying and moving…"))
             return
         if self._trash.restoring:
-            self._status_label.set_text("Восстановление…")
+            self._status_label.set_text(_("Restoring…"))
             return
         if self._trash.emptying:
-            self._status_label.set_text("Очистка…")
+            self._status_label.set_text(_("Emptying…"))
             return
         volume = self._volumes.job
         if volume is not None:
@@ -1719,7 +1746,9 @@ class MainWindow(Gtk.ApplicationWindow):
                 self._status_free.set_text("")
                 self._status_free.set_visible(False)
             else:
-                self._status_free.set_text(f"свободно {format_size(free)}")
+                self._status_free.set_text(
+                    _("%(free)s free") % {"free": format_size(free)}
+                )
                 self._status_free.set_visible(True)
 
         device = self._status_mount.short_name if self._status_mount else ""
@@ -1771,13 +1800,14 @@ class MainWindow(Gtk.ApplicationWindow):
             window=self._window_geometry,
             folder_size_enabled=self._folder_size_enabled,
             folder_size_depth=self._folder_size_depth,
+            language=self._language,
         ):
             _LOG.warning("cannot save the window state; the session keeps it")
             self._journal.record(
                 Level.WARNING,
                 "settings",
-                "Не удалось сохранить настройки",
-                "изменения останутся только в памяти",
+                _("Failed to save settings"),
+                _("changes will only stay in memory"),
             )
 
     def _hairline(self, *, strong: bool = False) -> Gtk.Box:

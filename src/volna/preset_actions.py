@@ -19,6 +19,8 @@ from typing import Protocol
 
 import gi
 
+from .i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import GLib, Gtk  # noqa: E402
@@ -169,10 +171,12 @@ class PresetActions:
             base_id = self._host.current_base_preset_id()
             if base_id is not None:
                 base_preset = self.book.resolve(base_id)
-                base_preset_name = base_preset.name if base_preset is not None else None
+                base_preset_name = (
+                    base_preset.display_name if base_preset is not None else None
+                )
 
         own = self.folder_book.own_binding(normalized) is not None
-        active_name = active.name if active is not None else None
+        active_name = active.display_name if active is not None else None
         active_id = active.id if active is not None else None
         resolution = self.resolve_folder(Path(normalized))
         if resolution is None:
@@ -198,7 +202,7 @@ class PresetActions:
         preset = self.book.resolve(resolution.binding.preset_id)
         return BindingView(
             state="own" if resolution.own else "inherited",
-            preset_name=preset.name if preset is not None else None,
+            preset_name=preset.display_name if preset is not None else None,
             preset_id=preset.id if preset is not None else None,
             origin=None if resolution.own else resolution.binding.path,
             own=own,
@@ -224,9 +228,9 @@ class PresetActions:
         self.folder_book.bind(normalized, active.id)
         self._host.folder_rules_changed(force=True)
         done = (
-            f"Привязка заменена: «{active.name}»"
+            _("Binding replaced: “%(name)s”") % {"name": active.display_name}
             if was_own
-            else f"Папка привязана: «{active.name}»"
+            else _("Folder bound: “%(name)s”") % {"name": active.display_name}
         )
         self._report_bindings(done)
 
@@ -239,7 +243,7 @@ class PresetActions:
             return
 
         self._host.folder_rules_changed(force=False)
-        self._report_bindings("Привязка снята")
+        self._report_bindings(_("Binding removed"))
 
     def unbind_folder(self, path: str) -> None:
         """Remove an own rule from «Настройки → Папки»."""
@@ -247,7 +251,7 @@ class PresetActions:
             return
 
         self._host.folder_rules_changed(force=False)
-        self._report_bindings("Привязка снята")
+        self._report_bindings(_("Binding removed"))
 
     def rebase_folder_bindings(self, old: Path, new: Path) -> int:
         """A directory was renamed: move rules under it and save."""
@@ -264,7 +268,7 @@ class PresetActions:
             rows.append(
                 (
                     binding.path,
-                    preset.name if preset is not None else None,
+                    preset.display_name if preset is not None else None,
                     preset is None,
                 )
             )
@@ -287,7 +291,7 @@ class PresetActions:
             return
 
         self.rename_dialog.open(
-            preset.name,
+            preset.display_name,
             on_save=lambda name: self._rename_preset(preset_id, name),
             on_done=self._panel_restore(),
         )
@@ -295,8 +299,12 @@ class PresetActions:
     def open_save_dialog(self) -> None:
         current = self._host.current_settings()
         active = self.book.preset_for(current, self._capabilities)
-        suggested = f"{active.name} (копия)" if active is not None else "Мой вид"
-        existing = [preset.name for preset in self.book.presets()]
+        suggested = (
+            _("%(name)s (copy)") % {"name": active.display_name}
+            if active is not None
+            else _("My view")
+        )
+        existing = [preset.display_name for preset in self.book.presets()]
         self.save_dialog.open(
             suggested,
             existing,
@@ -310,7 +318,7 @@ class PresetActions:
             return
 
         self.delete_dialog.open(
-            preset.name,
+            preset.display_name,
             on_confirm=lambda: self._delete_preset(preset_id),
             on_done=self._panel_restore(),
             bound_folders=self.folder_book.count_preset(preset_id),
@@ -333,8 +341,8 @@ class PresetActions:
             self._journal.record(
                 Level.WARNING,
                 "settings",
-                "Не удалось сохранить пресеты",
-                "изменения останутся только в памяти",
+                _("Failed to save presets"),
+                _("changes will only stay in memory"),
             )
         return saved
 
@@ -344,8 +352,8 @@ class PresetActions:
             self._journal.record(
                 Level.WARNING,
                 "settings",
-                "Не удалось сохранить привязки папок",
-                "изменения останутся только в памяти",
+                _("Failed to save folder bindings"),
+                _("changes will only stay in memory"),
             )
         return saved
 
@@ -356,7 +364,9 @@ class PresetActions:
             return str(exc)
 
         self._host.sync_view_panel()
-        self._report_saved(f"Пресет переименован: {renamed.name}")
+        self._report_saved(
+            _("Preset renamed: %(name)s") % {"name": renamed.display_name}
+        )
         return None
 
     def _save_preset(self, name: str, settings: ViewSettings) -> str | None:
@@ -366,7 +376,7 @@ class PresetActions:
             return str(exc)
 
         self._host.sync_view_panel()
-        self._report_saved(f"Пресет сохранён: {saved.name}")
+        self._report_saved(_("Preset saved: %(name)s") % {"name": saved.display_name})
         return None
 
     def _delete_preset(self, preset_id: str) -> None:
@@ -390,13 +400,18 @@ class PresetActions:
         else:
             folder_saved = False
 
-        done = f"Пресет удалён: {preset.name}"
+        done = _("Preset deleted: %(name)s") % {"name": preset.display_name}
         if presets_saved and folder_saved:
             self._host.note(done)
         elif presets_saved:
-            self._host.note(f"{done} (не сохранено: привязки изменены только в памяти)")
+            self._host.note(
+                _("%(done)s (not saved: bindings changed only in memory)")
+                % {"done": done}
+            )
         else:
-            self._host.note(f"{done} (не сохранено: изменения только в памяти)")
+            self._host.note(
+                _("%(done)s (not saved: changes only in memory)") % {"done": done}
+            )
 
     def _current_rule_uses_preset(self, preset_id: str) -> bool:
         path = self._host.current_path()
@@ -440,11 +455,15 @@ class PresetActions:
             self._host.note(done)
             return
 
-        self._host.note(f"{done} (не сохранено: изменения только в памяти)")
+        self._host.note(
+            _("%(done)s (not saved: changes only in memory)") % {"done": done}
+        )
 
     def _report_bindings(self, done: str) -> None:
         if self.persist_folder_bindings():
             self._host.note(done)
             return
 
-        self._host.note(f"{done} (не сохранено: изменения только в памяти)")
+        self._host.note(
+            _("%(done)s (not saved: changes only in memory)") % {"done": done}
+        )

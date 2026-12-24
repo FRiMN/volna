@@ -18,6 +18,7 @@ from typing import Any, TypeVar, cast
 
 from ..core import SortKey
 from ..folder_size import DEFAULT_DEPTH
+from ..i18n import _
 from .grouping import Grouping
 from .zoom import (
     DEFAULT_ZOOM,
@@ -160,8 +161,8 @@ def _manifest_text() -> str:
 
 # A missing or broken manifest must not leave the settings window empty.
 _FALLBACK_THEMES = (
-    Theme("dark", "Тёмная", True),
-    Theme("light", "Светлая", False),
+    Theme("dark", "Dark", True),
+    Theme("light", "Light", False),
 )
 
 THEMES: tuple[Theme, ...] = load_themes()
@@ -204,28 +205,79 @@ class FileIcons(StrEnum):
 
 
 _FILE_ICONS_LABELS: dict[FileIcons, str] = {
-    FileIcons.OWN: "Свои иконки",
-    FileIcons.TYPES: "Иконки типов из системной темы",
-    FileIcons.ALL: "Все иконки из системной темы",
+    FileIcons.OWN: _("Own icons"),
+    FileIcons.TYPES: _("Type icons from the system theme"),
+    FileIcons.ALL: _("All icons from the system theme"),
 }
 
 _FILE_ICONS_HINTS: dict[FileIcons, str] = {
     FileIcons.OWN: (
-        "Все файлы выглядят одинаково: тип на иконку не влияет. Папка и "
-        "исполняемый файл сохраняют свои пометки."
+        _(
+            "All files look the same: the type does not affect the icon. Folders and executable files keep their markers."
+        )
     ),
     FileIcons.TYPES: (
-        "Файл получает иконку своего типа из системной темы иконок. Её "
-        "выбирают в настройках рабочего стола, тема приложения на неё не "
-        "влияет. Если для типа есть только общая иконка, остаётся наша."
+        _(
+            "A file gets its type's icon from the system icon theme. The desktop settings choose that theme; the application theme does not affect it. If the type only has a generic icon, our icon stays."
+        )
     ),
     FileIcons.ALL: (
-        "Иконка типа, а если системная тема иконок его не различает — её "
-        "общая иконка. Незнакомые файлы тоже получают иконку из системной темы."
+        _(
+            "The type's icon, or the theme's generic icon if the system icon theme does not distinguish the type. Unknown files also get an icon from the system theme."
+        )
     ),
 }
 
 DEFAULT_FILE_ICONS = FileIcons.TYPES
+
+
+class InterfaceLanguage(StrEnum):
+    """Interface language choice (an application-wide setting).
+
+    ``system`` follows the process locale; an explicit choice overrides it and
+    takes effect on the next launch because the UI is built in one language.
+    """
+
+    SYSTEM = "system"
+    RU = "ru"
+    EN = "en"
+
+    @property
+    def label(self) -> str:
+        """Display name for the settings-window select field."""
+        return _INTERFACE_LANGUAGE_LABELS[self]
+
+    @property
+    def hint(self) -> str:
+        """What the chosen variant means, shown under the field."""
+        return _INTERFACE_LANGUAGE_HINTS[self]
+
+
+_INTERFACE_LANGUAGE_LABELS: dict[InterfaceLanguage, str] = {
+    InterfaceLanguage.SYSTEM: _("System"),
+    InterfaceLanguage.RU: _("Russian"),
+    InterfaceLanguage.EN: _("English"),
+}
+
+_INTERFACE_LANGUAGE_HINTS: dict[InterfaceLanguage, str] = {
+    InterfaceLanguage.SYSTEM: _("Follow the language of the system locale."),
+    InterfaceLanguage.RU: _("Russian interface."),
+    InterfaceLanguage.EN: _("English interface."),
+}
+
+DEFAULT_INTERFACE_LANGUAGE = InterfaceLanguage.SYSTEM
+INTERFACE_LANGUAGES = tuple(InterfaceLanguage)
+
+
+def interface_language_from_value(raw: object) -> InterfaceLanguage:
+    """Decode a stored value; absent or unknown values follow the system."""
+    if isinstance(raw, str):
+        try:
+            return InterfaceLanguage(raw)
+        except ValueError:
+            return DEFAULT_INTERFACE_LANGUAGE
+
+    return DEFAULT_INTERFACE_LANGUAGE
 
 
 class StartupDirectory(StrEnum):
@@ -246,15 +298,16 @@ class StartupDirectory(StrEnum):
 
 
 _STARTUP_DIRECTORY_LABELS: dict[StartupDirectory, str] = {
-    StartupDirectory.HOME: "Домашняя папка",
-    StartupDirectory.LAST: "Последняя папка",
+    StartupDirectory.HOME: _("Home folder"),
+    StartupDirectory.LAST: _("Last folder"),
 }
 
 _STARTUP_DIRECTORY_HINTS: dict[StartupDirectory, str] = {
-    StartupDirectory.HOME: "Каждый запуск открывает домашнюю папку.",
+    StartupDirectory.HOME: _("Each launch opens the home folder."),
     StartupDirectory.LAST: (
-        "Запуск открывает папку, в которой закрылось окно. Если её больше "
-        "нет, открывается домашняя папка."
+        _(
+            "Launch opens the folder where the window was closed. If it no longer exists, the home folder opens."
+        )
     ),
 }
 
@@ -330,16 +383,16 @@ class FolderIcons(StrEnum):
 
 
 _FOLDER_ICONS_LABELS: dict[FolderIcons, str] = {
-    FolderIcons.OWN: "Свои иконки",
-    FolderIcons.THEME: "Иконки из системной темы",
+    FolderIcons.OWN: _("Own icons"),
+    FolderIcons.THEME: _("Icons from the system theme"),
 }
 
 _FOLDER_ICONS_HINTS: dict[FolderIcons, str] = {
-    FolderIcons.OWN: "Все папки рисуются синей иконкой приложения.",
+    FolderIcons.OWN: _("All folders are drawn with the application's blue icon."),
     FolderIcons.THEME: (
-        "Папка получает иконку из системной темы иконок (её выбирают в "
-        "настройках рабочего стола), превью папки рисуется поверх неё. Если в "
-        "ней нет иконки папки, остаётся наша."
+        _(
+            "A folder gets its icon from the system icon theme (chosen in the desktop settings), and the folder preview is drawn over it. If the theme has no folder icon, our icon stays."
+        )
     ),
 }
 
@@ -366,16 +419,14 @@ class LowSpaceThreshold(IntEnum):
     @property
     def label(self) -> str:
         """Display name of the choice, e.g. «10 ГиБ»."""
-        return f"{self.value} ГиБ"
+        return _("%(value)d GiB") % {"value": self.value}
 
     @property
     def hint(self) -> str:
         """Explanation of what the choice means for the device list."""
-        return (
-            "Число свободного места в списке «Устройства» краснеет, когда "
-            f"свободно не больше {self.value} ГиБ. Том ёмкостью не больше "
-            "порога сравнивается с 10 % своей ёмкости."
-        )
+        return _(
+            "The free space number in the Devices list turns red when at most %(value)d GiB is free. A volume whose capacity does not exceed the threshold is compared with 10 %% of its capacity."
+        ) % {"value": self.value}
 
     @classmethod
     def from_value(cls, raw: object) -> LowSpaceThreshold:
@@ -458,9 +509,9 @@ class ViewMode(StrEnum):
 
 
 _MODE_LABELS: dict[ViewMode, str] = {
-    ViewMode.DETAILS: "Подробности",
-    ViewMode.COLUMNS: "Столбцы",
-    ViewMode.ICONS: "Значки",
+    ViewMode.DETAILS: _("Details"),
+    ViewMode.COLUMNS: _("Columns"),
+    ViewMode.ICONS: _("Icons"),
 }
 
 # Presentation order for controls: the mockup lists modes «Значки / Столбцы /

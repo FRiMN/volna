@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
+from ..i18n import _
+
 _LOG = logging.getLogger("volna.devices")
 
 # Mount points a user navigates to: the root and user storage roots. Everything
@@ -144,7 +146,7 @@ def read_devices() -> DeviceList:
     """
     mounts = _mounts()
     if mounts is None:
-        return DeviceList(error="Не удалось прочитать список томов")
+        return DeviceList(error=_("Failed to read the volume list"))
 
     points = [mount.point for mount in mounts]
     entries: list[DeviceEntry] = []

@@ -14,15 +14,16 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, fields, replace
 
 from ..core import SortKey
+from ..i18n import _
 from .grouping import Grouping
 from .settings import ViewCapabilities, ViewMode, ViewSettings
 
 MAX_NAME_LENGTH = 64
 DEFAULT_PRESET_ID = "default"
 
-ERR_EMPTY_NAME = "Имя пресета не может быть пустым"
-ERR_NAME_TAKEN = "Пресет с таким именем уже существует"
-ERR_BUILTIN_READONLY = "Встроенный пресет нельзя изменить"
+ERR_EMPTY_NAME = _("Preset name cannot be empty")
+ERR_NAME_TAKEN = _("A preset with this name already exists")
+ERR_BUILTIN_READONLY = _("A built-in preset cannot be changed")
 
 
 class PresetError(ValueError):
@@ -36,11 +37,16 @@ class Preset:
     settings: ViewSettings
     builtin: bool = False
 
+    @property
+    def display_name(self) -> str:
+        """The user-visible name; built-in names follow the active language."""
+        return _(self.name) if self.builtin else self.name
+
 
 BUILTIN_PRESETS: tuple[Preset, ...] = (
     Preset(
         DEFAULT_PRESET_ID,
-        "По умолчанию",
+        "Default",
         ViewSettings(
             view_mode=ViewMode.COLUMNS,
             grouping=Grouping.DATE,
@@ -53,7 +59,7 @@ BUILTIN_PRESETS: tuple[Preset, ...] = (
     ),
     Preset(
         "large-icons",
-        "Крупные значки",
+        "Large icons",
         ViewSettings(
             view_mode=ViewMode.ICONS,
             grouping=Grouping.DATE,
@@ -65,7 +71,7 @@ BUILTIN_PRESETS: tuple[Preset, ...] = (
     ),
     Preset(
         "no-grouping",
-        "Без группировки",
+        "No grouping",
         ViewSettings(
             view_mode=ViewMode.COLUMNS,
             grouping=Grouping.NONE,
@@ -130,7 +136,7 @@ class PresetBook:
         listed: list[Preset] = []
         used: set[str] = set()
         for builtin in BUILTIN_PRESETS:
-            override = self._custom_named(builtin.name)
+            override = self._custom_named_builtin(builtin)
             if override is None:
                 listed.append(builtin)
             else:
@@ -159,7 +165,7 @@ class PresetBook:
         if builtin is None:
             return None
 
-        return self._custom_named(builtin.name)
+        return self._custom_named_builtin(builtin)
 
     def selected(self) -> Preset | None:
         if self._selected_id is None:
@@ -262,9 +268,23 @@ class PresetBook:
     def _custom_named(self, name: str) -> Preset | None:
         return next((p for p in self._custom if _same_name(p.name, name)), None)
 
+    def _custom_named_builtin(self, builtin: Preset) -> Preset | None:
+        return next(
+            (
+                p
+                for p in self._custom
+                if _same_name(p.name, builtin.name)
+                or _same_name(p.name, builtin.display_name)
+            ),
+            None,
+        )
+
     def _name_taken(self, name: str, *, exclude: str) -> bool:
         """Any other custom or built-in preset already uses ``name``."""
-        if any(_same_name(b.name, name) for b in BUILTIN_PRESETS):
+        if any(
+            _same_name(b.name, name) or _same_name(b.display_name, name)
+            for b in BUILTIN_PRESETS
+        ):
             return True
 
         return any(_same_name(p.name, name) for p in self._custom if p.id != exclude)

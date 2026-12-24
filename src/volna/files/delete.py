@@ -22,11 +22,13 @@ from pathlib import Path
 
 import gi
 
+from ..i18n import _, ngettext
+
 gi.require_version("Gio", "2.0")
 
 from gi.repository import Gio, GLib  # noqa: E402
 
-from ..text import one_line, plural  # noqa: E402
+from ..text import one_line  # noqa: E402
 from .listing import listed_child  # noqa: E402
 
 _LOG = logging.getLogger("volna.delete")
@@ -149,8 +151,12 @@ def delete_tree(file: Gio.File) -> None:
 def delete_title(targets: Sequence[DeleteTarget]) -> str:
     """The operation row's name: one entry by name, a set by its count."""
     if len(targets) == 1:
-        return f"Удаление {one_line(targets[0].name)}"
-    return f"Удаление: {plural(len(targets), 'объект', 'объекта', 'объектов')}"
+        return _("Deleting %(name)s") % {"name": one_line(targets[0].name)}
+    return ngettext(
+        "Deleting: %(count)d object",
+        "Deleting: %(count)d objects",
+        len(targets),
+    ) % {"count": len(targets)}
 
 
 def delete_summary(
@@ -159,24 +165,28 @@ def delete_summary(
 ) -> str:
     """One-line result for the status bar after a delete."""
     if not results:
-        return "Нечего удалять"
+        return _("Nothing to delete")
 
     done = sum(1 for result in results if result.done)
     if len(results) == 1:
         result = results[0]
         name = one_line(result.target.name)
         if result.kind is DeleteKind.TRASHED:
-            return f"В корзину: {name}"
+            return _("To Trash: %(name)s") % {"name": name}
         if result.kind is DeleteKind.REMOVED:
-            return f"Удалено: {name}"
-        return f"Не удалось удалить: {name}"
+            return _("Deleted: %(name)s") % {"name": name}
+        return _("Failed to delete: %(name)s") % {"name": name}
 
-    verb = "Удалено" if permanent else "В корзину"
+    verb = _("Deleted") if permanent else _("To Trash")
     if done == len(results):
-        return f"{verb}: {done}"
+        return _("%(verb)s: %(done)d") % {"verb": verb, "done": done}
     if done:
-        return f"{verb}: {done} из {len(results)}"
-    return f"Не удалось удалить: {len(results)}"
+        return _("%(verb)s: %(done)d of %(total)d") % {
+            "verb": verb,
+            "done": done,
+            "total": len(results),
+        }
+    return _("Failed to delete: %(count)d") % {"count": len(results)}
 
 
 def _move_to_trash(file: Gio.File) -> bool:

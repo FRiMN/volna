@@ -11,6 +11,12 @@ from typing import TYPE_CHECKING
 
 import gi
 
+from .i18n import _, configure_from_settings
+
+# The saved language preference must be applied before the UI modules are
+# imported: they build their module-level labels at import time.
+configure_from_settings()
+
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Graphene", "1.0")
@@ -82,6 +88,7 @@ class VolnaApplication(Gtk.Application):
             folder_size_enabled=document.folder_size_enabled,
             folder_size_depth=document.folder_size_depth,
             startup_directory=document.startup_directory,
+            language=document.language,
             window=document.window,
             issues=document.issues,
         )
@@ -121,7 +128,7 @@ class VolnaApplication(Gtk.Application):
             tb: TracebackType | None,
         ) -> None:
             detail = "".join(traceback.format_exception(exc_type, exc, tb))
-            journal.record(Level.ERROR, "app", "Внутренняя ошибка", detail)
+            journal.record(Level.ERROR, "app", _("Internal error"), detail)
             previous(exc_type, exc, tb)
 
         sys.excepthook = hook

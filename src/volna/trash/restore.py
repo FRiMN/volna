@@ -23,11 +23,11 @@ from pathlib import Path
 
 import gi
 
+from ..i18n import _, ngettext
+
 gi.require_version("Gio", "2.0")
 
 from gi.repository import Gio, GLib  # noqa: E402
-
-from ..text import plural  # noqa: E402
 
 _LOG = logging.getLogger("volna.restore")
 
@@ -92,32 +92,39 @@ def restore_targets(targets: Iterable[RestoreTarget]) -> tuple[RestoreResult, ..
 def restore_title(targets: Sequence[RestoreTarget]) -> str:
     """The operation row's name: one item by name, a set by its count."""
     if len(targets) == 1:
-        return f"Восстановление {display_path(targets[0].name)}"
-    return f"Восстановление: {plural(len(targets), 'объект', 'объекта', 'объектов')}"
+        return _("Restoring %(name)s") % {"name": display_path(targets[0].name)}
+    return ngettext(
+        "Restoring: %(count)d object",
+        "Restoring: %(count)d objects",
+        len(targets),
+    ) % {"count": len(targets)}
 
 
 def restore_summary(results: Sequence[RestoreResult]) -> str:
     """One-line result for the status bar after a restore."""
     if not results:
-        return "Нечего восстанавливать"
+        return _("Nothing to restore")
 
     restored = sum(1 for result in results if result.restored)
     if len(results) == 1:
         result = results[0]
         name = display_path(result.target.name)
         if result.outcome is RestoreOutcome.RESTORED:
-            return f"Восстановлено: {name}"
+            return _("Restored: %(name)s") % {"name": name}
         if result.outcome is RestoreOutcome.EXISTS:
-            return f"Уже существует: {name}"
+            return _("Already exists: %(name)s") % {"name": name}
         if result.outcome is RestoreOutcome.INVALID_ORIGIN:
-            return f"Некорректный исходный путь: {name}"
-        return f"Не удалось восстановить: {name}"
+            return _("Invalid original path: %(name)s") % {"name": name}
+        return _("Failed to restore: %(name)s") % {"name": name}
 
     if restored == len(results):
-        return f"Восстановлено: {restored}"
+        return _("Restored: %(count)d") % {"count": restored}
     if restored:
-        return f"Восстановлено: {restored} из {len(results)}"
-    return f"Не удалось восстановить: {len(results)}"
+        return _("Restored: %(done)d of %(total)d") % {
+            "done": restored,
+            "total": len(results),
+        }
+    return _("Failed to restore: %(count)d") % {"count": len(results)}
 
 
 def restore_target(target: RestoreTarget) -> RestoreResult:

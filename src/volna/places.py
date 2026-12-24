@@ -24,7 +24,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from stat import S_ISREG
 
-HOME_LABEL = "Домашняя папка"
+from .i18n import _
+
+HOME_LABEL = _("Home folder")
 
 # ``user-dirs.dirs`` is a handful of lines; anything larger is not that file.
 _MAX_USER_DIRS_BYTES = 64 * 1024
@@ -41,9 +43,9 @@ class PlaceGroup:
 
 # The fixed group order; the settings only switch groups on and off.
 PLACE_GROUPS: tuple[PlaceGroup, ...] = (
-    PlaceGroup("bookmarks", "Закладки", "Закладок пока нет"),
-    PlaceGroup("devices", "Устройства", "Нет доступных устройств"),
-    PlaceGroup("network", "Сеть", "Нет подключённых сетевых расположений"),
+    PlaceGroup("bookmarks", _("Bookmarks"), _("No bookmarks yet")),
+    PlaceGroup("devices", _("Devices"), _("No devices available")),
+    PlaceGroup("network", _("Network"), _("No connected network locations")),
 )
 
 PLACE_GROUP_IDS: tuple[str, ...] = tuple(group.id for group in PLACE_GROUPS)
@@ -103,7 +105,6 @@ class VolumePlace:
 
 
 PlaceRow = Place | VolumePlace
-"""A row of «Места»: a location to open, or a volume that mounts first."""
 
 
 def read_places(

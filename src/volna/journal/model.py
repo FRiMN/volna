@@ -21,6 +21,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
 
+from ..i18n import _
 from ..text import one_line
 
 _LOG = logging.getLogger("volna.journal")
@@ -128,7 +129,7 @@ class Journal:
         self._notify()
         # The marker explains why the tab is empty on the next open; a clear
         # that cannot be persisted still leaves the in-memory line visible.
-        self.record(Level.INFO, "journal", "Журнал очищен")
+        self.record(Level.INFO, "journal", _("Journal cleared"))
         return True
 
     def _now(self) -> datetime:
@@ -148,7 +149,7 @@ class Journal:
                         time=self._now(),
                         level=Level.WARNING,
                         source="journal",
-                        message="Журнал не сохраняется на диск",
+                        message=_("The journal is not saved to disk"),
                         detail=error,
                         session=self._session,
                     )

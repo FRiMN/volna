@@ -15,6 +15,8 @@ from collections.abc import Callable
 
 import gi
 
+from ..i18n import _
+
 gi.require_version("Gtk", "4.0")
 
 from gi.repository import GLib, Gtk  # noqa: E402
@@ -38,7 +40,7 @@ class RestoreDialog(ConfirmDialog):
     def __init__(self, parent: Gtk.Window) -> None:
         super().__init__(
             parent,
-            confirm_label="Восстановить",
+            confirm_label=_("Restore"),
             confirm_class="is-primary",
         )
 
@@ -51,26 +53,24 @@ class RestoreDialog(ConfirmDialog):
         on_confirm: Callable[[], None],
     ) -> None:
         """Confirm restoring one object to ``origin`` (``None`` = unusable)."""
-        title = "Восстановить папку?" if is_dir else "Восстановить файл?"
-        kind = "Папка" if is_dir else "Файл"
+        title = _("Restore folder?") if is_dir else _("Restore file?")
+        kind = _("Folder") if is_dir else _("File")
 
         if origin is None:
-            text = (
-                "Исходный путь неизвестен или некорректен. Восстановить объект нельзя."
+            text = _(
+                "The original path is unknown or invalid. The object cannot be restored."
             )
         else:
             escaped_name = GLib.markup_escape_text(display_path(name))
             path = _value(display_path(origin), path=True)
-            text = (
-                f"{kind} «{escaped_name}» вернётся в:\n"
-                f"{path}\n\n"
-                "Существующий объект не будет перезаписан."
-            )
+            text = _(
+                "%(kind)s “%(name)s” will return to:\n%(path)s\n\nAn existing object will not be overwritten."
+            ) % {"kind": kind, "name": escaped_name, "path": path}
 
         self._open(
             title=title,
             text=text,
-            confirm_label="Восстановить",
+            confirm_label=_("Restore"),
             enabled=origin is not None,
             on_confirm=on_confirm,
         )
@@ -83,20 +83,18 @@ class RestoreDialog(ConfirmDialog):
         on_confirm: Callable[[], None],
     ) -> None:
         """Confirm restoring the selected objects, not the whole trash."""
-        text = (
-            f"Будет восстановлено объектов: {_value(str(count))}.\n"
-            "Существующие объекты не будут перезаписаны."
-        )
+        text = _(
+            "Objects to restore: %(count)s.\nExisting objects will not be overwritten."
+        ) % {"count": _value(str(count))}
         if invalid:
-            text += (
-                f"\nБез корректного исходного пути: {_value(str(invalid))} — "
-                "они останутся в корзине."
-            )
+            text += _(
+                "\nWithout a valid original path: %(count)s — they will stay in the Trash."
+            ) % {"count": _value(str(invalid))}
 
         self._open(
-            title="Восстановить объекты?",
+            title=_("Restore objects?"),
             text=text,
-            confirm_label="Восстановить",
+            confirm_label=_("Restore"),
             enabled=count > invalid,
             on_confirm=on_confirm,
         )
@@ -110,22 +108,20 @@ class RestoreDialog(ConfirmDialog):
         on_confirm: Callable[[], None],
     ) -> None:
         """Confirm restoring every item; ``invalid`` ones cannot be restored."""
-        text = (
-            f"Будет восстановлено объектов: {_value(str(count))}.\n"
-            "Существующие объекты не будут перезаписаны."
-        )
+        text = _(
+            "Objects to restore: %(count)s.\nExisting objects will not be overwritten."
+        ) % {"count": _value(str(count))}
         if hidden:
-            text += f"\nВ том числе скрытых: {_value(str(hidden))}."
+            text += _("\nIncluding hidden: %(count)s.") % {"count": _value(str(hidden))}
         if invalid:
-            text += (
-                f"\nБез корректного исходного пути: {_value(str(invalid))} — "
-                "они останутся в корзине."
-            )
+            text += _(
+                "\nWithout a valid original path: %(count)s — they will stay in the Trash."
+            ) % {"count": _value(str(invalid))}
 
         self._open(
-            title="Восстановить всё?",
+            title=_("Restore everything?"),
             text=text,
-            confirm_label="Восстановить всё",
+            confirm_label=_("Restore everything"),
             enabled=count > invalid,
             on_confirm=on_confirm,
         )
@@ -137,19 +133,20 @@ class EmptyTrashDialog(ConfirmDialog):
     def __init__(self, parent: Gtk.Window) -> None:
         super().__init__(
             parent,
-            confirm_label="Очистить корзину",
+            confirm_label=_("Empty Trash"),
             confirm_class="is-danger",
         )
 
     def open(self, *, on_confirm: Callable[[], None]) -> None:
         """Confirm permanent deletion of every trashed object."""
         self._open(
-            title="Очистить корзину?",
+            title=_("Empty Trash?"),
             text=(
-                "Все объекты из корзины будут удалены безвозвратно.\n"
-                "Это действие нельзя отменить."
+                _(
+                    "All objects in the Trash will be deleted permanently.\nThis action cannot be undone."
+                )
             ),
-            confirm_label="Очистить корзину",
+            confirm_label=_("Empty Trash"),
             enabled=True,
             on_confirm=on_confirm,
             focus_confirm=False,

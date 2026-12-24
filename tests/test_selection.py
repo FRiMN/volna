@@ -558,32 +558,100 @@ def test_a_blank_click_clears_the_selection(gtk_display, tmp_path: Path) -> None
         _close(window)
 
 
-def test_a_right_click_keeps_the_selection(gtk_display, tmp_path: Path) -> None:
-    """The menu acts on the row under the pointer, not on the set.
+@pytest.mark.parametrize("mode", ["details", "icons", "columns"])
+def test_a_right_click_on_an_unselected_row_opens_no_menu(
+    mode: str, gtk_display, tmp_path: Path
+) -> None:
+    """A row outside the selection is not a target and is not selected.
 
-    The contract comes from the delete menu (design/decisions/files/
-    context-menu-delete.md): a right click must not move the selection that a
-    copy or a move will use.
+    The menu acts only on the selection, so the highlight of every target is
+    permanent instead of the transient hover the popover would hide
+    (design/decisions/files/context-menu-selection-target.md).
     """
+    from volna.display import ViewMode
+
     _files(tmp_path)
     window = _window(tmp_path)
     try:
-        assert _await_listing(window, tmp_path)
+        expected = {
+            _title(tmp_path, name) for name in ("alpha.txt", "beta.txt", "gamma.txt")
+        }
+        assert _pump_until(lambda: _ready(window, expected))
         tab = window._active_tab
-        view = tab._views[tab.view_mode]
+        tab.update_view_settings(view_mode=ViewMode(mode))
+        assert _pump_until(lambda: tab.view_mode is ViewMode(mode))
+        view = tab._views[ViewMode(mode)]
+        alpha = _title(tmp_path, "alpha.txt")
+        beta = _title(tmp_path, "beta.txt")
+        gamma = _title(tmp_path, "gamma.txt")
 
-        _press(view, _title(tmp_path, "alpha.txt"))
-        _press(view, _title(tmp_path, "gamma.txt"), ctrl=True)
+        _press(view, alpha)
+        _press(view, gamma, ctrl=True)
+        _pump()
+        before = tab.selection
+        assert _painted(view, alpha) and _painted(view, gamma)
+
+        _press(view, beta, button=3)
+        _pump()
+
+        assert tab._context_popover is None, f"{mode}: a menu opened off the selection"
+        assert tab.selection == before, f"{mode}: the right click moved the selection"
+        assert tab.selected_paths == frozenset({alpha, gamma})
+        assert not _painted(view, beta), f"{mode}: the unselected target got a fill"
+        assert _painted(view, alpha) and _painted(view, gamma)
+    finally:
+        _close(window)
+
+
+@pytest.mark.parametrize("mode", ["details", "icons", "columns"])
+def test_a_right_click_inside_the_selection_opens_the_menu_for_the_whole_set(
+    mode: str, gtk_display, tmp_path: Path
+) -> None:
+    """The selection stays the target and stays painted while the menu is open."""
+    from volna.display import ViewMode
+
+    _files(tmp_path)
+    window = _window(tmp_path)
+    try:
+        expected = {
+            _title(tmp_path, name) for name in ("alpha.txt", "beta.txt", "gamma.txt")
+        }
+        assert _pump_until(lambda: _ready(window, expected))
+        tab = window._active_tab
+        tab.update_view_settings(view_mode=ViewMode(mode))
+        assert _pump_until(lambda: tab.view_mode is ViewMode(mode))
+        view = tab._views[ViewMode(mode)]
+        alpha = _title(tmp_path, "alpha.txt")
+        beta = _title(tmp_path, "beta.txt")
+        gamma = _title(tmp_path, "gamma.txt")
+
+        _press(view, alpha)
+        _press(view, gamma, ctrl=True)
         _pump()
         before = tab.selection
 
-        _press(view, _title(tmp_path, "beta.txt"), button=3)
+        _press(view, alpha, button=3)
         _pump()
-        assert tab.selection == before
+        try:
+            assert tab._context_popover is not None, f"{mode}: no menu on the selection"
+            assert _pump_until(lambda: tab._context_popover.get_visible())
+            labels = [
+                label.get_text()
+                for label in _by_class(tab._context_popover, "volna-menu-label")
+            ]
+            assert "Копировать имена" in labels, f"{mode}: the menu missed the set"
+            assert "Переименовать…" not in labels, (
+                f"{mode}: the menu offered one target"
+            )
+            assert tab.selection == before, f"{mode}: opening the menu moved the set"
+            assert _painted(view, alpha) and _painted(view, gamma)
+            assert not _painted(view, beta)
+        finally:
+            tab._popdown_item_menu()
+            _pump()
 
-        # The menu was opened for the row under the pointer, not for the set.
-        assert tab._context_popover is not None
-        tab._popdown_item_menu()
+        assert tab.selection == before
+        assert _painted(view, alpha) and _painted(view, gamma)
     finally:
         _close(window)
 

@@ -1346,6 +1346,7 @@ def test_directory_menu_toggles_the_bookmark(gtk_display, tmp_path: Path) -> Non
         window.present()
         tab = _ready_tab(window)
         item = _entry_item(tab, "sub")
+        _select_items(tab, "sub")
 
         assert tab._on_item_context(item, 10.0, 10.0)
         assert _item_menu_labels(tab) == [
@@ -4127,6 +4128,7 @@ def test_context_menu_restores_one_item(gtk_display, tmp_path: Path) -> None:
         entry = tab.model.entries()[0]
         entry.origin = str(tmp_path / "restored" / entry.name)
         item = tab._item(entry)
+        _select_items(tab, entry.name)
         assert tab._on_item_context(item, 10.0, 10.0)
         assert tab._context_popover is not None
         assert _pump_until(lambda: tab._context_popover.get_visible())
@@ -4772,6 +4774,7 @@ def test_context_menu_opens_a_file_and_moves_it_to_the_trash(
         window.present()
         tab = _ready_tab(window)
         item = _entry_item(tab, "a.txt")
+        _select_items(tab, "a.txt")
         states: list[object] = []
         tab.model.subscribe(Event.SCAN_STATE, lambda state, _gen: states.append(state))
 
@@ -4831,6 +4834,7 @@ def test_shift_context_menu_deletes_permanently_after_confirmation(
         window.present()
         tab = _ready_tab(window)
         item = _entry_item(tab, "a.txt")
+        _select_items(tab, "a.txt")
 
         assert tab._on_item_context(item, 10.0, 10.0, shift=True)
         assert _item_menu_labels(tab) == [
@@ -4860,6 +4864,47 @@ def test_shift_context_menu_deletes_permanently_after_confirmation(
         assert _pump_until(lambda: bool(calls))
         assert calls[0][2] is True
         assert _pump_until(lambda: _status_text(window) == "Удалено: a.txt")
+    finally:
+        _close(window)
+
+
+def test_a_context_menu_in_the_trash_requires_a_selection(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.core import ScanState
+    from volna.display import ViewMode
+
+    trash = tmp_path / "trash"
+    trash.mkdir()
+    for name in ("a.txt", "b.txt"):
+        (trash / name).write_text(name, encoding="utf-8")
+
+    window = _main_window(tmp_path, trash_uri=trash.as_uri())
+    try:
+        window.present()
+        window._trash.rail_button.emit("clicked")
+        tab = window._active_tab
+        assert tab is not None
+        assert _pump_until(lambda: tab.model.state is ScanState.READY)
+
+        for mode in (ViewMode.DETAILS, ViewMode.ICONS, ViewMode.COLUMNS):
+            tab.update_view_settings(view_mode=mode)
+            assert _pump_until(lambda mode=mode: tab.view_mode is mode)
+            _pump_seconds(0.2)
+            entries = tab.model.entries()
+            selected = entries[0]
+            other = entries[1]
+            _select_items(tab, selected.name)
+            before = tab.selected_paths
+
+            assert not tab._on_item_context(tab._item(other), 10.0, 10.0), mode
+            assert tab._context_popover is None, mode
+            assert tab.selected_paths == before, mode
+
+            assert tab._on_item_context(tab._item(selected), 10.0, 10.0), mode
+            assert _item_menu_labels(tab) == ["Восстановить"], mode
+            tab._popdown_item_menu()
+            _pump_seconds(0.1)
     finally:
         _close(window)
 
@@ -4977,6 +5022,7 @@ def test_context_menu_names_run_for_an_executable(gtk_display, tmp_path: Path) -
         window.present()
         tab = _ready_tab(window)
         item = _entry_item(tab, "run.sh")
+        _select_items(tab, "run.sh")
 
         assert tab._on_item_context(item, 10.0, 10.0)
         assert _item_menu_labels(tab) == [
@@ -5000,6 +5046,7 @@ def test_context_menu_opens_a_directory(gtk_display, tmp_path: Path) -> None:
         window.present()
         tab = _ready_tab(window)
         item = _entry_item(tab, "folder")
+        _select_items(tab, "folder")
 
         assert tab._on_item_context(item, 10.0, 10.0)
         assert _item_menu_labels(tab) == [
@@ -5082,46 +5129,25 @@ def test_a_context_menu_on_a_selected_row_acts_on_the_whole_selection(
         _close(window)
 
 
-def test_a_context_menu_on_an_unselected_row_acts_on_that_row_alone(
+def test_a_context_menu_on_an_unselected_row_opens_no_menu(
     gtk_display, tmp_path: Path
 ) -> None:
-    from volna.files.delete import DeleteKind, DeleteResult
-
     for name in ("a.txt", "b.txt", "c.txt"):
         (tmp_path / name).write_text(name, encoding="utf-8")
-    calls: list[tuple[tuple[object, ...], Path, bool]] = []
 
-    def deleter(targets, directory, permanent):
-        calls.append((tuple(targets), directory, permanent))
-        return tuple(DeleteResult(target, DeleteKind.TRASHED) for target in targets)
-
-    window = _main_window(tmp_path, deleter=deleter)
+    window = _main_window(tmp_path)
     try:
         window.present()
         tab = _ready_tab(window)
         _select_items(tab, "a.txt", "b.txt")
+        before = tab.selected_paths
 
-        assert tab._on_item_context(_entry_item(tab, "c.txt"), 10.0, 10.0)
-        # The row under the pointer is the whole target set here, so one of
-        # the items can rename it.
-        assert _item_menu_labels(tab) == [
-            "Открыть",
-            "Копировать",
-            "Вырезать",
-            "Копировать имя",
-            "Переименовать…",
-            "Удалить",
-        ]
-        _item_menu_button(tab, "Удалить").emit("clicked")
-        _pump_seconds(0.1)
+        assert tab._on_item_context(_entry_item(tab, "a.txt"), 10.0, 10.0)
+        assert tab._context_popover is not None
 
-        assert _pump_until(lambda: bool(calls))
-        assert [target.name for targets, _, _ in calls for target in targets] == [
-            "c.txt"
-        ]
-        assert tab.selected_paths == frozenset(
-            {str(tmp_path / "a.txt"), str(tmp_path / "b.txt")}
-        ), "the menu moved the selection"
+        assert not tab._on_item_context(_entry_item(tab, "c.txt"), 10.0, 10.0)
+        assert tab._context_popover is None
+        assert tab.selected_paths == before
     finally:
         _close(window)
 
@@ -5434,6 +5460,7 @@ def test_permanent_delete_dialog_keeps_cancel_as_the_safe_default(
         window.present()
         tab = _ready_tab(window)
         item = _entry_item(tab, "a.txt")
+        _select_items(tab, "a.txt")
 
         assert tab._on_item_context(item, 10.0, 10.0, shift=True)
         _item_menu_button(tab, "Удалить безвозвратно").emit("clicked")
@@ -5455,6 +5482,7 @@ def test_shift_right_click_offers_permanent_delete(gtk_display, tmp_path: Path) 
     try:
         window.present()
         tab = _ready_tab(window)
+        _select_items(tab, "a.txt")
         _pump_seconds(0.2)
 
         marked = next(
@@ -5493,6 +5521,7 @@ def test_permanent_delete_runs_the_real_backend(gtk_display, tmp_path: Path) -> 
         window.present()
         tab = _ready_tab(window)
         item = _entry_item(tab, "a.txt")
+        _select_items(tab, "a.txt")
 
         assert tab._on_item_context(item, 10.0, 10.0, shift=True)
         _item_menu_button(tab, "Удалить безвозвратно").emit("clicked")
@@ -6326,6 +6355,7 @@ def _press_key(widget: object, keyval: int) -> bool:
 
 
 def _open_rename(tab: object, name: str) -> None:
+    _select_items(tab, name)
     assert tab._on_item_context(_entry_item(tab, name), 10.0, 10.0)
     _item_menu_button(tab, "Переименовать…").emit("clicked")
     _pump_seconds(0.1)
@@ -6344,6 +6374,7 @@ def test_the_row_menu_names_the_rename_before_delete(
     try:
         window.present()
         tab = _ready_tab(window)
+        _select_items(tab, "a.txt")
         assert tab._on_item_context(_entry_item(tab, "a.txt"), 10.0, 10.0)
 
         assert _item_menu_labels(tab) == [
@@ -6373,6 +6404,7 @@ def test_the_trash_menu_has_no_rename(gtk_display, tmp_path: Path) -> None:
         assert tab is not None
         assert _pump_until(lambda: tab.model.state is ScanState.READY)
         entry = tab.model.entries()[0]
+        _select_items(tab, entry.name)
 
         assert tab._on_item_context(tab._item(entry), 10.0, 10.0)
         assert _item_menu_labels(tab) == ["Восстановить"]
@@ -6862,7 +6894,7 @@ def test_an_error_from_the_backend_is_shown_and_journalled(
         _close(window)
 
 
-def test_the_row_menu_does_not_change_the_selection(
+def test_a_real_right_click_on_an_unselected_row_opens_no_menu(
     gtk_display, tmp_path: Path
 ) -> None:
     for name in ("a.txt", "b.txt"):
@@ -6873,13 +6905,20 @@ def test_the_row_menu_does_not_change_the_selection(
         window.present()
         tab = _ready_tab(window)
         _select_items(tab, "b.txt")
+        _pump_seconds(0.2)
 
-        assert tab._on_item_context(_entry_item(tab, "a.txt"), 10.0, 10.0)
-        _item_menu_button(tab, "Переименовать…").emit("clicked")
-        _pump_seconds(0.1)
+        marked = next(
+            widget
+            for widget in _walk(window)
+            if getattr(widget, "volna_item", None) is not None
+            and widget.volna_item.name == "a.txt"
+        )
+        x, y = _root_point(window, marked)
+        _fake_click(x, y, button=3)
+        _pump_seconds(0.2)
 
+        assert tab._context_popover is None
         assert tab.selected_paths == frozenset({str(tmp_path / "b.txt")})
-        assert _rename_entry_field(window).get_text() == "a.txt"
     finally:
         _close(window)
 

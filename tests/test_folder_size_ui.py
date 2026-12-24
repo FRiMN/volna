@@ -249,6 +249,7 @@ def test_the_row_menu_recalculates_a_directory_size(
     from volna.core import ScanState
     from volna.display import Grouping, SortKey, ViewMode, ViewSettings
     from volna.tab import DirectoryTab
+    from volna.views.base import ItemPress
 
     _write(tmp_path / "dir" / "one.bin", 10)
     tab = DirectoryTab(
@@ -279,6 +280,7 @@ def test_the_row_menu_recalculates_a_directory_size(
         _write(tmp_path / "dir" / "one.bin", 20)
         item = _item(tab, "dir")
         assert item is not None
+        tab._on_item_pressed(ItemPress(item))
         assert tab._on_item_context(item, 10.0, 10.0)
         _item_menu_button(tab, "Пересчитать размер").emit("clicked")
 

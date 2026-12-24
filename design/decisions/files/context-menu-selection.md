@@ -6,13 +6,15 @@ status: "accepted"
 area: "files"
 aliases: []
 amends: ["files/context-menu-delete", "view/listing-selection"]
-amended_by: []
+amended_by: ["files/context-menu-selection-target"]
 supersedes: []
 superseded_by: []
 related: ["files/context-menu-delete", "files/activation", "files/trash-restore", "view/listing-selection", "panels/selection-tab", "design/spec/04-components.md", "design/spec/05-interactions.md", "design/spec/08-acceptance.md"]
 ---
 
 # Контекстное меню листинга действует на выделение
+
+> **Статус:** дополнено записью [files/context-menu-selection-target](context-menu-selection-target.md): правый клик по строке вне набора сначала делает её единственным выделенным объектом, затем открывает меню; правый клик внутри набора сохраняет набор и действует на весь набор; остальное решение действует.
 
 - **Контекст:** контекстное меню листинга (`files/context-menu-delete`, §20 спеки) действовало на строку под указателем и о выделении не знало: после появления набора ([view/listing-selection](../view/listing-selection.md)) правый клик по выделенному файлу предлагал «Открыть» и «Удалить» только для него, а не для набора. Владелец 2026-12-15 поправил контракт: в листинге каждый пункт меню работает для всех объектов в выделении, а пункт, неприменимый ко всем объектам, не показывается. Запись дополняет `files/context-menu-delete` и `view/listing-selection` в этой части.
 - **Решение:**

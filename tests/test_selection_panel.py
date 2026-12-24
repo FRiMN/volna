@@ -340,6 +340,41 @@ def test_the_list_empties_when_the_selection_drops_below_two(
         _close(window)
 
 
+@pytest.mark.parametrize("mode", ["details", "icons", "columns"])
+def test_a_listing_right_click_on_an_unselected_row_replaces_the_selection(
+    mode: str, gtk_display, pointer, tmp_path: Path
+) -> None:
+    """The explicit single selection reaches the bottom «Выделение» tab."""
+    from volna.display import ViewMode
+
+    _files(tmp_path)
+    window = _window(tmp_path)
+    try:
+        assert _await_listing(window, tmp_path)
+        tab = window._active_tab
+        tab.update_view_settings(view_mode=ViewMode(mode))
+        assert _pump_until(lambda: tab.view_mode is ViewMode(mode))
+        _select(window, "alpha.txt", "beta.txt")
+        _click_tab(window, "selection")
+        assert _selection_tab(window).get_label() == "Выделение (2)"
+        assert _rows(window) == ["alpha.txt", "beta.txt"]
+        view = tab._views[tab.view_mode]
+        gamma = _title(tmp_path, "gamma.txt")
+        widget = _marked(view.widget, gamma)
+        assert widget is not None
+        assert _pump_until(lambda: widget.get_mapped() and widget.get_width() > 0), mode
+
+        _right_click(pointer, widget)
+
+        assert tab.selected_paths == frozenset({gamma})
+        assert _selection_tab(window).get_label() == "Выделение"
+        assert _page(window) == "empty"
+        assert _rows(window) == []
+        tab._popdown_item_menu()
+    finally:
+        _close(window)
+
+
 def test_choosing_the_selection_tab_opens_a_collapsed_panel(
     gtk_display, tmp_path: Path
 ) -> None:

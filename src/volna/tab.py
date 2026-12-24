@@ -603,10 +603,11 @@ class DirectoryTab:
         """A drag started on ``item``: the selection if it is in it, else the item.
 
         The press that began the gesture already selected an unselected item,
-        so this reads the same set a right click would
-        (design/decisions/files/context-menu-selection.md). ``pressed`` is the
-        selection as it was when the press landed: a drag from a member carries
-        that whole set, and puts it back if something narrowed it meanwhile.
+        so the dragged set is the current selection
+        (design/decisions/files/context-menu-selection-target.md). ``pressed``
+        is the selection as it was when the press landed: a drag from a member
+        carries that whole set, and puts it back if something narrowed it
+        meanwhile.
         """
         if self._closed or self._dnd is None or is_trash_location(self.path):
             return None
@@ -620,7 +621,7 @@ class DirectoryTab:
                 if entry.path in pressed
             )
         else:
-            items = self._context_targets(item)
+            items = self.selected_items() or (item,)
 
         targets = tuple(
             TransferTarget(Path(target.path), target.name, target.is_dir)
@@ -1247,18 +1248,17 @@ class DirectoryTab:
         self._on_file_activated(path, self.path)
 
     def _context_targets(self, item: ListingItem) -> tuple[ListingItem, ...]:
-        """What the row menu acts on: the selection, or the row under the pointer.
+        """What the row menu acts on: the selection, only from a selected row.
 
-        A right click on a selected object works for the whole selection, the
-        way file managers treat a click inside a selection; a right click on an
-        object outside the selection works for that object alone. The click
-        itself never changes the set
-        (design/decisions/files/context-menu-selection.md).
+        The row under the pointer is selected first when it is outside the
+        set, so the target is always the visible selection: a row inside the
+        set keeps the whole selection in listing order, hidden paths included
+        (design/decisions/files/context-menu-selection-target.md).
         """
         if item.path not in self._selection.paths:
-            return (item,)
+            return ()
 
-        return self.selected_items() or (item,)
+        return self.selected_items()
 
     def _on_item_context(
         self,
@@ -1272,16 +1272,30 @@ class DirectoryTab:
         Shift on the right click turns the recoverable delete into the
         irreversible one, so the menu names the consequence before it is
         chosen (design/decisions/files/context-menu-delete.md). Every item
-        serves all targets — the selection when the clicked row is part of it,
-        otherwise that row alone — and an item that cannot serve all of them is
-        not shown (design/decisions/files/context-menu-selection.md).
+        serves the whole selection; a right click outside the set first makes
+        the clicked row the explicit single selection, and an item that cannot
+        serve all targets is not shown
+        (design/decisions/files/context-menu-selection-target.md).
         """
         if self._closed:
             return False
 
-        targets = self._context_targets(item)
+        trash = is_trash_location(self.path)
+        if not trash and Path(item.path).parent != self.path:
+            return False
 
-        if is_trash_location(self.path):
+        if not any(entry.path == item.path for entry in self.model.all_entries()):
+            return False
+
+        if item.path not in self._selection.paths:
+            self._set_selection(self._selection.clicked(item.path))
+
+        targets = self._context_targets(item)
+        if not targets:
+            self._popdown_item_menu()
+            return False
+
+        if trash:
             popover = self._item_menu(x, y)
             restore = self._menu_button("Восстановить")
             restore.connect(
@@ -1320,9 +1334,10 @@ class DirectoryTab:
     def _on_empty_context(self, x: float, y: float) -> bool:
         """The listing's empty area: create a file or a folder here.
 
-        A right click on an item acts on that item (or the selection); creating
-        is an action of the directory itself, so it lives on the empty space
-        and in the main menu (design/decisions/files/create-entries.md).
+        A right click on an item acts on the selection when the clicked row is
+        in it; creating is an action of the directory itself, so it lives on
+        the empty space and in the main menu
+        (design/decisions/files/create-entries.md).
         """
         if self._closed or self._on_create is None:
             return False

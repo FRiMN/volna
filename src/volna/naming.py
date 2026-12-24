@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .app_info import APP_NAME
 from .trash import TRASH_URI, is_trash_location
 
 _HOME_TITLE = "Домашняя папка"
@@ -33,6 +34,18 @@ def tab_title(path: Path) -> str:
 def location_label(path: Path) -> str:
     """The value shown in the toolbar, tooltips and history for a location."""
     return TRASH_URI if is_trash_location(path) else str(path)
+
+
+def window_title(path: Path) -> str:
+    """The OS window title: the full location plus the app name (issue #148).
+
+    Unlike ``tab_title`` this is never shortened to a basename: the task
+    switcher and the window list are the only places that read it, and they
+    need the path to tell two Volna windows apart. The trash keeps its
+    friendly name: ``trash:///`` is a URI, not a place the user sees.
+    """
+    location = _TRASH_TITLE if is_trash_location(path) else location_label(path)
+    return f"{location} — {APP_NAME}"
 
 
 def tab_icon(path: Path) -> str:

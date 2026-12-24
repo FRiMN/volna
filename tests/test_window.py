@@ -7136,3 +7136,118 @@ def test_cut_entries_are_dimmed_until_the_clipboard_is_replaced(
         assert dimmed() == set()
     finally:
         _close(window)
+
+
+# -- window title shows the active tab's location (issue #148) ----------------
+
+
+def test_window_title_starts_with_the_full_start_path(
+    gtk_display, tmp_path: Path
+) -> None:
+    window = _main_window(tmp_path)
+    try:
+        assert window.get_title() == f"{tmp_path} — Волна"
+    finally:
+        _close(window)
+
+
+def test_window_title_follows_tab_switches_and_navigation(
+    gtk_display, tmp_path: Path
+) -> None:
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    child = second / "child"
+    child.mkdir(parents=True)
+    first.mkdir()
+
+    window = _main_window(first)
+    try:
+        window._open_tab(second)
+        assert window.get_title() == f"{second} — Волна"
+
+        window._activate(window._tabs[0])
+        assert window.get_title() == f"{first} — Волна"
+
+        window._navigate_active_tab(child)
+        assert window.get_title() == f"{child} — Волна"
+
+        window.go_back()
+        assert window.get_title() == f"{first} — Волна"
+    finally:
+        _close(window)
+
+
+def test_window_title_follows_closing_the_active_tab(
+    gtk_display, tmp_path: Path
+) -> None:
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+
+    window = _main_window(first)
+    try:
+        window._open_tab(second)
+        assert window.get_title() == f"{second} — Волна"
+
+        window._close_active_tab()
+        assert window._active_tab.path == first
+        assert window.get_title() == f"{first} — Волна"
+    finally:
+        _close(window)
+
+
+def test_window_title_shows_the_trash_name_for_the_trash(
+    gtk_display, tmp_path: Path
+) -> None:
+    from volna.trash import TRASH_LOCATION
+
+    window = _main_window(tmp_path)
+    try:
+        window._navigate_active_tab(TRASH_LOCATION)
+        assert window.get_title() == "Корзина — Волна"
+    finally:
+        _close(window)
+
+
+def test_inactive_tab_navigation_does_not_change_the_window_title(
+    gtk_display, tmp_path: Path
+) -> None:
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+
+    window = _main_window(first)
+    try:
+        window._open_tab(second)
+        window._activate(window._tabs[0])
+        assert window.get_title() == f"{first} — Волна"
+
+        # A background patch on the inactive tab must not touch the title.
+        window._tabs[1]._on_change(window._tabs[1])
+        assert window.get_title() == f"{first} — Волна"
+    finally:
+        _close(window)
+
+
+def test_window_title_follows_a_renamed_active_directory(
+    gtk_display, tmp_path: Path
+) -> None:
+    photos = tmp_path / "photos"
+    photos.mkdir()
+
+    window = _main_window(tmp_path)
+    try:
+        window.present()
+        tab = _ready_tab(window)
+        assert tab.navigate(photos)
+        assert _pump_until(lambda: tab.path == photos)
+        assert window.get_title() == f"{photos} — Волна"
+
+        photos.rename(tmp_path / "pictures")
+        assert tab.retarget(photos, tmp_path / "pictures")
+
+        assert window.get_title() == f"{tmp_path / 'pictures'} — Волна"
+    finally:
+        _close(window)

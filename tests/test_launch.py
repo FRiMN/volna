@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import shlex
+import shutil
 import time
 from pathlib import Path
 
@@ -64,6 +65,50 @@ def test_a_text_executable_without_a_shebang_runs_through_the_fallback(
     assert result.kind is LaunchKind.RAN
     assert _wait_until(marker.exists), "the exec fallback did not start /bin/sh"
     assert marker.read_text(encoding="utf-8").strip() == "fallback"
+
+
+def test_an_execute_bit_on_a_data_file_opens_it_instead_of_running(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from gi.repository import Gio
+
+    video = tmp_path / "clip.webm"
+    video.write_bytes(b"\x1aE\xdf\xa3" + b"\x00" * 64)
+    video.chmod(0o777)
+    uris: list[str] = []
+    monkeypatch.setattr(launch, "_launch_uri", lambda uri: uris.append(uri) or True)
+    monkeypatch.setattr(
+        launch,
+        "run",
+        lambda *_args: pytest.fail("a data file must not be executed"),
+    )
+
+    result = launch.activate(video, tmp_path)
+
+    assert result.kind is LaunchKind.OPENED
+    assert uris == [Gio.File.new_for_path(str(video)).get_uri()]
+
+
+def test_a_native_executable_still_runs(tmp_path: Path) -> None:
+    source = shutil.which("true")
+    if source is None:
+        pytest.skip("no true binary to copy")
+    executable = tmp_path / "true"
+    shutil.copy2(source, executable)
+    executable.chmod(0o755)
+
+    assert launch.activate(executable, tmp_path).kind is LaunchKind.RAN
+
+
+def test_content_decides_before_the_file_name(tmp_path: Path) -> None:
+    source = shutil.which("true")
+    if source is None:
+        pytest.skip("no true binary to copy")
+    executable = tmp_path / "clip.webm"
+    shutil.copy2(source, executable)
+    executable.chmod(0o755)
+
+    assert launch.activate(executable, tmp_path).kind is LaunchKind.RAN
 
 
 def test_activate_opens_a_plain_file_with_its_default_application(

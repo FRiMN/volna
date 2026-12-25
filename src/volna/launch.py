@@ -2,8 +2,10 @@
 
 The decision is made at activation time, not from the scanned listing: the
 executable bit may have changed since the directory was read. A regular file
-with any execute bit is started as a program (no terminal); everything else
-goes through the default application for its content type.
+with an execute bit is started as a program (no terminal) only when its content
+is executable too; data that merely carries the bit — every file on a typical
+ntfs-3g/vfat mount — goes through its default application. Everything without
+an execute bit is opened by its content type.
 
 The program is started with exec, not through a shell command: its path is one
 argv element and is never re-parsed. A text file without a shebang still ends up
@@ -34,6 +36,10 @@ from .core import is_executable_mode  # noqa: E402
 from .text import one_line  # noqa: E402
 
 _LOG = logging.getLogger("volna.launch")
+
+# A header is all the content type needs; the file may be gigabytes long and
+# must not be read in full just to decide whether its execute bit means code.
+_SNIFF_BYTES = 4096
 
 
 class LaunchKind(Enum):
@@ -67,7 +73,7 @@ def activate(path: Path, directory: Path) -> LaunchResult:
         _LOG.warning("cannot activate %s: %s", one_line(path), one_line(exc))
         return LaunchResult(LaunchKind.OPEN_FAILED, str(exc))
 
-    if is_executable_mode(mode):
+    if is_executable_mode(mode) and _has_executable_content(path):
         return run(path, directory)
 
     # A socket, FIFO or device is not something to hand to an application:
@@ -77,6 +83,69 @@ def activate(path: Path, directory: Path) -> LaunchResult:
         return LaunchResult(LaunchKind.OPEN_FAILED, "not a regular file")
 
     return open_with_default_app(path)
+
+
+def _has_executable_content(path: Path) -> bool:
+    """Whether an x-bit file is code, not just data on a synthetic-mode mount.
+
+    Permission bits on ntfs-3g, vfat, exfat and network mounts often claim that
+    every regular file is executable. Running such a file hands it to the
+    exec fallback, so a video ends up in ``/bin/sh`` and prints a syntax error.
+    Content speaks for itself: native executables and scripts/text may run,
+    other readable data is opened by its application. If the header cannot be
+    read, the x-bit is trusted: an execute-only program is legitimate.
+    """
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError as exc:
+        _LOG.info(
+            "cannot read the header of %s, trusting its execute bit: %s",
+            one_line(path),
+            one_line(exc),
+        )
+        return True
+
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return True
+
+        header = os.read(fd, _SNIFF_BYTES)
+    except OSError as exc:
+        _LOG.info(
+            "cannot read the header of %s, trusting its execute bit: %s",
+            one_line(path),
+            one_line(exc),
+        )
+        return True
+    finally:
+        os.close(fd)
+
+    return _header_is_executable(header)
+
+
+def _header_is_executable(header: bytes) -> bool:
+    """Whether a bounded prefix describes a program or a script.
+
+    The type is guessed from content only: a native executable named ``.webm``
+    is still an executable, and a video named ``.sh`` is still data. Text
+    covers scripts without a shebang, which the owner's rule still runs through
+    the shell fallback; an empty file is the same zero-length script as before.
+    """
+    if not header:
+        return True
+
+    content_type, _uncertain = Gio.content_type_guess(None, header)
+    if content_type.startswith("text/"):
+        return True
+
+    return any(
+        Gio.content_type_is_a(content_type, executable_type)
+        for executable_type in (
+            "application/x-executable",
+            "application/x-sharedlib",
+            "application/x-ms-dos-executable",
+        )
+    )
 
 
 def open_with_default_app(path: Path) -> LaunchResult:
